@@ -12,6 +12,7 @@ Run the end-to-end test using the bundled Playwright runtime:
 
 ```powershell
 $env:PLAYWRIGHT_PACKAGE='C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\node_modules\playwright\index.js'
+$env:CHROMIUM_EXECUTABLE='C:\Users\Administrator\AppData\Local\ms-playwright\chromium-1255\chrome-win64\chrome.exe'
 node e2e.mjs
 ```
 
