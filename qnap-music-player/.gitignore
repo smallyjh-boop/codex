@@ -1,0 +1,11 @@
+.env
+data/
+*.log
+.DS_Store
+Thumbs.db
+web/.cache/
+android/.dart_tool/
+android/build/
+android/.flutter-plugins
+android/.flutter-plugins-dependencies
+android/android/.gradle/
