@@ -16,6 +16,16 @@ $env:CHROMIUM_EXECUTABLE='C:\Users\Administrator\AppData\Local\ms-playwright\chr
 node e2e.mjs
 ```
 
+Run the full regression suite:
+
+```powershell
+node regression.mjs
+```
+
+The regression suite covers authentication failures, refresh behavior,
+responsive layouts, playback controls, queue boundaries, search empty states,
+logout, PWA control, and offline shell startup.
+
 If Playwright's expected Chromium version is unavailable:
 
 ```powershell

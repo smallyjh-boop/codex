@@ -876,6 +876,10 @@ input[type="range"] {
   display: none;
 }
 
+.mobile-logout {
+  display: none;
+}
+
 @media (max-width: 900px) {
   .auth-shell {
     display: block;
@@ -914,6 +918,18 @@ input[type="range"] {
 
   .main-stage {
     padding: 0 1rem 2rem;
+  }
+
+  .mobile-logout {
+    display: block;
+    width: 100%;
+    margin: 26px 0 8px;
+    padding: 13px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    color: var(--muted);
+    background: transparent;
+    cursor: pointer;
   }
 
   .topbar {
@@ -975,7 +991,12 @@ input[type="range"] {
   }
 
   .player-tools {
-    display: none;
+    display: flex;
+    align-items: center;
+  }
+
+  .player-tools #queue-toggle {
+    display: grid;
   }
 
   .transport-buttons {

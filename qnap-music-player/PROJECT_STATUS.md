@@ -45,6 +45,11 @@ The Web JavaScript passes syntax checks. All expected Web assets return HTTP
 200 from the local preview server. The end-to-end test also requires a
 controlled service worker, so the offline application shell is exercised.
 
+The full regression suite also verifies authentication failures, persisted
+server/username preferences, password non-persistence, mobile and desktop
+layouts without horizontal overflow, queue controls, end-of-queue behavior,
+logout cleanup, search empty states, and offline PWA shell startup.
+
 ## Not verified here
 
 - Docker deployment on the user's NAS.

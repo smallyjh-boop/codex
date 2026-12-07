@@ -182,19 +182,22 @@ class SubsonicClient {
       credentials: "omit",
       headers: { Accept: "application/json" }
     });
-    if (!response.ok) {
-      throw new SubsonicError(`服务器返回 HTTP ${response.status}`, response.status);
-    }
 
-    let payload;
+    let payload = null;
     try {
       payload = await response.json();
     } catch {
+      if (!response.ok) {
+        throw new SubsonicError(`服务器返回 HTTP ${response.status}`, response.status);
+      }
       throw new SubsonicError("服务器未返回有效的 Subsonic JSON 响应");
     }
 
     const body = payload["subsonic-response"];
     if (!body) {
+      if (!response.ok) {
+        throw new SubsonicError(`服务器返回 HTTP ${response.status}`, response.status);
+      }
       throw new SubsonicError("响应不是 Subsonic 格式");
     }
     if (body.status === "failed") {
@@ -202,6 +205,9 @@ class SubsonicClient {
         body.error?.message || "Subsonic 请求失败",
         body.error?.code
       );
+    }
+    if (!response.ok) {
+      throw new SubsonicError(`服务器返回 HTTP ${response.status}`, response.status);
     }
     return body;
   }
@@ -672,17 +678,18 @@ async function connect(server, username, password) {
       username,
       password
     });
+    localStorage.setItem("qmp.server", server);
+    localStorage.setItem("qmp.username", username);
     await client.ping();
     state.client = client;
     state.origin = client.baseUrl.origin;
 
-    localStorage.setItem("qmp.server", server);
-    localStorage.setItem("qmp.username", username);
     refs.loginView.hidden = true;
     refs.appView.hidden = false;
     refs.serverStatus.textContent = username;
     refs.connectionBadge.textContent =
       client.baseUrl.hostname === window.location.hostname ? "同源" : "远程";
+    refs.password.value = "";
     bindMediaSession();
     await loadHome();
     showPage("home");
@@ -752,6 +759,7 @@ function bindUi() {
   $("#queue-close").addEventListener("click", closeQueue);
   $("#queue-toggle").addEventListener("click", openQueue);
   $("#logout-button").addEventListener("click", logout);
+  $("#mobile-logout").addEventListener("click", logout);
 
   refs.playButton.addEventListener("click", togglePlayback);
   refs.previousButton.addEventListener("click", () => moveQueue(-1));

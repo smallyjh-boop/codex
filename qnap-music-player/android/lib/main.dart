@@ -33,11 +33,3 @@ Future<void> main() async {
     ),
   );
 }
-    ProviderScope(
-      overrides: [
-        audioHandlerProvider.overrideWithValue(handler),
-      ],
-      child: const QnapMusicApp(),
-    ),
-  );
-}

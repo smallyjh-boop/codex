@@ -65,7 +65,12 @@ class MusicAudioHandler extends BaseAudioHandler
   @override
   Future<void> skipToNext() async {
     if (queue.value.isEmpty) return;
-    final next = (_queueIndex + 1) % queue.value.length;
+    if (_queueIndex >= queue.value.length - 1) {
+      await justAudio.pause();
+      await justAudio.seek(Duration.zero);
+      return;
+    }
+    final next = _queueIndex + 1;
     await skipToQueueItem(next);
   }
 
