@@ -2,6 +2,18 @@
 
 面向 QNAP 曲库的轻量音乐服务与多端播放器。
 
+## 目标设备
+
+| 项目 | 已确认 |
+|---|---|
+| NAS | QNAP TS-453D |
+| CPU | Intel Celeron J4125，x86_64 |
+| QTS | 5.211.3683 |
+| 服务端路线 | Docker + Navidrome + 服务端转码 |
+
+该架构可直接使用 x86_64 Linux 容器。部署前仍需确认 Container Station
+已安装、音乐共享路径可读，以及容器数据目录具有持久化写权限。
+
 ## 当前交付
 
 本目录已包含可运行的 Web/PWA、NAS 部署文件、Android WebView 壳、Flutter

@@ -1,5 +1,11 @@
 # Deployment
 
+## Target
+
+Validated target: QNAP TS-453D, Intel Celeron J4125 (x86_64), QTS 5.211.3683.
+Use the Linux `amd64` container variant. The QTS version alone does not confirm
+that Container Station is installed or that its Docker runtime is healthy.
+
 ## 1. Prepare
 
 Copy the environment template and edit absolute NAS paths:

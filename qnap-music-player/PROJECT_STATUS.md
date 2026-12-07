@@ -23,6 +23,7 @@
 ### NAS deployment
 
 - Docker Compose with Navidrome.
+- Target hardware: TS-453D, Intel J4125, QTS 5.211.3683.
 - Read-only music mount.
 - Persistent data directory.
 - Web client container.
