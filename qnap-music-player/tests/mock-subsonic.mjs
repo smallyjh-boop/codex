@@ -30,6 +30,13 @@ const songs = {
   ],
   "album-2": [
     { id: "song-3", title: "Sunrise", artist: "Second Artist", album: "Morning Light", coverArt: "cover-2", duration: 1 }
+  ],
+  // Only reachable through search, so album counts stay unchanged.
+  formats: [
+    // A format no browser decodes: must be requested as format=mp3 up front.
+    { id: "song-ape", title: "Lossless Ape", artist: "Format Artist", contentType: "audio/ape", suffix: "ape", duration: 60 },
+    // Claims a playable type but the original bytes fail: must retry transcoded.
+    { id: "song-broken", title: "Broken Original", artist: "Format Artist", contentType: "audio/mpeg", suffix: "mp3", duration: 60 }
   ]
 };
 
@@ -104,6 +111,16 @@ export function startMockSubsonic(port = 4174) {
         });
       }
       if (method === "stream") {
+        server.streamRequests.push(Object.fromEntries(url.searchParams));
+        const transcoded = url.searchParams.get("format") === "mp3";
+        if (url.searchParams.get("id") === "song-ape" && !transcoded) {
+          res.writeHead(200, { "Content-Type": "audio/ape" });
+          return res.end(Buffer.from("MAC not decodable"));
+        }
+        if (url.searchParams.get("id") === "song-broken" && !transcoded) {
+          res.writeHead(200, { "Content-Type": "audio/mpeg" });
+          return res.end(Buffer.alloc(512, 7));
+        }
         const audio = wav();
         res.writeHead(200, {
           "Content-Type": "audio/wav",
@@ -136,6 +153,7 @@ export function startMockSubsonic(port = 4174) {
       res.end(data);
     });
   });
+  server.streamRequests = [];
   server.listen(port, "127.0.0.1");
   return server;
 }

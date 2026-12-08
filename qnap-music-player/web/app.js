@@ -9,7 +9,11 @@ const state = {
   queueIndex: -1,
   activePage: "home",
   currentAlbum: null,
-  searchTimer: null
+  searchTimer: null,
+  searchSeq: 0,
+  transcoding: false,
+  // Transcoded streams cannot be range-seeked; they restart at timeOffset.
+  offset: 0
 };
 
 const refs = {
@@ -239,10 +243,12 @@ class SubsonicClient {
     });
   }
 
-  streamUrl(songId, maxBitRate) {
+  streamUrl(songId, { format, maxBitRate, timeOffset } = {}) {
     return this.endpoint("stream", {
       id: songId,
-      maxBitRate: maxBitRate || undefined
+      format,
+      maxBitRate,
+      timeOffset: timeOffset || undefined
     }).toString();
   }
 
@@ -511,10 +517,13 @@ async function runSearch(query) {
 
   showPage("search");
   refs.searchResults.innerHTML = '<div class="empty-state">正在搜索…</div>';
+  const seq = ++state.searchSeq;
   try {
     const body = await state.client.search(trimmed);
+    if (seq !== state.searchSeq) return; // a newer search superseded this one
     renderSearch(body);
   } catch (error) {
+    if (seq !== state.searchSeq) return;
     refs.searchResults.innerHTML = `<div class="empty-state">${escapeHtml(
       errorMessage(error)
     )}</div>`;
@@ -534,16 +543,30 @@ function playFromQueue(queue, index) {
   renderQueue();
 }
 
-function loadCurrentSong({ autoplay = true } = {}) {
+// Browsers cannot decode APE, DSD, WMA and (outside Safari) ALAC; let
+// Navidrome transcode those instead of failing.
+const TRANSCODE = { format: "mp3", maxBitRate: 320 };
+
+function browserCanPlay(song) {
+  if (!song.contentType) return true;
+  return refs.audio.canPlayType(song.contentType) !== "";
+}
+
+function loadCurrentSong({ autoplay = true, forceTranscode = false } = {}) {
   const song = currentSong();
   if (!song) return;
+  state.transcoding = forceTranscode || !browserCanPlay(song);
+  state.offset = 0;
 
   const cover = state.client.coverUrl(song.coverArt || song.albumId, 300);
   refs.playerCover.src = cover || "icon.svg";
   refs.playerCover.alt = `${song.title || song.name || "歌曲"} 封面`;
   refs.playerTitle.textContent = song.title || song.name || "未知歌曲";
   refs.playerArtist.textContent = song.artist || song.album || "";
-  refs.audio.src = state.client.streamUrl(song.id);
+  refs.audio.src = state.client.streamUrl(
+    song.id,
+    state.transcoding ? TRANSCODE : {}
+  );
   refs.audio.load();
   refs.duration.textContent = formatTime(song.duration || 0);
 
@@ -558,12 +581,43 @@ function loadCurrentSong({ autoplay = true } = {}) {
 
   if (autoplay) {
     refs.audio.play().catch((error) => {
-      showToast(`播放需要再次点击：${errorMessage(error)}`);
+      // Load failures are handled by the audio "error" listener.
+      if (error?.name !== "NotAllowedError") return;
+      showToast("浏览器阻止了自动播放，请点击播放按钮。");
       updatePlayButton(false);
     });
   }
   renderQueue();
   updateSongHighlights();
+}
+
+function playbackPosition() {
+  return state.offset + (refs.audio.currentTime || 0);
+}
+
+function trackDuration() {
+  if (state.transcoding) return currentSong()?.duration || 0;
+  const duration = refs.audio.duration;
+  return Number.isFinite(duration) && duration > 0
+    ? duration
+    : currentSong()?.duration || 0;
+}
+
+function seekTo(seconds) {
+  const song = currentSong();
+  const duration = trackDuration();
+  if (!song || !duration) return;
+  const target = Math.min(Math.max(0, seconds), duration);
+  if (!state.transcoding) {
+    refs.audio.currentTime = target;
+    return;
+  }
+  state.offset = Math.floor(target);
+  refs.audio.src = state.client.streamUrl(song.id, {
+    ...TRANSCODE,
+    timeOffset: state.offset
+  });
+  refs.audio.play().catch(() => {});
 }
 
 function updatePlayButton(playing) {
@@ -649,15 +703,9 @@ function bindMediaSession() {
     pause: () => refs.audio.pause(),
     previoustrack: () => moveQueue(-1),
     nexttrack: () => moveQueue(1),
-    seekbackward: () => {
-      refs.audio.currentTime = Math.max(0, refs.audio.currentTime - 10);
-    },
-    seekforward: () => {
-      refs.audio.currentTime = Math.min(
-        refs.audio.duration || Infinity,
-        refs.audio.currentTime + 10
-      );
-    }
+    seekbackward: () => seekTo(playbackPosition() - 10),
+    seekforward: () => seekTo(playbackPosition() + 10),
+    seekto: (details) => seekTo(details.seekTime)
   };
   for (const [action, handler] of Object.entries(handlers)) {
     try {
@@ -771,25 +819,33 @@ function bindUi() {
   });
   refs.audio.volume = Number(refs.volume.value);
 
+  // Transcoded seeks restart the stream, so wait for release ("change").
   refs.seek.addEventListener("input", () => {
-    if (!Number.isFinite(refs.audio.duration)) return;
-    refs.audio.currentTime =
-      (Number(refs.seek.value) / 1000) * refs.audio.duration;
+    if (!state.transcoding) seekTo((Number(refs.seek.value) / 1000) * trackDuration());
+  });
+  refs.seek.addEventListener("change", () => {
+    if (state.transcoding) seekTo((Number(refs.seek.value) / 1000) * trackDuration());
   });
 
   refs.audio.addEventListener("play", () => updatePlayButton(true));
   refs.audio.addEventListener("pause", () => updatePlayButton(false));
   refs.audio.addEventListener("ended", () => moveQueue(1));
   refs.audio.addEventListener("timeupdate", () => {
-    const duration = refs.audio.duration;
-    const position = refs.audio.currentTime;
+    const duration = trackDuration();
+    const position = playbackPosition();
     refs.elapsed.textContent = formatTime(position);
-    if (Number.isFinite(duration) && duration > 0) {
+    if (duration > 0) {
       refs.duration.textContent = formatTime(duration);
       refs.seek.value = String(Math.round((position / duration) * 1000));
     }
   });
   refs.audio.addEventListener("error", () => {
+    if (!currentSong()) return;
+    if (!state.transcoding) {
+      // Original file failed: retry once through server-side transcoding.
+      loadCurrentSong({ forceTranscode: true });
+      return;
+    }
     const song = currentSong()?.title || currentSong()?.name || "当前歌曲";
     showToast(`${song} 播放失败，请检查服务器或网络。`);
     updatePlayButton(false);

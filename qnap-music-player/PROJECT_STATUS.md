@@ -50,6 +50,20 @@ server/username preferences, password non-persistence, mobile and desktop
 layouts without horizontal overflow, queue controls, end-of-queue behavior,
 logout cleanup, search empty states, and offline PWA shell startup.
 
+### Verified against real Navidrome 0.65.0 (docker compose, not yet on QNAP)
+
+Admin creation, scan, Web login, newest albums, playback, range seeking (206),
+Chinese-title search, cover art, proxy surviving a Navidrome restart, and
+server-side MP3 transcoding for formats the browser cannot decode (tested with
+WMA) including seeking inside a transcoded stream via `timeOffset`.
+
+## Known limitations
+
+- Home shows the 36 newest albums only; no artist/genre browsing or paging yet.
+- Plays are not reported to Navidrome (`scrobble`), so play counts stay at 0.
+- The password is not stored, so a page reload asks for login again.
+- No bitrate cap for remote (Tailscale) listening; lossless files stream as-is.
+
 ## Not verified here
 
 - Docker deployment on the user's NAS.
