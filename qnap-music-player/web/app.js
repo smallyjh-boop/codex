@@ -1,6 +1,11 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
+const ALBUM_PAGE = 60;
+const ARTIST_PAGE = 300;
+const SESSION_KEY = "qmp.session";
+const QUALITY_KEY = "qmp.quality";
+
 const state = {
   client: null,
   origin: "",
@@ -13,7 +18,10 @@ const state = {
   searchSeq: 0,
   transcoding: false,
   // Transcoded streams cannot be range-seeked; they restart at timeOffset.
-  offset: 0
+  offset: 0,
+  albums: { sort: "newest", offset: 0, done: false, loading: false, seq: 0 },
+  artists: { all: null, limit: ARTIST_PAGE },
+  scrobble: { id: null, submitted: false }
 };
 
 const refs = {
@@ -50,7 +58,22 @@ const refs = {
   volume: $("#volume"),
   queuePanel: $("#queue-panel"),
   queueList: $("#queue-list"),
-  toast: $("#toast")
+  toast: $("#toast"),
+  rememberLogin: $("#remember-login"),
+  albumSort: $("#album-sort"),
+  albumMore: $("#album-more"),
+  artistsPage: $("#artists-page"),
+  artistFilter: $("#artist-filter"),
+  artistCount: $("#artist-count"),
+  artistList: $("#artist-list"),
+  artistMore: $("#artist-more"),
+  artistPage: $("#artist-page"),
+  artistDetail: $("#artist-detail"),
+  settingsPage: $("#settings-page"),
+  quality: $("#quality"),
+  libraryStatus: $("#library-status"),
+  scanButton: $("#scan-button"),
+  serverInfo: $("#server-info")
 };
 
 class SubsonicError extends Error {
@@ -147,17 +170,28 @@ function randomSalt(length = 12) {
 }
 
 class SubsonicClient {
-  constructor({ baseUrl, username, password }) {
+  // Either a password (fresh salt per request) or a saved token+salt pair.
+  constructor({ baseUrl, username, password, token, salt }) {
     this.baseUrl = new URL(baseUrl || window.location.origin);
     this.username = username;
     this.password = password;
+    this.token = token;
+    this.salt = salt;
+  }
+
+  // A token+salt that stays valid until the password changes; the password
+  // itself is never stored.
+  persistentToken() {
+    if (this.token) return { token: this.token, salt: this.salt };
+    const salt = randomSalt(16);
+    return { token: md5(`${this.password}${salt}`), salt };
   }
 
   authParams() {
-    const salt = randomSalt();
+    const salt = this.token ? this.salt : randomSalt();
     return {
       u: this.username,
-      t: md5(`${this.password}${salt}`),
+      t: this.token || md5(`${this.password}${salt}`),
       s: salt,
       v: "1.16.1",
       c: "QnapMusicWeb",
@@ -220,14 +254,31 @@ class SubsonicClient {
     return this.request("ping");
   }
 
-  async getRecentAlbums(size = 36) {
-    // Subsonic "recent" means recently *played* and is empty on a fresh server.
-    const result = await this.request("getAlbumList2", {
-      type: "newest",
-      size,
-      offset: 0
-    });
+  // Subsonic "recent" means recently *played*; "newest" is recently added.
+  async getAlbumList(type = "newest", size = ALBUM_PAGE, offset = 0) {
+    const result = await this.request("getAlbumList2", { type, size, offset });
     return result.albumList2?.album || [];
+  }
+
+  async getArtists() {
+    const result = await this.request("getArtists");
+    return (result.artists?.index || []).flatMap((group) => group.artist || []);
+  }
+
+  async getArtist(id) {
+    return (await this.request("getArtist", { id })).artist;
+  }
+
+  scrobble(id, submission) {
+    return this.request("scrobble", { id, submission, time: Date.now() });
+  }
+
+  async getScanStatus() {
+    return (await this.request("getScanStatus")).scanStatus || {};
+  }
+
+  async startScan() {
+    return (await this.request("startScan")).scanStatus || {};
   }
 
   async getAlbum(id) {
@@ -299,47 +350,79 @@ function errorMessage(error) {
   return error?.message || "发生未知错误";
 }
 
-function renderAlbums(albums) {
-  state.recentAlbums = albums;
-  refs.albumGrid.innerHTML = "";
-  refs.albumCount.textContent = `${albums.length} 张专辑`;
-  refs.librarySummary.textContent = albums.length
+function albumCard(album) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "album-card";
+  button.dataset.albumId = album.id;
+  const cover = state.client.coverUrl(album.coverArt, 500);
+  button.innerHTML = `
+    <span class="album-cover">
+      ${
+        cover
+          ? `<img src="${escapeHtml(cover)}" alt="" loading="lazy" />`
+          : '<span class="album-placeholder">◉</span>'
+      }
+    </span>
+    <span class="album-title">${escapeHtml(album.name || "未命名专辑")}</span>
+    <span class="album-artist">${escapeHtml(album.artist || "未知艺术家")}</span>
+  `;
+  button.addEventListener("click", () => openAlbum(album.id));
+  return button;
+}
+
+function renderAlbums(albums, { append = false } = {}) {
+  state.recentAlbums = append ? state.recentAlbums.concat(albums) : albums;
+  if (!append) refs.albumGrid.innerHTML = "";
+  const total = state.recentAlbums.length;
+  refs.albumCount.textContent = `${total}${state.albums.done ? "" : "+"} 张专辑`;
+  refs.librarySummary.textContent = total
     ? "来自你自己的音乐库，没有推荐算法，也没有广告。"
     : "曲库里还没有可显示的专辑。";
+  refs.albumMore.hidden = state.albums.done || !total;
 
-  if (!albums.length) {
-    refs.albumGrid.innerHTML =
-      '<div class="empty-state">索引仍在构建，或曲库中没有匹配的专辑。</div>';
+  if (!total) {
+    refs.albumGrid.innerHTML = ["frequent", "recent"].includes(state.albums.sort)
+      ? '<div class="empty-state">还没有播放记录。</div>'
+      : '<div class="empty-state">索引仍在构建，或曲库中没有匹配的专辑。</div>';
     return;
   }
 
-  for (const album of albums) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "album-card";
-    button.dataset.albumId = album.id;
-    const cover = state.client.coverUrl(album.coverArt, 500);
-    button.innerHTML = `
-      <span class="album-cover">
-        ${
-          cover
-            ? `<img src="${escapeHtml(cover)}" alt="" loading="lazy" />`
-            : '<span class="album-placeholder">◉</span>'
-        }
-      </span>
-      <span class="album-title">${escapeHtml(album.name || "未命名专辑")}</span>
-      <span class="album-artist">${escapeHtml(album.artist || "未知艺术家")}</span>
-    `;
-    button.addEventListener("click", () => openAlbum(album.id));
-    refs.albumGrid.append(button);
+  const fragment = document.createDocumentFragment();
+  for (const album of albums) fragment.append(albumCard(album));
+  refs.albumGrid.append(fragment);
+}
+
+// Loads album pages; a sort change bumps seq so stale pages are dropped.
+async function loadAlbumPage({ reset = false } = {}) {
+  const albums = state.albums;
+  if (reset) {
+    albums.seq += 1;
+    Object.assign(albums, { offset: 0, done: false, loading: false });
+  }
+  if (albums.loading || albums.done || !state.client) return;
+  albums.loading = true;
+  refs.albumMore.disabled = true;
+  const seq = albums.seq;
+  try {
+    const page = await state.client.getAlbumList(albums.sort, ALBUM_PAGE, albums.offset);
+    if (seq !== albums.seq) return;
+    albums.offset += page.length;
+    // "random" has no end: one page per load is enough.
+    albums.done = page.length < ALBUM_PAGE || albums.sort === "random";
+    renderAlbums(page, { append: !reset });
+  } finally {
+    if (seq === albums.seq) {
+      albums.loading = false;
+      refs.albumMore.disabled = false;
+    }
   }
 }
 
 async function loadHome() {
   setLoadingAlbums();
   try {
-    const albums = await state.client.getRecentAlbums();
-    renderAlbums(albums);
+    await loadAlbumPage({ reset: true });
   } catch (error) {
     refs.albumGrid.innerHTML = `<div class="empty-state">${escapeHtml(
       errorMessage(error)
@@ -354,10 +437,16 @@ function showPage(page) {
   refs.homePage.hidden = page !== "home";
   refs.searchPage.hidden = page !== "search";
   refs.albumPage.hidden = page !== "album";
+  refs.artistsPage.hidden = page !== "artists";
+  refs.artistPage.hidden = page !== "artist";
+  refs.settingsPage.hidden = page !== "settings";
 
+  const navPage = page === "artist" ? "artists" : page === "album" ? "home" : page;
   $$(".nav-item").forEach((item) => {
-    item.classList.toggle("active", item.dataset.view === page);
+    item.classList.toggle("active", item.dataset.view === navPage);
   });
+  if (page === "artists") loadArtists();
+  if (page === "settings") refreshSettings();
 
   if (page === "search") {
     setTimeout(() => refs.searchInput.focus(), 0);
@@ -399,6 +488,7 @@ function bindSongRows(root, songs) {
 }
 
 async function openAlbum(albumId) {
+  if (state.activePage !== "album") state.albumReturn = state.activePage;
   showPage("album");
   refs.albumDetail.innerHTML = '<div class="empty-state">正在载入专辑…</div>';
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -443,6 +533,118 @@ async function openAlbum(albumId) {
       errorMessage(error)
     )}</div>`;
     showToast(errorMessage(error));
+  }
+}
+
+async function loadArtists({ force = false } = {}) {
+  if (state.artists.all && !force) return renderArtists();
+  refs.artistList.innerHTML = '<div class="empty-state">正在读取艺术家…</div>';
+  try {
+    state.artists.all = await state.client.getArtists();
+    renderArtists();
+  } catch (error) {
+    refs.artistList.innerHTML = `<div class="empty-state">${escapeHtml(errorMessage(error))}</div>`;
+  }
+}
+
+// Tens of thousands of artists are possible: filter in memory and only put
+// a page of rows into the DOM at a time.
+function renderArtists() {
+  const query = refs.artistFilter.value.trim().toLowerCase();
+  const all = state.artists.all || [];
+  const matches = query
+    ? all.filter((artist) => (artist.name || "").toLowerCase().includes(query))
+    : all;
+  const shown = matches.slice(0, state.artists.limit);
+  refs.artistCount.textContent = query
+    ? `${matches.length} / ${all.length} 位艺术家`
+    : `${all.length} 位艺术家`;
+  refs.artistList.innerHTML = shown.length
+    ? shown
+        .map(
+          (artist) => `
+        <button class="artist-row" type="button" data-artist-id="${escapeHtml(artist.id)}">
+          <span>${escapeHtml(artist.name || "未知艺术家")}</span>
+          <small class="muted">${artist.albumCount || 0} 张</small>
+        </button>`
+        )
+        .join("")
+    : '<div class="empty-state">没有匹配的艺术家。</div>';
+  refs.artistMore.hidden = matches.length <= shown.length;
+}
+
+async function openArtist(artistId) {
+  showPage("artist");
+  refs.artistDetail.innerHTML = '<div class="empty-state">正在载入艺术家…</div>';
+  window.scrollTo({ top: 0 });
+  try {
+    const artist = await state.client.getArtist(artistId);
+    const albums = artist.album || [];
+    refs.artistDetail.innerHTML = `
+      <p class="eyebrow">ARTIST</p>
+      <h1>${escapeHtml(artist.name || "未知艺术家")}</h1>
+      <div class="album-meta"><span>${albums.length} 张专辑</span></div>
+      <button id="play-artist" class="primary-button" type="button" style="max-width:220px">
+        ▶ 播放全部
+      </button>
+      <div class="album-grid artist-albums"></div>
+    `;
+    const grid = $(".artist-albums", refs.artistDetail);
+    albums.forEach((album) => grid.append(albumCard(album)));
+    const playButton = $("#play-artist");
+    playButton.addEventListener("click", async () => {
+      playButton.disabled = true;
+      try {
+        const bodies = await Promise.all(albums.map((album) => state.client.getAlbum(album.id)));
+        const songs = bodies.flatMap((body) => body.album?.song || []);
+        if (songs.length) playFromQueue(songs, 0);
+      } catch (error) {
+        showToast(errorMessage(error));
+      } finally {
+        playButton.disabled = false;
+      }
+    });
+  } catch (error) {
+    refs.artistDetail.innerHTML = `<div class="empty-state">${escapeHtml(errorMessage(error))}</div>`;
+  }
+}
+
+async function refreshSettings() {
+  refs.quality.value = localStorage.getItem(QUALITY_KEY) || "auto";
+  refs.serverInfo.textContent = `${state.client.baseUrl.origin} · ${state.serverVersion || "Subsonic"} · ${
+    isLanHost(state.client.baseUrl.hostname) ? "局域网" : "外网"
+  }`;
+  try {
+    const status = await state.client.getScanStatus();
+    refs.libraryStatus.textContent = status.scanning
+      ? `正在扫描… 已处理 ${status.count ?? 0} 首`
+      : `${status.count ?? "?"} 首歌曲${status.lastScan ? ` · 上次扫描 ${new Date(status.lastScan).toLocaleString()}` : ""}`;
+    return status;
+  } catch (error) {
+    refs.libraryStatus.textContent = errorMessage(error);
+    return {};
+  }
+}
+
+async function startScan() {
+  refs.scanButton.disabled = true;
+  try {
+    await state.client.startScan();
+    showToast("已开始扫描，新歌曲会陆续出现。");
+    // Poll until the scan finishes or the user leaves the settings page.
+    let status;
+    do {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      status = await refreshSettings();
+    } while (status.scanning && state.activePage === "settings");
+    if (!status.scanning) {
+      state.artists.all = null;
+      loadAlbumPage({ reset: true }).catch(() => {});
+    }
+  } catch (error) {
+    showToast(error.code === 50 ? "只有管理员账号可以扫描曲库。" : errorMessage(error));
+  } finally {
+    refs.scanButton.disabled = false;
   }
 }
 
@@ -545,7 +747,31 @@ function playFromQueue(queue, index) {
 
 // Browsers cannot decode APE, DSD, WMA and (outside Safari) ALAC; let
 // Navidrome transcode those instead of failing.
-const TRANSCODE = { format: "mp3", maxBitRate: 320 };
+
+function isLanHost(hostname) {
+  return (
+    /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1)/.test(hostname) ||
+    hostname.endsWith(".local") ||
+    !hostname.includes(".")
+  );
+}
+
+// Bitrate cap in kbps; 0 = original files.
+function bitrateCap() {
+  const setting = localStorage.getItem(QUALITY_KEY) || "auto";
+  if (setting !== "auto") return Number(setting) || 0;
+  return state.client && isLanHost(state.client.baseUrl.hostname) ? 0 : 192;
+}
+
+function transcodeParams() {
+  return { format: "mp3", maxBitRate: bitrateCap() || 320 };
+}
+
+function needsTranscode(song) {
+  const cap = bitrateCap();
+  // Unknown bitrate under a cap: let the server decide by transcoding.
+  return !browserCanPlay(song) || (cap > 0 && (song.bitRate || Infinity) > cap);
+}
 
 function browserCanPlay(song) {
   if (!song.contentType) return true;
@@ -555,7 +781,8 @@ function browserCanPlay(song) {
 function loadCurrentSong({ autoplay = true, forceTranscode = false } = {}) {
   const song = currentSong();
   if (!song) return;
-  state.transcoding = forceTranscode || !browserCanPlay(song);
+  state.transcoding = forceTranscode || needsTranscode(song);
+  state.scrobble = { id: song.id, submitted: false, nowPlaying: false };
   state.offset = 0;
 
   const cover = state.client.coverUrl(song.coverArt || song.albumId, 300);
@@ -565,7 +792,7 @@ function loadCurrentSong({ autoplay = true, forceTranscode = false } = {}) {
   refs.playerArtist.textContent = song.artist || song.album || "";
   refs.audio.src = state.client.streamUrl(
     song.id,
-    state.transcoding ? TRANSCODE : {}
+    state.transcoding ? transcodeParams() : {}
   );
   refs.audio.load();
   refs.duration.textContent = formatTime(song.duration || 0);
@@ -614,10 +841,26 @@ function seekTo(seconds) {
   }
   state.offset = Math.floor(target);
   refs.audio.src = state.client.streamUrl(song.id, {
-    ...TRANSCODE,
+    ...transcodeParams(),
     timeOffset: state.offset
   });
   refs.audio.play().catch(() => {});
+}
+
+// "Now playing" on start; a play counts after half the track or 4 minutes.
+function reportPlayback() {
+  const song = currentSong();
+  const scrobble = state.scrobble;
+  if (!song || scrobble.id !== song.id || !state.client) return;
+  if (!scrobble.nowPlaying) {
+    scrobble.nowPlaying = true;
+    state.client.scrobble(song.id, false).catch(() => {});
+  }
+  const duration = trackDuration();
+  if (!scrobble.submitted && duration > 0 && playbackPosition() >= Math.min(duration / 2, 240)) {
+    scrobble.submitted = true;
+    state.client.scrobble(song.id, true).catch(() => {});
+  }
 }
 
 function updatePlayButton(playing) {
@@ -716,7 +959,24 @@ function bindMediaSession() {
   }
 }
 
-async function connect(server, username, password) {
+function saveSession(client, server) {
+  const { token, salt } = client.persistentToken();
+  localStorage.setItem(
+    SESSION_KEY,
+    JSON.stringify({ server, username: client.username, token, salt })
+  );
+}
+
+function loadSession() {
+  try {
+    const session = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+    return session?.username && session?.token && session?.salt ? session : null;
+  } catch {
+    return null;
+  }
+}
+
+async function connect(server, username, password, { session = null, remember = false } = {}) {
   refs.loginError.hidden = true;
   refs.loginSubmit.disabled = true;
   refs.loginSubmit.textContent = "正在连接…";
@@ -725,13 +985,18 @@ async function connect(server, username, password) {
     const client = new SubsonicClient({
       baseUrl: server || window.location.origin,
       username,
-      password
+      password,
+      token: session?.token,
+      salt: session?.salt
     });
     localStorage.setItem("qmp.server", server);
     localStorage.setItem("qmp.username", username);
-    await client.ping();
+    const pong = await client.ping();
     state.client = client;
     state.origin = client.baseUrl.origin;
+    state.serverVersion = [pong.type, pong.serverVersion].filter(Boolean).join(" ");
+    state.artists.all = null;
+    if (remember && !session) saveSession(client, server);
 
     refs.loginView.hidden = true;
     refs.appView.hidden = false;
@@ -743,7 +1008,11 @@ async function connect(server, username, password) {
     await loadHome();
     showPage("home");
   } catch (error) {
-    refs.loginError.textContent = errorMessage(error);
+    // A rejected saved token (password changed) must not be retried.
+    if (session && error instanceof SubsonicError) localStorage.removeItem(SESSION_KEY);
+    refs.loginError.textContent = session
+      ? `自动登录失败：${errorMessage(error)}`
+      : errorMessage(error);
     refs.loginError.hidden = false;
   } finally {
     refs.loginSubmit.disabled = false;
@@ -752,9 +1021,11 @@ async function connect(server, username, password) {
 }
 
 function logout() {
+  localStorage.removeItem(SESSION_KEY);
   state.client = null;
   state.queue = [];
   state.queueIndex = -1;
+  state.artists.all = null;
   refs.audio.pause();
   refs.audio.removeAttribute("src");
   refs.appView.hidden = true;
@@ -770,7 +1041,9 @@ function bindUi() {
 
   refs.loginForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    connect(refs.serverUrl.value.trim(), refs.username.value.trim(), refs.password.value);
+    connect(refs.serverUrl.value.trim(), refs.username.value.trim(), refs.password.value, {
+      remember: refs.rememberLogin.checked
+    });
   });
 
   $("#toggle-password").addEventListener("click", (event) => {
@@ -804,11 +1077,48 @@ function bindUi() {
     }
   });
 
-  $("#album-back").addEventListener("click", () => showPage("home"));
+  $("#album-back").addEventListener("click", () => showPage(state.albumReturn || "home"));
   $("#queue-close").addEventListener("click", closeQueue);
   $("#queue-toggle").addEventListener("click", openQueue);
   $("#logout-button").addEventListener("click", logout);
   $("#mobile-logout").addEventListener("click", logout);
+  $("#settings-logout").addEventListener("click", logout);
+
+  refs.albumSort.addEventListener("change", () => {
+    state.albums.sort = refs.albumSort.value;
+    loadHome();
+  });
+  refs.albumMore.addEventListener("click", () =>
+    loadAlbumPage().catch((error) => showToast(errorMessage(error)))
+  );
+  // Infinite scroll: load the next page when the button scrolls into view.
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting) && state.activePage === "home") {
+        loadAlbumPage().catch(() => {});
+      }
+    }, { rootMargin: "600px" }).observe(refs.albumMore);
+  }
+
+  refs.artistFilter.addEventListener("input", () => {
+    state.artists.limit = ARTIST_PAGE;
+    renderArtists();
+  });
+  refs.artistMore.addEventListener("click", () => {
+    state.artists.limit += ARTIST_PAGE;
+    renderArtists();
+  });
+  refs.artistList.addEventListener("click", (event) => {
+    const row = event.target.closest("[data-artist-id]");
+    if (row) openArtist(row.dataset.artistId);
+  });
+  $("#artist-back").addEventListener("click", () => showPage("artists"));
+
+  refs.quality.addEventListener("change", () => {
+    localStorage.setItem(QUALITY_KEY, refs.quality.value);
+    showToast("音质设置从下一首开始生效。");
+  });
+  refs.scanButton.addEventListener("click", startScan);
 
   refs.playButton.addEventListener("click", togglePlayback);
   refs.previousButton.addEventListener("click", () => moveQueue(-1));
@@ -834,6 +1144,7 @@ function bindUi() {
     const duration = trackDuration();
     const position = playbackPosition();
     refs.elapsed.textContent = formatTime(position);
+    if (!refs.audio.paused) reportPlayback();
     if (duration > 0) {
       refs.duration.textContent = formatTime(duration);
       refs.seek.value = String(Math.round((position / duration) * 1000));
@@ -880,6 +1191,11 @@ async function registerServiceWorker() {
 bindUi();
 renderQueue();
 registerServiceWorker();
+
+const savedSession = loadSession();
+if (savedSession) {
+  connect(savedSession.server, savedSession.username, undefined, { session: savedSession });
+}
 
 if (md5("a") !== "0cc175b9c0f1b6a831c399e269772661") {
   console.error("MD5 self-test failed");

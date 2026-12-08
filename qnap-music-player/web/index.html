@@ -47,10 +47,14 @@
               <button id="toggle-password" class="text-button" type="button" aria-label="显示密码">显示</button>
             </span>
           </label>
+          <label class="check-row">
+            <input id="remember-login" type="checkbox" checked />
+            <span>在此设备上保持登录</span>
+          </label>
           <p id="login-error" class="form-error" role="alert" hidden></p>
           <button id="login-submit" class="primary-button" type="submit">进入音乐库</button>
         </form>
-        <p class="privacy-note">密码只保存在当前页面内存中；刷新或关闭页面后需要重新登录。</p>
+        <p class="privacy-note">密码本身从不保存。保持登录时只在本设备保存由密码派生的访问令牌，点“断开”即清除。</p>
       </section>
     </div>
 
@@ -62,13 +66,19 @@
         </a>
         <nav aria-label="主导航">
           <button class="nav-item active" data-view="home">
-            <span class="nav-icon">⌂</span>最近添加
+            <span class="nav-icon">⌂</span>专辑
+          </button>
+          <button class="nav-item" data-view="artists">
+            <span class="nav-icon">♪</span>艺术家
           </button>
           <button class="nav-item" data-view="search">
             <span class="nav-icon">⌕</span>搜索
           </button>
           <button class="nav-item" data-view="queue">
             <span class="nav-icon">☷</span>播放队列
+          </button>
+          <button class="nav-item" data-view="settings">
+            <span class="nav-icon">⚙</span>设置
           </button>
         </nav>
         <div class="sidebar-foot">
@@ -98,10 +108,66 @@
             <button id="shuffle-recent" class="round-play" type="button" aria-label="随机播放">▶</button>
           </div>
           <div class="section-head">
-            <h2>最近添加</h2>
+            <select id="album-sort" class="select" aria-label="专辑排序">
+              <option value="newest">最近添加</option>
+              <option value="alphabeticalByName">按专辑名</option>
+              <option value="alphabeticalByArtist">按艺术家</option>
+              <option value="random">随机</option>
+              <option value="frequent">最常播放</option>
+              <option value="recent">最近播放</option>
+            </select>
             <span id="album-count" class="muted"></span>
           </div>
           <div id="album-grid" class="album-grid" aria-live="polite"></div>
+          <button id="album-more" class="secondary-button" type="button" hidden>加载更多</button>
+        </section>
+
+        <section id="artists-page" class="page" hidden>
+          <p class="eyebrow">ARTISTS</p>
+          <h1>艺术家</h1>
+          <input id="artist-filter" class="filter-input" type="search" placeholder="筛选艺术家" autocomplete="off" />
+          <p id="artist-count" class="muted"></p>
+          <div id="artist-list" class="artist-list"></div>
+          <button id="artist-more" class="secondary-button" type="button" hidden>显示更多</button>
+        </section>
+
+        <section id="artist-page" class="page" hidden>
+          <button id="artist-back" class="back-button" type="button">← 返回</button>
+          <div id="artist-detail"></div>
+        </section>
+
+        <section id="settings-page" class="page" hidden>
+          <p class="eyebrow">SETTINGS</p>
+          <h1>设置</h1>
+          <div class="settings-list">
+            <label class="setting-row">
+              <span>
+                <strong>播放音质</strong>
+                <small>自动：局域网播放原始文件，外网限制为 192 kbps，节省 NAS 上行带宽。</small>
+              </span>
+              <select id="quality" class="select">
+                <option value="auto">自动</option>
+                <option value="0">原始文件</option>
+                <option value="320">320 kbps</option>
+                <option value="192">192 kbps</option>
+                <option value="128">128 kbps</option>
+              </select>
+            </label>
+            <div class="setting-row">
+              <span>
+                <strong>曲库</strong>
+                <small id="library-status">—</small>
+              </span>
+              <button id="scan-button" class="secondary-button" type="button">扫描新歌曲</button>
+            </div>
+            <div class="setting-row">
+              <span>
+                <strong>服务器</strong>
+                <small id="server-info">—</small>
+              </span>
+              <button id="settings-logout" class="secondary-button" type="button">断开</button>
+            </div>
+          </div>
         </section>
 
         <section id="search-page" class="page" hidden>
@@ -158,9 +224,11 @@
     </footer>
 
     <nav class="mobile-nav" aria-label="移动端导航">
-      <button class="nav-item active" data-view="home"><span>⌂</span>最近</button>
+      <button class="nav-item active" data-view="home"><span>⌂</span>专辑</button>
+      <button class="nav-item" data-view="artists"><span>♪</span>艺术家</button>
       <button class="nav-item" data-view="search"><span>⌕</span>搜索</button>
       <button class="nav-item" data-view="queue"><span>☷</span>队列</button>
+      <button class="nav-item" data-view="settings"><span>⚙</span>设置</button>
     </nav>
 
     <div id="toast" class="toast" role="status" hidden></div>

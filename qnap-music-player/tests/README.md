@@ -13,7 +13,10 @@ Run from any directory (Playwright must be installed, `npm install` here):
 ```sh
 node e2e.mjs
 node regression.mjs
+node features.mjs     # browsing, paging, remembered login, scrobble, quality, scan
 ```
+
+`npm test` runs all three.
 
 Set `CHROMIUM_EXECUTABLE` only to use a specific Chrome/Chromium binary, and
 `PLAYWRIGHT_PACKAGE` only to load Playwright from a non-standard location.
@@ -29,4 +32,22 @@ Last result:
 
 ```json
 {"result":"E2E_OK","albums":2,"playback":"Lights","search":"Sunrise","pwa":"controlled"}
+```
+
+## Large-library test (`scale/`)
+
+Generates a synthetic library (default 52,000 songs), then measures scan time,
+API latency and library management (add, retag, delete, move, full rescan).
+Run it against a **separate** Navidrome whose music folder is the generated
+directory, never your real collection: `manage_test.py` edits files and
+refuses to run unless the folder contains the marker `gen_library.py` writes.
+
+```sh
+cd scale
+ffmpeg -f lavfi -i sine=duration=3 -ac 1 -b:a 64k -id3v2_version 0 -write_xing 0 base.mp3
+python3 gen_library.py /share/Container/scale-test/music base.mp3 52000
+# start a second compose project with MUSIC_DIR pointing there, create admin, then:
+export NAV_URL=http://NAS-IP:18091 NAV_USER=admin NAV_PASS=...
+python3 bench_api.py
+python3 manage_test.py /share/Container/scale-test/music base.mp3
 ```

@@ -1,4 +1,5 @@
 import http from "node:http";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,8 +26,8 @@ const albums = [
 
 const songs = {
   "album-1": [
-    { id: "song-1", title: "Lights", artist: "Test Artist", album: "Night Drive", coverArt: "cover-1", duration: 1 },
-    { id: "song-2", title: "Road", artist: "Test Artist", album: "Night Drive", coverArt: "cover-1", duration: 1 }
+    { id: "song-1", title: "Lights", artist: "Test Artist", album: "Night Drive", coverArt: "cover-1", duration: 1, bitRate: 320 },
+    { id: "song-2", title: "Road", artist: "Test Artist", album: "Night Drive", coverArt: "cover-1", duration: 1, bitRate: 96 }
   ],
   "album-2": [
     { id: "song-3", title: "Sunrise", artist: "Second Artist", album: "Morning Light", coverArt: "cover-2", duration: 1 }
@@ -76,26 +77,72 @@ function wav() {
   return buffer;
 }
 
-export function startMockSubsonic(port = 4174) {
+const PASSWORD = "demo";
+const md5 = (value) => crypto.createHash("md5").update(value).digest("hex");
+
+// extraAlbums: pad the library to exercise paging of large collections.
+export function startMockSubsonic(port = 4174, { extraAlbums = 0 } = {}) {
+  const library = albums.concat(
+    Array.from({ length: extraAlbums }, (_, index) => ({
+      id: `bulk-${index}`,
+      name: `Bulk Album ${String(index).padStart(4, "0")}`,
+      artist: "Bulk Artist",
+      artistId: "artist-bulk",
+      songCount: 0
+    }))
+  );
+  const artists = [
+    { id: "artist-1", name: "Test Artist", albumCount: 1, album: [albums[0]] },
+    { id: "artist-2", name: "Second Artist", albumCount: 1, album: [albums[1]] },
+    ...Array.from({ length: 650 }, (_, index) => ({
+      id: `artist-x${index}`,
+      name: `歌手 ${String(index).padStart(3, "0")}`,
+      albumCount: 0,
+      album: []
+    }))
+  ];
+  const scanStatus = { scanning: false, count: 3, lastScan: "2026-12-01T00:00:00Z" };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, `http://127.0.0.1:${port}`);
     if (url.pathname.startsWith("/rest/")) {
-      if (url.searchParams.get("u") !== "demo") {
+      const salt = url.searchParams.get("s") || "";
+      if (
+        url.searchParams.get("u") !== "demo" ||
+        url.searchParams.get("t") !== md5(PASSWORD + salt)
+      ) {
         res.writeHead(401, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({
           "subsonic-response": { status: "failed", version: "1.16.1", error: { code: 40, message: "Wrong username or password" } }
         }));
       }
       const method = url.pathname.split("/").pop().replace(/\.view$/, "");
-      if (method === "ping") return subsonic(res, {});
+      server.requests.push({ method, ...Object.fromEntries(url.searchParams) });
+      if (method === "ping") return subsonic(res, { type: "mock", serverVersion: "1.0" });
       if (method === "getAlbumList2") {
         // Like a fresh Navidrome: nothing has been played yet.
         const type = url.searchParams.get("type");
-        return subsonic(res, { albumList2: { album: type === "recent" ? [] : albums } });
+        const size = Number(url.searchParams.get("size") || 10);
+        const offset = Number(url.searchParams.get("offset") || 0);
+        const list = type === "recent" ? [] : library.slice(offset, offset + size);
+        return subsonic(res, { albumList2: { album: list } });
+      }
+      if (method === "getArtists") {
+        return subsonic(res, {
+          artists: { index: [{ name: "#", artist: artists.map(({ album, ...artist }) => artist) }] }
+        });
+      }
+      if (method === "getArtist") {
+        return subsonic(res, { artist: artists.find((entry) => entry.id === url.searchParams.get("id")) });
+      }
+      if (method === "scrobble") return subsonic(res, {});
+      if (method === "getScanStatus") return subsonic(res, { scanStatus });
+      if (method === "startScan") {
+        scanStatus.count += 1;
+        return subsonic(res, { scanStatus });
       }
       if (method === "getAlbum") {
-        const album = albums.find((entry) => entry.id === url.searchParams.get("id"));
-        return subsonic(res, { album: { ...album, song: songs[album.id] } });
+        const album = library.find((entry) => entry.id === url.searchParams.get("id"));
+        return subsonic(res, { album: { ...album, song: songs[album.id] || [] } });
       }
       if (method === "search3") {
         const query = (url.searchParams.get("query") || "").toLowerCase();
@@ -154,6 +201,7 @@ export function startMockSubsonic(port = 4174) {
     });
   });
   server.streamRequests = [];
+  server.requests = [];
   server.listen(port, "127.0.0.1");
   return server;
 }
