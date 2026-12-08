@@ -1,4 +1,4 @@
-const CACHE_NAME = "qnap-music-shell-v1";
+const CACHE_NAME = "qnap-music-shell-v2";
 const SHELL = [
   "./",
   "./index.html",
@@ -32,16 +32,21 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Network first: a redeployed app.js is picked up on the next load;
+  // the cached shell is only used when the NAS is unreachable.
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const network = fetch(event.request).then((response) => {
+    fetch(event.request, { cache: "no-cache" })
+      .then((response) => {
         if (response.ok) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
         }
         return response;
-      });
-      return cached || network;
-    })
+      })
+      .catch(() =>
+        caches
+          .match(event.request)
+          .then((cached) => cached || caches.match("./index.html"))
+      )
   );
 });

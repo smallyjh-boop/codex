@@ -217,8 +217,9 @@ class SubsonicClient {
   }
 
   async getRecentAlbums(size = 36) {
+    // Subsonic "recent" means recently *played* and is empty on a fresh server.
     const result = await this.request("getAlbumList2", {
-      type: "recent",
+      type: "newest",
       size,
       offset: 0
     });

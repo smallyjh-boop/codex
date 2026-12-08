@@ -8,29 +8,22 @@ The mock Subsonic server does not need a NAS or music files. It verifies:
 - Search.
 - Mobile login layout and browser runtime errors.
 
-Run the end-to-end test using the bundled Playwright runtime:
+Run from any directory (Playwright must be installed, `npm install` here):
 
-```powershell
-$env:PLAYWRIGHT_PACKAGE='C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\node_modules\playwright\index.js'
-$env:CHROMIUM_EXECUTABLE='C:\Users\Administrator\AppData\Local\ms-playwright\chromium-1255\chrome-win64\chrome.exe'
+```sh
 node e2e.mjs
-```
-
-Run the full regression suite:
-
-```powershell
 node regression.mjs
 ```
+
+Set `CHROMIUM_EXECUTABLE` only to use a specific Chrome/Chromium binary, and
+`PLAYWRIGHT_PACKAGE` only to load Playwright from a non-standard location.
+
+The mock answers `getAlbumList2?type=recent` with an empty list, like a fresh
+Navidrome, so the home page must request `type=newest`.
 
 The regression suite covers authentication failures, refresh behavior,
 responsive layouts, playback controls, queue boundaries, search empty states,
 logout, PWA control, and offline shell startup.
-
-If Playwright's expected Chromium version is unavailable:
-
-```powershell
-$env:CHROMIUM_EXECUTABLE='C:\Users\Administrator\AppData\Local\ms-playwright\chromium-1255\chrome-win64\chrome.exe'
-```
 
 Last result:
 

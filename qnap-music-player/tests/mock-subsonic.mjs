@@ -1,8 +1,9 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = path.resolve("qnap-music-player/web");
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../web");
 const albums = [
   {
     id: "album-1",
@@ -80,7 +81,11 @@ export function startMockSubsonic(port = 4174) {
       }
       const method = url.pathname.split("/").pop().replace(/\.view$/, "");
       if (method === "ping") return subsonic(res, {});
-      if (method === "getAlbumList2") return subsonic(res, { albumList2: { album: albums } });
+      if (method === "getAlbumList2") {
+        // Like a fresh Navidrome: nothing has been played yet.
+        const type = url.searchParams.get("type");
+        return subsonic(res, { albumList2: { album: type === "recent" ? [] : albums } });
+      }
       if (method === "getAlbum") {
         const album = albums.find((entry) => entry.id === url.searchParams.get("id"));
         return subsonic(res, { album: { ...album, song: songs[album.id] } });
