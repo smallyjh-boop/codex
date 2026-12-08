@@ -56,9 +56,17 @@ vi .env
 |---|---|
 | `MUSIC_DIR` | 音乐共享目录的绝对路径，如 `/share/Music` |
 | `DATA_DIR` | Navidrome 数据库目录，如 `/share/Container/qnap-music/data` |
-| `WEB_PORT` | Web 播放器端口，默认 `8090`。**不要用 8080**：QTS 管理界面默认占用 8080 |
+| `WEB_PORT` | Web 播放器端口，默认 `18090`。**不要用 8080**：QTS 管理界面默认占用 8080。启动前先检查是否被占用（见下） |
 | `NAVIDROME_PORT` | Navidrome 原生界面与 Subsonic API，默认 `4533` |
 | `PUID` / `PGID` | 第 2 步查到的 uid/gid |
+
+检查端口是否空闲（没有输出就是空闲）：
+
+```sh
+netstat -tln | grep -E ':(18090|4533) '
+```
+
+被占用就在 `.env` 换一个，例如 `WEB_PORT=18091`；4533 被占用则改 `NAVIDROME_PORT`。
 
 ## 4. 启动
 
@@ -80,7 +88,7 @@ docker compose logs -f navidrome    # 观察首次扫描，Ctrl+C 退出
 打开 Web 播放器：
 
 ```text
-http://NAS-IP:8090
+http://NAS-IP:18090
 ```
 
 “服务地址”保持默认的同源地址，输入第 5 步的账号登录。验收清单：
@@ -103,7 +111,7 @@ Android 客户端可直连 `http://NAS-IP:4533`，也可连 Web 端口（同样�
 确认局域网正常后，在 NAS 上：
 
 ```sh
-tailscale serve --bg 8090
+tailscale serve --bg 18090
 tailscale serve status
 ```
 
@@ -114,7 +122,7 @@ tailscale serve status
 
 | 现象 | 处理 |
 |---|---|
-| `port is already allocated` | 端口被占用（常见是 8080），在 `.env` 改 `WEB_PORT` |
+| `port is already allocated` / `address already in use` | 端口被占用，用上面的 `netstat` 找空闲端口，在 `.env` 改 `WEB_PORT` 后重新 `docker compose up -d` |
 | Navidrome 日志 `permission denied` 写 `/data` | `DATA_DIR` 所有者与 `PUID`/`PGID` 不一致，重新 `chown` |
 | 登录成功但首页无专辑 | 扫描尚未完成；看 `docker compose logs navidrome` |
 | 部分歌曲缺失 | 该账号对文件无读权限，或格式不被支持 |
