@@ -7,8 +7,7 @@ const playwrightPath =
   "playwright";
 const { chromium } = require(playwrightPath);
 const executablePath =
-  process.env.CHROMIUM_EXECUTABLE ||
-  "C:\\Users\\Administrator\\AppData\\Local\\ms-playwright\\chromium-1255\\chrome-win64\\chrome.exe";
+  process.env.CHROMIUM_EXECUTABLE || undefined;
 
 const server = startMockSubsonic();
 const browser = await chromium.launch({ headless: true, executablePath });

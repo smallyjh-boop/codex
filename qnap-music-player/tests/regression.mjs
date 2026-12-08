@@ -6,8 +6,7 @@ const { chromium } = require(
   process.env.PLAYWRIGHT_PACKAGE || "playwright"
 );
 const executablePath =
-  process.env.CHROMIUM_EXECUTABLE ||
-  "C:\\Users\\Administrator\\AppData\\Local\\ms-playwright\\chromium-1255\\chrome-win64\\chrome.exe";
+  process.env.CHROMIUM_EXECUTABLE || undefined;
 
 const server = startMockSubsonic(4175);
 const browser = await chromium.launch({ headless: true, executablePath });
@@ -233,6 +232,52 @@ try {
   } finally {
     await mobile.page.context().setOffline(false);
   }
+
+  // Formats the browser cannot decode are transcoded by the server.
+  const formats = await createPage();
+  await login(formats.page);
+  await formats.page.locator(".album-card").first().waitFor();
+  async function playFromSearch(title) {
+    const page = formats.page;
+    server.streamRequests.length = 0;
+    await page.locator("#search-input").fill(title);
+    await page.locator("#search-results .song-row", { hasText: title }).click();
+    return page
+      .waitForFunction(() => document.querySelector("#audio").currentTime > 0.1, null, { timeout: 5000 })
+      .then(() => true, () => false);
+  }
+  const apePlays = await playFromSearch("Lossless Ape");
+  check(
+    "浏览器不支持的格式直接请求转码",
+    apePlays &&
+      server.streamRequests.length >= 1 &&
+      server.streamRequests.every((r) => r.format === "mp3"),
+    JSON.stringify(server.streamRequests)
+  );
+
+  await formats.page.locator("#seek").evaluate((el) => {
+    el.value = "500";
+    el.dispatchEvent(new Event("change"));
+  });
+  await formats.page.waitForTimeout(400);
+  check(
+    "转码流拖动进度按 timeOffset 重新请求",
+    server.streamRequests.some((r) => r.format === "mp3" && r.timeOffset === "30") &&
+      (await formats.page.locator("#elapsed").textContent()).startsWith("0:3"),
+    JSON.stringify(server.streamRequests)
+  );
+
+  const brokenPlays = await playFromSearch("Broken Original");
+  check(
+    "原始文件解码失败时自动改用转码重试",
+    brokenPlays &&
+      !server.streamRequests[0]?.format &&
+      server.streamRequests.some((r) => r.format === "mp3") &&
+      (await formats.page.locator("#toast").isHidden()) &&
+      formats.consoleErrors.filter((m) => !m.includes("Failed to load resource")).length === 0,
+    JSON.stringify(server.streamRequests) + formats.consoleErrors.join("\n")
+  );
+  await formats.page.close();
 
   check(
     "主流程没有非预期浏览器脚本错误",

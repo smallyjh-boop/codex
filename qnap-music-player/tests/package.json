@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "e2e": "node e2e.mjs"
+    "e2e": "node e2e.mjs",
+    "regression": "node regression.mjs",
+    "features": "node features.mjs",
+    "test": "node e2e.mjs && node regression.mjs && node features.mjs"
   },
   "devDependencies": {
     "playwright": "^1.55.0"
