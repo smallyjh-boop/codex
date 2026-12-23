@@ -98,6 +98,7 @@ export class NativePlayer extends Player {
   }
 
   seek(seconds) {
+    this.jumped = true;
     if (!this.current) return;
     this.phone = { ...this.phone, position: seconds, moving: false };
     bridge.seek(seconds);

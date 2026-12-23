@@ -263,9 +263,41 @@ export function more(taste, queue, count = 15) {
     .slice(0, count);
 }
 
+// What the AI service made of a sentence, as songs. Too narrow a wish is loosened
+// from the least important end.
+export function fromWish(taste, { styles = [], languages = [], scenes = [], artists = [], from = 0, to = 0, count = 0 }) {
+  const lower = artists.map((name) => name.toLowerCase());
+  const tests = [
+    lower.length && [artists.join("、"), (song) => song.artists.some((name) => lower.includes(name.toLowerCase()))],
+    languages.length && [languages.join("、"), (song) => languages.includes(song.language)],
+    styles.length && [styles.join("、"), (song) => song.genres.some((name) => styles.includes(name))],
+    scenes.length && [scenes.join("、"), (song) => song.scenes?.some((name) => scenes.includes(name))],
+    (from || to) && [`${from || ""}–${to || ""} 年`, (song) => song.year >= from && song.year && song.year <= (to || 9999)]
+  ].filter(Boolean);
+  const pool = taste.songs.filter(allowed);
+  while (tests.length) {
+    const fit = pool.filter((song) => tests.every(([, test]) => test(song)));
+    if (fit.length >= 5 || (fit.length && tests.length === 1)) {
+      const songs = spread(draw(fit, (song) => 0.3 + taste.fit(song), Math.min(300, count || 30), Math.random, artists.length ? 300 : 4));
+      return { songs, said: tests.map(([name]) => name) };
+    }
+    tests.pop();
+  }
+  return { songs: [], said: [] };
+}
+
 // --- "90年代 民谣 30首 没听过的"
 
 const DIGITS = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+
+const MOMENTS = {
+  开车: /开车|驾车|自驾|路上|车上/,
+  运动: /运动|跑步|健身|锻炼|骑车/,
+  安静: /安静|放松|看书|学习|工作时|舒缓/,
+  睡前: /睡前|睡觉|助眠|催眠|晚安/,
+  聚会: /聚会|派对|热闹|嗨/,
+  怀旧: /怀旧|老歌|经典/
+};
 
 // Understands artists, genres, years, how many or how long, and how well known.
 export function fromWords(taste, text) {
@@ -328,6 +360,8 @@ export function fromWords(taste, text) {
   const artists = names("artists");
   const genres = names("genres");
   const languages = names("language");
+  // Everyday words for a moment.
+  const scenes = Object.entries(MOMENTS).filter(([, pattern]) => take(pattern)).map(([name]) => name);
   const like = /类似|像|相似|差不多/.test(rest);
   rest = rest.replace(/类似|相似|差不多|像|来点|来些|我?想听|播放|放点|放些|听点|给我|适合|歌曲|音乐|的歌|的|歌|些|点|和|与|、|，|,|\s/g, " ");
   const unknown = rest.split(/\s+/).filter((word) => word.length > 1);
@@ -336,6 +370,10 @@ export function fromWords(taste, text) {
   if (genres.length) {
     tests.push((song) => song.genres.some((name) => genres.includes(name)));
     said.push(genres.join("、"));
+  }
+  if (scenes.length) {
+    tests.push((song) => song.scenes?.some((name) => scenes.includes(name)));
+    said.push(scenes.join("、"));
   }
   if (languages.length) {
     tests.push((song) => languages.includes(song.language));

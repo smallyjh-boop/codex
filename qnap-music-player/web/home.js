@@ -2,7 +2,7 @@
 // songs; showing, selecting and playing them is the song list's job (app.js).
 
 import { TODAY } from "./playlists.js";
-import { Taste, daily, fromWords, shelves } from "./recommend.js";
+import { Taste, daily, fromWish, fromWords, shelves } from "./recommend.js";
 
 const $ = (id) => document.getElementById(id);
 const localDate = () => {
@@ -85,11 +85,23 @@ export function createHome({ state, library, playlists, ui }) {
     if (action === "open") ui.open(list);
   });
 
-  $("ask-form").addEventListener("submit", (event) => {
+  $("ask-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const text = $("ask").value.trim();
     if (!text) return;
-    const { songs, said, missing } = fromWords(currentTaste(), text);
+    let { songs, said, missing } = fromWords(currentTaste(), text);
+    // The AI service is only asked about what the rules do not understand.
+    if (missing.length && state.ai) {
+      $("ask").setAttribute("aria-busy", "true");
+      try {
+        const wish = fromWish(currentTaste(), await state.client.wish(text));
+        if (wish.songs.length) ({ songs, said, missing } = { ...wish, missing: [] });
+      } catch {
+        // the rules' answer is still there
+      } finally {
+        $("ask").removeAttribute("aria-busy");
+      }
+    }
     if (!songs.length) {
       ui.toast(missing.length ? `曲库里没找到和“${missing.join("、")}”有关的歌。` : "没有符合条件的歌，换个说法试试。");
       return;

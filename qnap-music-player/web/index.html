@@ -11,6 +11,7 @@
     <link rel="apple-touch-icon" href="icon-180.png" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="stylesheet" href="styles.css" />
+    <link rel="modulepreload" href="eink.js" />
     <link rel="modulepreload" href="api.js" />
     <link rel="modulepreload" href="library.js" />
     <link rel="modulepreload" href="player.js" />
@@ -78,6 +79,7 @@
           <input id="search" type="search" placeholder="搜索歌名、歌手、专辑" autocomplete="off" aria-label="搜索歌曲" />
         </label>
         <span id="route" class="count" hidden></span>
+        <button id="wipe" class="button" type="button" hidden>刷新屏幕</button>
         <button id="open-menu" class="icon" type="button" aria-label="设置"><svg><use href="#i-menu" /></svg></button>
       </header>
 
@@ -219,7 +221,12 @@
           <input id="volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="音量" />
           <button id="open-queue" class="icon" type="button" aria-label="播放队列"><svg><use href="#i-queue" /></svg></button>
         </div>
+        <div id="lyrics" class="lyrics" hidden>
+          <div id="lyrics-lines" aria-label="歌词"></div>
+          <div id="lyrics-shift" hidden><button type="button" data-shift="-0.5" aria-label="歌词早半秒">−</button><span id="lyrics-shifted">歌词快慢</span><button type="button" data-shift="0.5" aria-label="歌词晚半秒">＋</button></div>
+        </div>
         <div class="more">
+          <button id="lyrics-open" class="button" type="button" aria-pressed="false"><svg><use href="#i-queue" /></svg>歌词</button>
           <button id="similar" class="button" type="button"><svg><use href="#i-home" /></svg>相似歌曲</button>
           <button id="player-add" class="button" type="button"><svg><use href="#i-lists" /></svg>加到歌单</button>
           <button id="dislike" class="button" type="button" aria-pressed="false"><svg><use href="#i-block" /></svg><span>不想听</span></button>
@@ -237,6 +244,7 @@
         <button type="button" role="tab" data-tab="daily" aria-selected="true">常用</button>
         <button type="button" role="tab" data-tab="offline" aria-selected="false">缓存</button>
         <button type="button" role="tab" data-tab="library" aria-selected="false" hidden>曲库</button>
+        <button type="button" role="tab" data-tab="online" aria-selected="false" hidden>核对</button>
         <button type="button" role="tab" data-tab="people" aria-selected="false" hidden>账号</button>
         <button type="button" role="tab" data-tab="system" aria-selected="false" hidden>系统</button>
       </nav>
@@ -250,6 +258,12 @@
             <option value="192">192k</option>
             <option value="128">128k</option>
           </select>
+        </label>
+        <div class="setting"><label class="what" for="eink"><b>墨水屏模式</b><small id="eink-hint"></small></label>
+          <select id="eink"><option value="auto">自动</option><option value="on">开</option><option value="off">关</option></select>
+        </div>
+        <label id="eink-size-setting" class="setting" hidden>界面大小
+          <select id="eink-size"><option>100</option><option>125</option><option>150</option><option>175</option><option>200</option><option>250</option></select>
         </label>
         <div id="autoplay-setting" class="setting" hidden><label for="autoplay">打开 App 自动接着播放</label><input id="autoplay" type="checkbox" /></div>
         <div class="setting"><span id="library-status"></span><button id="refresh" class="button" type="button">更新曲库</button></div>
@@ -308,6 +322,46 @@
         <small id="tidy-status" hidden></small>
         <div id="doubles-setting" class="setting" hidden><label for="hide-doubles">重复的歌只列音质最好的</label><input id="hide-doubles" type="checkbox" /></div>
       </section>
+      <section data-panel="online" hidden>
+        <h3>上网核对</h3>
+        <p class="hint">补专辑、年份、封面、语种，认没有歌手的歌，播放时找歌词。只会把歌名和歌手发给下面打开的网站。标签里已有的信息不改。</p>
+        <div class="setting"><label for="online-on">自动上网核对</label><input id="online-on" type="checkbox" /></div>
+        <p id="online-state" class="hint"></p>
+        <div id="source-list"></div>
+        <div id="online-ask" hidden>
+          <h3>等你确认</h3>
+          <p class="hint">歌名和时长都对得上，但文件里没写歌手，要你看一眼。</p>
+          <div id="ask-list"></div>
+          <div class="route-actions"><button id="ask-all" class="button" type="button">这些都对</button></div>
+        </div>
+        <h3>AI 归类</h3>
+        <p class="hint">只问规则和网上都定不了的歌手，每位只问一次；还用来听懂“下雨天一个人开车”这样的话。不填也能用，只是少一些分类。</p>
+        <p id="ai-state" class="hint"></p>
+        <div id="ai-actions" class="route-actions">
+          <button id="ai-try" class="button" type="button">先试 30 项</button>
+          <button id="ai-run" class="button" type="button">全部归类</button>
+          <button id="ai-stop" class="button" type="button">停止</button>
+          <button id="ai-forget" class="button" type="button">清掉 AI 的分类</button>
+        </div>
+        <details id="ai-settings">
+          <summary>接口设置</summary>
+          <form id="ai-form" class="route-form">
+            <label>服务商<select id="ai-kind">
+              <option value="">自己填地址</option>
+              <option value="https://api.deepseek.com">DeepSeek</option>
+              <option value="https://dashscope.aliyuncs.com/compatible-mode/v1">阿里云百炼（通义千问）</option>
+              <option value="https://open.bigmodel.cn/api/paas/v4">智谱</option>
+              <option value="https://api.openai.com/v1">OpenAI</option>
+            </select></label>
+            <label>接口地址<input id="ai-url" type="text" inputmode="url" autocapitalize="none" placeholder="https://…（和 OpenAI 格式一样的都行）" /></label>
+            <label>密钥（只存在 NAS 上）<input id="ai-key" type="password" autocomplete="off" /></label>
+            <label>模型<input id="ai-model" type="text" list="ai-models" autocapitalize="none" autocomplete="off" /></label>
+            <datalist id="ai-models"></datalist>
+            <label>每月最多用多少万 token<input id="ai-limit" type="number" min="1" max="100000" /></label>
+            <div class="route-actions"><button class="button primary" type="submit">保存并测试</button><button id="ai-list" class="button" type="button">列出模型</button></div>
+          </form>
+        </details>
+      </section>
       <section data-panel="people" hidden>
         <div id="account-list"></div>
         <form id="account-add" class="route-form">
@@ -317,6 +371,10 @@
         </form>
       </section>
       <section data-panel="system" hidden>
+        <h3>升级</h3>
+        <div class="setting"><label for="update-auto">有新版时自动升级</label><input id="update-auto" type="checkbox" /></div>
+        <div class="setting"><span class="what"><b id="update-version"></b><small id="update-state"></small></span><button id="update-check" class="button" type="button">检查新版</button></div>
+        <p class="hint">没人听歌的时候才升级，升级前自动备份。新版启动不了会自己退回原来的。</p>
         <h3>备份</h3>
         <p class="hint">账号、收藏、歌单、播放次数和改过的歌曲信息，每天自动备份一次，留最近 10 份。不含歌曲文件。</p>
         <button id="backup-now" class="button" type="button">现在备份</button>
@@ -338,6 +396,8 @@
         <label>风格<select id="edit-style"></select></label>
         <label>语种<select id="edit-language"></select></label>
         <label>内容<select id="edit-kind"></select></label>
+        <label id="edit-whole-row" class="pick"><input id="edit-whole" type="checkbox" /><span><span id="edit-whole-name"></span>的其他歌，风格和语种也这样</span></label>
+        <div id="edit-online" class="setting" hidden><span id="edit-source"></span><button id="edit-wrong" class="button" type="button">不对，去掉</button></div>
         <small>空着的不改。只改播放器里显示的，歌曲文件不变。</small>
         <div class="dialog-actions">
           <button id="edit-reset" class="button" type="button">恢复自动整理</button>

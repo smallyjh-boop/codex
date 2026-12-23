@@ -5,8 +5,11 @@ import { genre, known, repair } from "./text.js";
 
 const PAGE = 1000;
 const PARALLEL = 4;
-export const FACETS = ["kind", "language", "genre", "year", "artist", "album", "folder"];
+export const FACETS = ["kind", "language", "genre", "scene", "year", "artist", "album", "folder"];
 const SONG = "歌曲"; // the usual kind; audiobooks, long mixes and backing tracks are apart
+
+// Marks in front of a name; written out for the old browsers of e-readers.
+const NOT_LETTERS = /^[\s\u0021-\u002f\u003a-\u0040\u005b-\u0060\u007b-\u00bf\u2000-\u206f\u20a0-\u20cf\u2100-\u2bff\u3000-\u3004\u3008-\u3020\u30fb\ufe30-\ufe6b\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]+/;
 
 const collator = new Intl.Collator("zh-Hans-CN", { numeric: true, sensitivity: "base" });
 
@@ -25,7 +28,7 @@ export function compact(song, folder) {
     artist: known(song.displayArtist || song.artist),
     artists: names(song.artists, song.artist, known),
     album: known(song.album),
-    albumId: song.albumId || song.album || "",
+    albumId: song.qnap?.album || song.albumId || song.album || "",
     genres: names(song.genres, song.genre, genre),
     year: song.year || 0,
     disc: song.discNumber || 0,
@@ -43,6 +46,8 @@ export function compact(song, folder) {
     kind: song.qnap?.kind || SONG,
     language: song.qnap?.language || "",
     double: Boolean(song.qnap?.double), // a better copy is in the library
+    ...(song.qnap?.scenes && { scenes: song.qnap.scenes }),
+    ...(song.qnap?.online && { online: song.qnap.online }),
     ...(song.qnap?.off && { off: true })
   };
 }
@@ -53,6 +58,7 @@ const facetValues = {
   language: (song) => [song.language],
   artist: (song) => (song.artists.length ? song.artists : [""]),
   genre: (song) => (song.genres.length ? song.genres : [""]),
+  scene: (song) => song.scenes || [""],
   album: (song) => [song.albumId],
   year: (song) => [song.year ? String(Math.floor(song.year / 10) * 10) : ""],
   folder: (song) => [song.folder || ""]
@@ -63,6 +69,7 @@ const facetLabel = {
   language: (value) => value || "未分类",
   artist: (value) => value || "未知歌手",
   genre: (value) => value || "未分类",
+  scene: (value) => value || "其他",
   album: (value, song) => song.album || "未知专辑",
   year: (value) => (value ? `${value} 年代` : "未知年代"),
   folder: (value) => value || "其他目录"
@@ -190,7 +197,7 @@ export class Library {
   // First letter in pinyin, for jumping in a long list of names.
   letter(label) {
     if (!this.letters.has(label)) {
-      const char = [...label.replace(/^[^\p{L}\p{N}]+/u, "")][0] || "#";
+      const char = [...label.replace(NOT_LETTERS, "")][0] || "#";
       let letter = "#";
       if (/[a-z]/i.test(char)) letter = char.toUpperCase();
       else if (/[\u4e00-\u9fff]/.test(char)) {

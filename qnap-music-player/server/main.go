@@ -258,7 +258,7 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 	// Phone and PC programs from before 0.6 want a list of folders.
 	reply(map[string]any{"status": "ok", "version": apiVersion, "qnapStatus": map[string]any{
 		"admin":   admin,
-		"folders": []string{}, "tracks": found, "hidden": hidden, "tidy": s.catalog.summary(),
+		"folders": []string{}, "tracks": found, "hidden": hidden, "tidy": s.catalog.summary(), "ai": s.ai.ready(), "newer": s.updates.appVersion(),
 	}})
 }
 

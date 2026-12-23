@@ -289,6 +289,7 @@ export class Player extends EventTarget {
   }
 
   seek(seconds) {
+    this.jumped = true; // shown at once, also where the time is drawn rarely
     if (!this.current || !this.duration) return;
     const target = Math.min(Math.max(0, seconds), this.duration);
     if (!this.transcoding) {

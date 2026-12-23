@@ -4,6 +4,8 @@ import { Player } from "./player.js";
 import { NativePlayer, SavedOnPhone, pcApp, phoneApp } from "./native.js";
 import { createHome } from "./home.js";
 import { createCenter } from "./center.js";
+import { createLyrics } from "./lyrics.js";
+import { eink, wipe } from "./eink.js";
 import { Playlists } from "./playlists.js";
 import { history, more, similar } from "./recommend.js";
 import { SavedInBrowser, estimateBytes } from "./saved.js";
@@ -317,8 +319,8 @@ async function star(songs, starred) {
 
 // --- categories
 
-const facetNames = { sorts: "分类", kind: "内容", language: "语种", genre: "风格", year: "年代", artist: "歌手", album: "专辑", folder: "目录" };
-const SORTS = ["kind", "language", "genre", "year"]; // short enough to show whole
+const facetNames = { sorts: "分类", kind: "内容", language: "语种", genre: "风格", scene: "场景", year: "年代", artist: "歌手", album: "专辑", folder: "目录" };
+const SORTS = ["kind", "language", "genre", "scene", "year"]; // short enough to show whole
 
 const facetList = new VirtualList($("facet-list"), (entry, i, top) => {
   const active = state.filters[state.facet]?.has(entry.value); // no such filter while the short categories show
@@ -374,7 +376,7 @@ function renderSorts() {
   const { filters } = state;
   const any = filters.list || filters.starred || filters.saved || filters.text.trim();
   $("sorts").innerHTML = SORTS.map((name) => {
-    const entries = library.facet(name, filters).filter((entry) => entry.value || name !== "year");
+    const entries = library.facet(name, filters).filter((entry) => entry.value || (name !== "year" && name !== "scene"));
     entries.sort((a, b) => !a.value - !b.value); // "未分类" last
     if (entries.length < 2 && !filters[name].size) return "";
     const shown = wide.has(name) ? entries : entries.filter((entry, i) => i < 13 || filters[name].has(entry.value));
@@ -655,7 +657,10 @@ function renderPlayer() {
     $("player-cover").src = cover;
   }
   document.title = `${song.title} · ${song.artist}`;
+  lyrics.track();
 }
+
+const lyrics = createLyrics({ $, state, player, escapeHtml });
 
 const playerOpen = () => $("player").classList.contains("full");
 
@@ -663,6 +668,7 @@ function openPlayer(open) {
   if (open === playerOpen()) return;
   $("player").classList.toggle("full", open);
   if (player.current) renderPlayer();
+  lyrics.render();
 }
 
 // The cover comes from the NAS; without it the app's icon stands in.
@@ -730,8 +736,15 @@ function followListening() {
 }
 
 let seeking = false;
-function renderTime() {
+let minute = -1; // shown on e-ink, where each change is a refresh
+function renderTime(event) {
   const { position, duration } = player;
+  if (eink.on) {
+    const now = Math.floor(position / 60);
+    if (event?.type === "time" && now === minute && !player.jumped) return;
+    minute = now;
+    player.jumped = false;
+  }
   $("time").textContent = `${formatTime(position)} / ${formatTime(duration)}`;
   if (seeking) return;
   const progress = duration ? Math.min(1, position / duration) : 0;
@@ -875,8 +888,9 @@ async function loadLibrary({ force = false } = {}) {
     center.know(server);
     // Once a day everything is read again, for play counts from other devices.
     state.admin = Boolean(server?.admin);
+    state.ai = Boolean(server?.ai);
     showTidy(server?.tidy);
-    const stamp = `3|${server?.tidy?.version || ""}|${status.count}|${status.lastScan}|${server?.tracks || 0}|${server?.hidden.length || 0}|${new Date().toDateString()}`;
+    const stamp = `4|${server?.tidy?.version || ""}|${status.count}|${status.lastScan}|${server?.tracks || 0}|${server?.hidden.length || 0}|${new Date().toDateString()}`;
     if (force || !library.songs.length || stamp !== library.stamp) {
       const songs = await downloadSongs(client, status.count, (loaded, total, firstPage) => {
         if (client !== state.client) return;
@@ -1055,6 +1069,13 @@ function openEdit() {
   fill("edit-style", state.tidy.styles, same((item) => item.genres[0] || ""));
   fill("edit-language", state.tidy.languages, same((item) => item.language));
   fill("edit-kind", state.tidy.kinds, same((item) => item.kind));
+  const artist = same((item) => item.artists[0] || "");
+  $("edit-whole-row").hidden = !artist;
+  $("edit-whole-name").textContent = artist;
+  $("edit-whole").checked = false;
+  const online = same((item) => item.online || "");
+  $("edit-online").hidden = !one || !online;
+  $("edit-source").textContent = `专辑、年份等来自${online}`;
   before = editValues();
   $("edit-dialog").showModal();
 }
@@ -1078,12 +1099,25 @@ async function saveEdit(values) {
 function bindEdit() {
   $("edit-selection").addEventListener("click", openEdit);
   $("edit-cancel").addEventListener("click", () => $("edit-dialog").close());
-  $("edit-reset").addEventListener("click", () => saveEdit({ reset: true }));
+  $("edit-reset").addEventListener("click", () => saveEdit({ reset: true, ...($("edit-whole").checked && { whole: true }) }));
+  $("edit-wrong").addEventListener("click", async () => {
+    try {
+      await state.client.admin("online-no", { id: editing.map((song) => song.id) });
+      $("edit-dialog").close();
+      clearSelection();
+      await loadLibrary({ force: true });
+      toast("已去掉网上查到的信息，以后也不再用。");
+    } catch (error) {
+      toast(errorMessage(error));
+    }
+  });
   $("edit-form").addEventListener("submit", (event) => {
     event.preventDefault();
     // Only what was changed is fixed by hand; the rest keeps improving by itself.
     const changed = Object.entries(editValues()).filter(([key, value]) => value && value !== before[key]);
-    if (changed.length) saveEdit(Object.fromEntries(changed));
+    const whole = $("edit-whole").checked && !$("edit-whole-row").hidden;
+    if (whole) for (const key of ["style", "language"]) if (editValues()[key]) changed.push([key, editValues()[key]]);
+    if (changed.length) saveEdit({ ...Object.fromEntries(changed), ...(whole && { whole }) });
     else $("edit-dialog").close();
   });
   library.hideDoubles = localStorage.getItem("qmp.doubles") !== "show";
@@ -1364,6 +1398,25 @@ const center = createCenter({
   }
 });
 
+function bindEink() {
+  const render = () => {
+    $("eink").value = eink.mode;
+    $("eink-size").value = String(eink.size);
+    $("eink-size-setting").hidden = $("wipe").hidden = !eink.on;
+    $("eink-hint").textContent = eink.detected ? "认出这是墨水屏" : "黑白、无动画、大字，列表一划翻一页";
+  };
+  const change = () => {
+    eink.set($("eink").value, Number($("eink-size").value));
+    render();
+    refreshView({ keepScroll: true });
+    if (player.current) renderTime();
+  };
+  $("eink").addEventListener("change", change);
+  $("eink-size").addEventListener("change", change);
+  $("wipe").addEventListener("click", wipe);
+  render();
+}
+
 function bindMenu() {
   player.quality = localStorage.getItem(QUALITY_KEY) || "auto";
   $("quality").value = player.quality;
@@ -1499,6 +1552,7 @@ bindPlayer();
 bindList();
 bindFacets();
 bindMenu();
+bindEink();
 bindSaved();
 bindInstalled();
 bindKeys();

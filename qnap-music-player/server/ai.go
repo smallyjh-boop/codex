@@ -550,3 +550,9 @@ func (s *server) wish(w http.ResponseWriter, r *http.Request) {
 	got.Styles, got.Languages, got.Scenes = known(styles, got.Styles), known(languages, got.Languages), known(scenes, got.Scenes)
 	reply(map[string]any{"status": "ok", "version": apiVersion, "qnapWish": got})
 }
+
+func (a *ai) ready() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.state.URL != "" && a.state.Model != ""
+}

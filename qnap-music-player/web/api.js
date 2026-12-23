@@ -228,6 +228,16 @@ export class SubsonicClient {
     }
   }
 
+  // [{ synced, offset, line: [{ start, value }] }], from the file or the internet.
+  async lyrics(id) {
+    return (await this.request("getLyricsBySongId", { id })).lyricsList?.structuredLyrics || [];
+  }
+
+  // What a sentence means, from the AI service set up on the NAS.
+  async wish(text) {
+    return (await this.request("qnapWish", { text })).qnapWish;
+  }
+
   // Changes the information shown for songs; the files stay as they are.
   async editSongs(ids, values) {
     const SIZE = 150; // keeps the address short enough

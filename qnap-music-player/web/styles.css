@@ -409,3 +409,42 @@ dialog form { display: grid; margin-top: 18px; }
 .button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 #folder-add, #backup-now { margin: 10px 0; }
 .route-form .pick input { margin: 0; }
+
+/* Lyrics on the player page */
+.lyrics { position: relative; flex: 1; width: 100%; min-height: 0; }
+.player.words { justify-content: flex-start; gap: 14px; }
+.words .now { grid-template-columns: auto minmax(0, 1fr) auto; }
+.words #player-open { grid-column: auto; }
+.words .now img { width: 56px; height: 56px; border-radius: 8px; box-shadow: none; }
+.words .now strong { overflow: hidden; font-size: 18px; white-space: nowrap; }
+#lyrics-lines { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow-y: auto; padding: 30% 0; overscroll-behavior: contain; scrollbar-width: none; -webkit-mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent); }
+#lyrics-lines button { display: block; width: 100%; padding: 8px 4px; color: var(--muted); font-size: 18px; line-height: 1.5; text-align: center; }
+#lyrics-lines [aria-current] { color: var(--text); font-size: 21px; font-weight: 700; }
+#lyrics-lines.plain button { color: var(--text); font-size: 17px; }
+#lyrics-lines .hint { text-align: center; }
+#lyrics-shift { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; border: 1px solid var(--line); border-radius: 16px; color: var(--muted); background: var(--bg); font-size: 12px; }
+#lyrics-shift button { width: 36px; height: 32px; font-size: 16px; }
+#ask[aria-busy] { opacity: 0.6; }
+.pick { display: flex; align-items: center; gap: 8px; }
+
+/* E-readers, see eink.js: black on white, no shadows, no fills, no movement */
+.wipe { position: fixed; z-index: 99; top: 0; right: 0; bottom: 0; left: 0; background: #000; }
+.eink { color-scheme: light; --bg: #fff; --panel: #fff; --hover: #fff; --picked: #fff; --line: #000; --text: #000; --muted: #000; --accent: #000; --on-accent: #fff; --love: #000; --bar: 92px; }
+.eink *, .eink *::before, .eink *::after { transition: none !important; animation: none !important; box-shadow: none !important; text-shadow: none !important; }
+.eink img { filter: grayscale(1) contrast(1.15); }
+.eink .player.full { background: #fff; }
+.eink dialog { border-width: 2px; }
+.eink dialog::backdrop, .eink .scrim { background: transparent; }
+.eink .button, .eink select, .eink .cover, .eink .chips button { border: 1px solid #000; }
+.eink .button.primary, .eink [aria-pressed="true"].button, .eink .tabs [aria-pressed="true"], .eink .views [aria-current], .eink .views [aria-pressed="true"], .eink #menu-tabs [aria-selected="true"], .eink .sorts [aria-pressed="true"] { color: #fff; background: #000; }
+.eink button:disabled { opacity: 1; text-decoration: line-through; }
+.eink .song { border-bottom: 1px solid #000; }
+.eink .song.playing .title b, .eink .song[aria-current] .title b { font-weight: 700; text-decoration: underline; }
+.eink .scroll { scrollbar-width: none; }
+.eink #lyrics-lines { padding: 8px 0 60%; -webkit-mask-image: none; mask-image: none; }
+.eink #lyrics-lines [aria-current] { font-size: 18px; text-decoration: underline; }
+.eink .views [aria-current] svg, .eink .sorts [aria-pressed="true"] small, .eink #page-numbers [aria-current] { color: #fff; }
+.eink #page-numbers [aria-current] { background: #000; }
+.eink #seek { background: linear-gradient(#000, #000) center / 100% 2px no-repeat; }
+.eink #seek::-webkit-slider-runnable-track { height: 18px; background: linear-gradient(#000, #000) left center / var(--progress, 0%) 6px no-repeat; }
+.eink #seek::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin: 0; border: 0; border-radius: 50%; background: #000; }
