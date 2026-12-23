@@ -18,8 +18,10 @@ services:
       - "${MUSIC_DIR:-/share/Music}:/music:ro"
       - "${DATA_DIR:-./data/navidrome}:/data"
 
-  # Main player. Image pinned; see feishin/default.conf.template.
+  # Optional album-oriented player, off by default:
+  #   docker compose --profile feishin up -d
   feishin:
+    profiles: [feishin]
     image: ${FEISHIN_IMAGE:-ghcr.io/jeffvli/feishin:1.17.0}
     restart: unless-stopped
     depends_on:
@@ -36,7 +38,7 @@ services:
     volumes:
       - ./feishin/default.conf.template:/etc/nginx/templates/default.conf.template:ro
 
-  # Previous self-made player, kept for comparison.
+  # The player: one list of all songs, see ../web.
   web:
     build:
       context: ../web

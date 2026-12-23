@@ -56,18 +56,17 @@ vi .env
 |---|---|
 | `MUSIC_DIR` | 音乐共享目录的绝对路径，如 `/share/Music` |
 | `DATA_DIR` | Navidrome 数据库目录，如 `/share/Container/qnap-music/data` |
-| `FEISHIN_PORT` | **主播放器 Feishin** 的端口，默认 `18091` |
-| `WEB_PORT` | 旧版自研播放器（保留作对比）端口，默认 `18090`。**不要用 8080**：QTS 管理界面默认占用 8080。启动前先检查是否被占用（见下） |
+| `WEB_PORT` | **播放器**端口，默认 `18090`。**不要用 8080**：QTS 管理界面默认占用 8080。启动前先检查是否被占用（见下） |
 | `NAVIDROME_PORT` | Navidrome 原生界面与 Subsonic API，默认 `4533` |
 | `PUID` / `PGID` | 第 2 步查到的 uid/gid |
 
 检查端口是否空闲（没有输出就是空闲）：
 
 ```sh
-netstat -tln | grep -E ':(18090|18091|4533) '
+netstat -tln | grep -E ':(18090|4533) '
 ```
 
-被占用就在 `.env` 换一个，例如 `FEISHIN_PORT=18191`；4533 被占用则改 `NAVIDROME_PORT`。
+被占用就在 `.env` 换一个，例如 `WEB_PORT=18190`；4533 被占用则改 `NAVIDROME_PORT`。
 
 ## 4. 启动
 
@@ -86,25 +85,24 @@ docker compose logs -f navidrome    # 观察首次扫描，Ctrl+C 退出
 
 ## 6. 测试
 
-打开主播放器 Feishin（电脑、手机浏览器都可以）：
+打开播放器（电脑、手机浏览器都可以），用第 5 步的账号登录：
 
 ```text
-http://NAS-IP:18091
+http://NAS-IP:18090
 ```
 
-用第 5 步的账号登录，不用填服务器地址。首次登录会弹出更新日志，点“忽略”即可。
+- [ ] 登录后直接看到全部歌曲
+- [ ] 点歌手 / 类型 / 专辑 / 年代，列表立即只剩对应的歌；勾选框可多选，分类可叠加
+- [ ] 点歌名播放；“播放全部”“随机播放”播放当前列表
+- [ ] “全选”或勾选几首后，可播放所选、下一首播放、加入队列、收藏；电脑上按住 Shift 可连选
+- [ ] APE、DSD、WMA 等格式能播放（自动转码），进度条能拖动
+- [ ] 右上角设置里的“更新曲库”能找到新拷入的歌
 
-- [ ] 界面为中文，“专辑 / 曲目 / 艺术家 / 文件夹”能浏览
-- [ ] 双击歌曲能播放，拖动进度条能跳转
-- [ ] APE、DSD、WMA 等格式能播放（自动转码）
-- [ ] 点歌词按钮能看到滚动歌词（同名 `.lrc` 放在歌曲旁边，或内嵌歌词）
-- [ ] 收藏、新建播放列表后刷新仍在
-- [ ] 手机上点左下角封面能打开全屏播放页
+### 可选：Feishin
 
-旧版播放器仍在 `http://NAS-IP:18090`。确定不用后执行 `docker compose stop web`。
-
-Feishin 与 Navidrome 走同一个地址（见 `feishin/default.conf.template`），所以换 IP
-或改用 Tailscale 域名都不用改配置；每个地址第一次使用时各需登录一次。
+按专辑浏览、带歌词的另一个播放器，默认不启动。需要时执行
+`docker compose --profile feishin up -d`，打开 `http://NAS-IP:18091`。
+以前启动过、现在不用了：`docker compose --profile feishin rm -sf feishin`。
 
 ## 大曲库（5 万首以上）
 
@@ -128,7 +126,7 @@ Feishin 与 Navidrome 走同一个地址（见 `feishin/default.conf.template`�
 确认局域网正常后，在 NAS 上：
 
 ```sh
-tailscale serve --bg 18091
+tailscale serve --bg 18090
 tailscale serve status
 ```
 

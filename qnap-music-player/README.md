@@ -50,7 +50,7 @@
 
 **Web 基线：先交付自有轻量实现，Aonsoku 作为后续评估项。**
 
-- 当前 Web 端已实现登录、最近专辑、专辑详情、搜索、队列与媒体控制。
+- 当前 Web 端以全部歌曲列表为中心：分类筛选、搜索、全选、批量播放、队列与媒体控制。
 - iOS Safari 可以直接访问`*.ts.net`的 HTTPS 服务，无需原生播放器即可先行验证。
 - Web 端不是完整离线播放器；iOS 首版只承诺在线播放。
 - Aonsoku 的许可证与功能尚未在线核验，获取源码前必须先确认。
@@ -103,14 +103,7 @@ https://music.example.com
 
 ## 已完成的验证
 
-本地模拟 Subsonic 服务的 Playwright 手机视口测试已通过：
-
-```json
-{"result":"E2E_OK","albums":2,"playback":"Lights","search":"Sunrise"}
-```
-
-测试覆盖登录、专辑列表、专辑播放、音频开始推进和搜索。Web 端所有资源均返回
-HTTP 200，JavaScript 与测试脚本通过语法检查。
+见 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
 
 ## 尚未验证
 
