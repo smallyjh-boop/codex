@@ -184,6 +184,7 @@ window.fetch = async (input) => {
   const file = files.get(url);
   if (file) return new Response(file, { headers: { "Content-Type": "audio/wav" } });
   const { pathname, searchParams } = new URL(url);
+  if (pathname.endsWith("/server/users")) return new Response("{}", { status: 404 }); // the demo has no accounts
   const method = pathname.split("/").pop().replace(".view", "");
   return new Response(
     JSON.stringify({ "subsonic-response": { status: "ok", version: "1.16.1", ...answers[method]?.(searchParams) } })
