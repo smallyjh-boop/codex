@@ -39,7 +39,7 @@ class WatchApp : MusicApp() {
 
     fun play(songs: List<Song>, start: Int = 0) {
         if (songs.isEmpty()) return
-        engine.setQueue(Song.format(songs), songs, start, 0)
+        engine.setQueue(songs, start, 0)
         engine.playAt(start, true, 0)
     }
 }

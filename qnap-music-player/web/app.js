@@ -784,7 +784,12 @@ $("player-cover").addEventListener("error", () => {
   if (!$("player-cover").src.endsWith("icon.svg")) $("player-cover").src = "icon.svg";
 });
 
+let controls = "";
 function renderControls() {
+  // The phone reports often; e-ink must not redraw for nothing.
+  const now = [player.playing, player.shuffle, player.repeat].join();
+  if (now === controls) return;
+  controls = now;
   $("play").innerHTML = icon(player.playing ? "pause" : "play");
   $("play").setAttribute("aria-label", player.playing ? "暂停" : "播放");
   $("shuffle").setAttribute("aria-pressed", String(player.shuffle));
@@ -1152,6 +1157,7 @@ function showLogin(message = "") {
   $("login-error").textContent = message;
   $("login-error").hidden = !message;
   if (!installed) askFirstTime();
+  else if (!$("address-home").value) findNas("login");
 }
 
 // The Android app gets its newer versions from the NAS.
@@ -1162,7 +1168,8 @@ function showUpgrade(newest) {
   if (!mine) return;
   const news = Boolean(newest) && newerThan(newest, mine);
   $("app-version").textContent = `App 版本 ${mine}`;
-  $("app-state").textContent = news ? `有新版 ${newest}` : "已是最新";
+  const crash = phoneApp.crash();
+  $("app-state").textContent = (news ? `有新版 ${newest}` : "已是最新") + (crash ? `。上次意外退出：${crash}` : "");
   $("app-upgrade").hidden = !news;
   if (news && localStorage.getItem("qmp.told") !== newest) {
     localStorage.setItem("qmp.told", newest);
@@ -1345,6 +1352,41 @@ function saveAddresses(home, away) {
   const { error } = installed.setAddresses(home, away);
   if (error === "empty") throw new Error("请至少填一个 NAS 地址。");
   if (error) throw new Error(`${error === "home" ? "在家" : "在外面"}的地址不对，例如 192.168.1.10。`);
+}
+
+// Looks for the NAS in the home network and fills in its address; typing one
+// always works too.
+async function findNas(place) {
+  const [field, button, text] = [place === "login" ? "address-home" : "edit-home", `${place}-find`, `${place}-found`].map($);
+  if (button.disabled) return;
+  const before = field.value;
+  button.disabled = true;
+  text.textContent = "正在家里的网络中查找…";
+  let list = [];
+  try {
+    list = await installed.find();
+  } catch {
+    // nothing found
+  }
+  button.disabled = false;
+  const plain = (address) => address.replace(/^http:\/\/(.*):18090$/, "$1");
+  if (list.length > 1) {
+    text.innerHTML = `找到 ${list.length} 台，选一台：${list
+      .map((one) => `<button type="button" class="link" data-address="${escapeHtml(plain(one))}">${escapeHtml(plain(one))}</button>`)
+      .join(" ")}`;
+    return;
+  }
+  if (list.length && field.value === before) field.value = plain(list[0]); // not over what was typed meanwhile
+  text.textContent = list.length ? `找到了：${plain(list[0])}` : "没找到。请连上家里的 Wi-Fi 再试，或直接填地址。";
+}
+
+function bindFind() {
+  for (const place of ["login", "edit"]) {
+    $(`${place}-find`).addEventListener("click", () => findNas(place));
+    $(`${place}-found`).addEventListener("click", ({ target }) => {
+      if (target.dataset.address) $(place === "login" ? "address-home" : "edit-home").value = target.dataset.address;
+    });
+  }
 }
 
 // Without a NAS: only the music on this device.
@@ -1561,6 +1603,7 @@ const center = createCenter({
   escapeHtml,
   errorMessage,
   reload: () => loadLibrary({ force: true }),
+  pausePlayer: () => player.playing && player.toggle(),
   // The old token no longer works after a change of the own password.
   newPassword(password) {
     const { username, baseUrl } = state.client;
@@ -1764,6 +1807,7 @@ function bindInstalled() {
       toast(error.message);
     }
   });
+  bindFind();
   window.qnapBack = goBack;
 }
 

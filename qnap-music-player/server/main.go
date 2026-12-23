@@ -22,6 +22,7 @@ type server struct {
 	nav     *navidrome
 	tracks  *tracks
 	catalog *catalog
+	copies  *copies
 	online  *online
 	ai      *ai
 	updates *updater
@@ -62,6 +63,8 @@ func main() {
 		more.aiArtists, more.aiSongs = s.ai.answers()
 		return more
 	}
+	s.copies = newCopies(data, nav, s.catalog, s.tracks)
+	s.copies.changed = func() { s.catalog.expect(true); nav.poke() }
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	s.stop, updates.stop = stop, stop

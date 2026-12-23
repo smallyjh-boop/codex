@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // online compares the songs with the sources on the internet, one after the
@@ -38,9 +39,13 @@ type found struct {
 	State string `json:"state"`
 	Key   string `json:"key"` // what was asked
 	candidate
-	Fix  bool  `json:"fix,omitempty"`  // title and artist come from there
-	Part bool  `json:"part,omitempty"` // a source was out of reach for long
-	At   int64 `json:"at"`
+	Fix  bool `json:"fix,omitempty"`  // title and artist come from there
+	Part bool `json:"part,omitempty"` // a source was out of reach for long
+	// For isOpen: who else it could be, the likeliest first, and whether the
+	// model has been asked.
+	Choices []candidate `json:"choices,omitempty"`
+	Asked   bool        `json:"asked,omitempty"`
+	At      int64       `json:"at"`
 }
 
 type online struct {
@@ -49,6 +54,7 @@ type online struct {
 	nav       *navidrome
 	catalog   *catalog
 	wake      chan struct{}
+	judge     func() bool // the model is there to decide
 
 	mu     sync.Mutex
 	list   map[string]found
@@ -121,6 +127,7 @@ type question struct {
 	artists []string
 	album   string
 	parts   []string // "A-B" where nobody knows which is the artist
+	around  string   // folder and file name
 	seconds float64
 	gaps    int
 }
@@ -128,7 +135,7 @@ type question struct {
 func (q question) key() string { return keyOf(q.title + strings.Join(q.artists, "")) }
 
 func ask(song rawSong, fact facts) question {
-	q := question{id: song.ID, title: fact.Title, artists: fact.Artists, album: fact.Album, seconds: song.Duration}
+	q := question{id: song.ID, title: fact.Title, artists: fact.Artists, album: fact.Album, around: repair(song.Path + " " + song.Album), seconds: song.Duration}
 	if len(q.artists) == 0 {
 		q.gaps += 4
 		if parts := split(fact.Title); len(parts) == 2 {
@@ -161,6 +168,10 @@ func (o *online) waiting() []question {
 		q := ask(song, fact)
 		if old, ok := known[song.ID]; ok {
 			fresh := time.Since(time.Unix(old.At, 0)) < again && !old.Part || time.Since(time.Unix(old.At, 0)) < 7*24*time.Hour
+			if old.State == isOpen && len(old.Choices) == 0 { // from before several sources were compared
+				list = append(list, q)
+				continue
+			}
 			if old.State == isSure || old.State == isWrong || old.State == isNear && fresh || fresh && old.Key == q.key() {
 				continue
 			}
@@ -266,6 +277,7 @@ func (o *online) lookup(ctx context.Context, q question) (found, error) {
 		title, artist = q.parts[0], q.parts[1]
 	}
 	best := found{State: isNone}
+	var all []candidate
 	var missed error
 	answered := false
 	for _, one := range sourceList {
@@ -284,6 +296,7 @@ func (o *online) lookup(ctx context.Context, q question) (found, error) {
 			continue
 		}
 		answered = true
+		all = append(all, list...)
 		got := judge(q, list)
 		if got.State == isSure {
 			return got, nil
@@ -296,7 +309,78 @@ func (o *online) lookup(ctx context.Context, q question) (found, error) {
 	if missed == nil && !answered {
 		missed = errors.New("一个来源都连不上")
 	}
+	if best.State == isOpen {
+		part := best.Part
+		best = settle(q, all)
+		best.Part = part
+	}
 	return best, missed
+}
+
+// settle decides whose song it is when the file only has a title: the title and
+// the length fit, so what counts is how many sources say the same name, and
+// whether the folder says it too. What stays open goes to the model, see ai.go.
+func settle(q question, list []candidate) found {
+	type voice struct {
+		candidate
+		from  map[string]bool
+		close bool // to the second
+		named bool // in the folder or the album
+	}
+	var voices []*voice
+	around := keyOf(q.around)
+	for _, one := range list {
+		if judge(q, []candidate{one}).State != isOpen {
+			continue
+		}
+		at := slices.IndexFunc(voices, func(other *voice) bool { return sameArtist(other.Artists, one.Artists) })
+		if at < 0 {
+			at = len(voices)
+			voices = append(voices, &voice{candidate: one, from: map[string]bool{}})
+		}
+		v := voices[at]
+		if collection.MatchString(v.Album) && !collection.MatchString(one.Album) {
+			v.candidate = one
+		}
+		v.from[one.Source] = true
+		v.close = v.close || max(one.Seconds-q.seconds, q.seconds-one.Seconds) <= 1
+		for _, name := range one.Artists {
+			key := keyOf(name)
+			v.named = v.named || len([]rune(key)) > 1 && strings.Contains(around, key)
+		}
+	}
+	if len(voices) == 0 {
+		return found{State: isNone}
+	}
+	weight := func(v *voice) int { return yes(v.named)*100 + len(v.from)*10 + yes(v.close) }
+	slices.SortStableFunc(voices, func(a, b *voice) int { return weight(b) - weight(a) })
+	top := voices[0]
+	got := found{State: isOpen, Fix: true, candidate: top.candidate}
+	rival := len(voices) > 1
+	switch {
+	case top.named && !(rival && voices[1].named),
+		len(top.from) > 1 && !(rival && len(voices[1].from) > 1),
+		!rival && top.close && telling(q.title):
+		got.State = isSure
+		return got
+	}
+	for _, v := range voices[:min(6, len(voices))] {
+		got.Choices = append(got.Choices, v.candidate)
+	}
+	return got
+}
+
+// telling: long enough that two different songs hardly share the title.
+func telling(title string) bool {
+	count := 0
+	for _, r := range plainTitle(title) {
+		if unicode.Is(unicode.Han, r) {
+			count += 3
+		} else if unicode.IsLetter(r) {
+			count++
+		}
+	}
+	return count >= 12
 }
 
 func rank(state string) int { return slices.Index([]string{isNone, isOpen, isNear, isSure}, state) }
@@ -333,7 +417,7 @@ func judge(q question, list []candidate) found {
 		case q.parts != nil && gap <= 8 && (sameTitle(q.parts[0], one.Title) && sameArtist(persons(q.parts[1]), one.Artists) ||
 			sameTitle(q.parts[1], one.Title) && sameArtist(persons(q.parts[0]), one.Artists)):
 			got.State, got.Fix = isSure, true
-		case !named && gap <= 2 && sameTitle(q.title, one.Title):
+		case !named && gap <= 2 && sameTitle(q.title, one.Title) && !unknown.MatchString(strings.Join(one.Artists, "")):
 			got.State, got.Fix = isOpen, true
 		default:
 			continue
@@ -363,7 +447,7 @@ func (o *online) review(offset, count int) (list []map[string]any, total int) {
 	list = []map[string]any{}
 	for _, song := range songs {
 		one, ok := known[song.ID]
-		if !ok || one.State != isOpen || len(facts[song.ID].Artists) > 0 {
+		if !ok || one.State != isOpen || len(facts[song.ID].Artists) > 0 || o.pending(one) {
 			continue
 		}
 		if total++; total <= offset || len(list) >= count {
@@ -373,6 +457,42 @@ func (o *online) review(offset, count int) (list []map[string]any, total int) {
 			"artist": strings.Join(one.Artists, " / "), "album": one.Album, "source": sourceName(one.Source)})
 	}
 	return list, total
+}
+
+// pending: a program will decide it, so the owner need not.
+func (o *online) pending(one found) bool {
+	return len(one.Choices) == 0 && !o.paused() || !one.Asked && o.judge != nil && o.judge()
+}
+
+// open lists what the model should decide.
+func (o *online) open() map[string]found {
+	facts, _ := o.catalog.current()
+	list := map[string]found{}
+	for id, one := range o.snapshot() {
+		if fact, ok := facts[id]; ok && one.State == isOpen && !one.Asked && len(one.Choices) > 0 && len(fact.Artists) == 0 && !fact.Off && !fact.Double {
+			list[id] = one
+		}
+	}
+	return list
+}
+
+// pick stores what the model said: the number of a choice, or 0.
+func (o *online) pick(picks map[string]int) {
+	o.mu.Lock()
+	for id, number := range picks {
+		one, ok := o.list[id]
+		if !ok || one.State != isOpen {
+			continue
+		}
+		one.Asked = true
+		if number > 0 && number <= len(one.Choices) {
+			one.State, one.Fix, one.candidate, one.Choices = isSure, true, one.Choices[number-1], nil
+		}
+		o.list[id] = one
+		o.dirty = true
+	}
+	o.mu.Unlock()
+	o.save()
 }
 
 func (o *online) decide(ids []string, yes bool) error {
@@ -397,7 +517,7 @@ func (o *online) summary() map[string]any {
 	known := o.snapshot()
 	facts, _ := o.catalog.current()
 	for id, one := range known {
-		if fact, ok := facts[id]; ok && !(one.State == isOpen && len(fact.Artists) > 0) {
+		if fact, ok := facts[id]; ok && !(one.State == isOpen && (len(fact.Artists) > 0 || o.pending(one))) {
 			counts[one.State]++
 		}
 	}

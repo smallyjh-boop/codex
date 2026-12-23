@@ -82,7 +82,41 @@ function centre() {
     update: { auto: true, next: "", notes: "", checked: "", problem: "", bad: "" },
     system: { version: "0.6.0", free: 5e11, total: 2e12, started: "2026-01-02T03:04:05Z", messages: ["一条记录"] }
   };
+  const copy = (id, suffix, rate, drop, fixed = "") => ({ id, title: "晴天", file: `/share/Music/${id}.${suffix}`, suffix, lossless: suffix === "flac", rate, size: rate * 35_000, duration: 269, drop, fixed });
+  let groups = [
+    { title: "晴天", artist: "周杰伦", copies: [copy("a1", "flac", 900, false), copy("a2", "mp3", 320, false), copy("a3", "mp3", 128, true)] },
+    { title: "后来", artist: "刘若英", copies: [copy("b1", "mp3", 320, false), copy("b2", "mp3", 192, true)] },
+    ...Array.from({ length: 21 }, (_, i) => ({ title: `歌${i}`, artist: "某人", copies: [copy(`c${i}`, "mp3", 320, false), copy(`d${i}`, "mp3", 128, true, i ? "" : "整轨里的歌")] }))
+  ];
+  let same = 0;
+  let bin = [];
+  let work = null;
+  const cleaning = (form) => {
+    const order = form.get("do");
+    const ids = form.getAll("id");
+    let said = "";
+    if (work) [said, work] = [work, null];
+    const start = (job, done) => ((work = done), { job, done: 1, total: 2, said: "" });
+    let busy = null;
+    if (order === "copies-find") [same, busy] = [2, start("正在比较文件", "找到 2 个完全一样的文件。")];
+    if (order === "copies-same") [same, busy] = [0, start("正在清理", "清理了 2 个。")];
+    if (order === "copies-clear") {
+      bin = ids.map((id) => ({ id, title: "晴天", artist: "周杰伦", file: `/share/Music/${id}.mp3`, kept: "/share/Music/a1.flac", size: 4e6, when: "" }));
+      groups = groups.map((one) => ({ ...one, copies: one.copies.filter((item) => !ids.includes(item.id)) })).filter((one) => one.copies.length > 1);
+      busy = start("正在清理", `清理了 ${ids.length} 个。`);
+    }
+    if (order === "copies-apart") groups = groups.filter((one) => one.copies[0].id !== ids[0]);
+    if (order === "bin-restore") bin = ids.length ? bin.filter((one) => !ids.includes(one.id)) : [];
+    if (order === "bin-empty") bin = [];
+    const at = Number(form.get("offset"));
+    const list = form.get("bin") === "true" ? bin : groups;
+    return {
+      busy: busy || { job: "", done: 0, total: 0, said }, same, sameSize: same * 5e6, checked: same ? "x" : "", bin: bin.length, binSize: bin.length * 4e6,
+      list: list.slice(at, at + 20), count: list.length, drop: groups.length, dropSize: 1e8, locked: ["/share/Old"]
+    };
+  };
   return (form) => {
+    if (/^(copies|bin-)/.test(form.get("do"))) return cleaning(form);
     const path = form.get("path");
     const folder = view.folders.find((item) => item.path === path);
     const user = view.users.find((item) => item.name === form.get("name"));

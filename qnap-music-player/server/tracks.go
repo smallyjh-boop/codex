@@ -128,7 +128,7 @@ func (t *tracks) update(ctx context.Context) error {
 			if err != nil {
 				return nil // unreadable folder
 			}
-			if entry.IsDir() && path != root.Path && (strings.HasPrefix(entry.Name(), ".") || strings.HasPrefix(entry.Name(), "@")) {
+			if entry.IsDir() && path != root.Path && (strings.HasPrefix(entry.Name(), ".") || strings.HasPrefix(entry.Name(), "@") || entry.Name() == binName) {
 				return filepath.SkipDir // QTS thumbnails, recycle bins
 			}
 			if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {

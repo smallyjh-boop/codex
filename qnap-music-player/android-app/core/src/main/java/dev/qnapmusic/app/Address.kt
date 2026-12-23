@@ -26,6 +26,16 @@ object Address {
         return "${uri.scheme}://$host$port${uri.path.orEmpty()}"
     }
 
+    /** Every address next to [ip] in a home network, with the usual port; empty for any other kind of address. */
+    fun neighbours(ip: String): List<String> {
+        val parts = ip.split('.').mapNotNull { it.toIntOrNull() }
+        if (parts.size != 4) return emptyList()
+        val home = parts[0] == 192 && parts[1] == 168 || parts[0] == 10 || parts[0] == 172 && parts[1] in 16..31
+        if (!home) return emptyList()
+        val net = parts.take(3).joinToString(".")
+        return (1..254).filter { it != parts[3] }.map { "http://$net.$it:$DEFAULT_PORT" }
+    }
+
     /** Addresses Tailscale hands out: 100.64.0.0/10. */
     fun isTailscaleIp(ip: String): Boolean {
         val parts = ip.split('.').mapNotNull { it.toIntOrNull() }

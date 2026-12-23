@@ -29,15 +29,17 @@ services:
       - "${WEB_PORT:-18090}:8080"
     volumes:
       - "${DATA_DIR:-./data/navidrome}:/data"
-      # The music is mounted read-only; an empty folder stands in for unused ones.
-      - "${MUSIC_DIR:-/share/Music}:/music:ro"
-      - "${MUSIC_DIR_2:-./data/empty}:/music2:ro"
-      - "${MUSIC_DIR_3:-./data/empty}:/music3:ro"
-      - "${MUSIC_DIR_4:-./data/empty}:/music4:ro"
-      - "${MUSIC_DIR_5:-./data/empty}:/music5:ro"
-      - "${MUSIC_DIR_6:-./data/empty}:/music6:ro"
-      - "${MUSIC_DIR_7:-./data/empty}:/music7:ro"
-      - "${MUSIC_DIR_8:-./data/empty}:/music8:ro"
+      # Writable only for 设置 → 曲库 → 清理重复, which moves files into a bin there
+      # when the owner says so. Add :ro to a line to forbid it. An empty folder
+      # stands in for unused ones.
+      - "${MUSIC_DIR:-/share/Music}:/music"
+      - "${MUSIC_DIR_2:-./data/empty}:/music2"
+      - "${MUSIC_DIR_3:-./data/empty}:/music3"
+      - "${MUSIC_DIR_4:-./data/empty}:/music4"
+      - "${MUSIC_DIR_5:-./data/empty}:/music5"
+      - "${MUSIC_DIR_6:-./data/empty}:/music6"
+      - "${MUSIC_DIR_7:-./data/empty}:/music7"
+      - "${MUSIC_DIR_8:-./data/empty}:/music8"
       # Folders below this one can be added in the player's settings.
       - "${SHARE_DIR:-/share}:/host:ro"
 

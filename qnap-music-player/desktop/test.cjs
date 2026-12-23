@@ -4,7 +4,7 @@ const { _electron } = require("playwright");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { normalize, isTailscaleIp } = require("./network.js");
+const { Network, normalize, neighbours, isTailscaleIp } = require("./network.js");
 
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -18,6 +18,8 @@ const check = (name, ok, detail = "") => {
   check("ts.net 用 https", normalize("nas.tail1.ts.net") === "https://nas.tail1.ts.net");
   check("拒绝不像地址的内容", [normalize("ftp://x"), normalize("坏 地址"), normalize("http:")].every((v) => v === null));
   check("识别 Tailscale 地址", isTailscaleIp("100.64.0.1") && !isTailscaleIp("100.1.0.1"));
+
+  check("只在家里的网段找 NAS", neighbours("192.168.1.10").length === 253 && !neighbours("100.64.0.1").length && !neighbours("8.8.8.8").length);
 
   const { startMockSubsonic } = await import("../tests/mock-subsonic.mjs");
   const start = (port) => startMockSubsonic(port);

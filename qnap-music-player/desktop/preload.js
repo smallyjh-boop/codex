@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require("electron");
 contextBridge.exposeInMainWorld("QnapDesktop", {
   network: () => ipcRenderer.sendSync("network"),
   setAddresses: (home, away) => ipcRenderer.sendSync("setAddresses", String(home), String(away)),
+  find: () => ipcRenderer.invoke("find"),
   recheck: () => ipcRenderer.send("recheck"),
   // Music on this PC, see local.js
   localRoots: () => ipcRenderer.invoke("localRoots"),

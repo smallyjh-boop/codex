@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="webview_too_old">手机的浏览器组件太旧（%1$d），界面无法显示。\n\n请在应用商店更新“Android System WebView”或 Chrome，然后重新打开。</string>
+    <string name="page_gone">界面被系统关掉了，多半是内存不够。音乐不受影响。\n\n点一下重新打开。</string>
 </resources>

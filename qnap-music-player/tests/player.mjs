@@ -299,6 +299,53 @@ await Promise.all([
     check("移除目录要点两次", await page.locator("#folder-list .setting", { hasText: "下载的歌" }).isVisible());
     await page.setViewportSize({ width: 360, height: 740 });
     check("手机上目录设置不超宽", await t.fits());
+
+    // 清理重复
+    await page.click('#clean-find [data-act="find"]');
+    await page.locator('#clean-find [data-act="stop"]').waitFor();
+    const same = page.locator('#clean-find [data-act="same"]');
+    await same.waitFor();
+    check("找完全一样的文件有进度和结果", (await t.text("#clean-same")).startsWith("2 个文件"));
+    await same.click();
+    check("清理要点两次", (await same.innerText()) === "确定清理" && !t.server.requests.some((r) => r.do === "copies-same"));
+    const groups = page.locator("#clean-list .copies");
+    check("不同版本并排列出，建议的先勾好", (await groups.count()) === 20 && (await groups.first().locator("input:checked").count()) === 1 && (await groups.first().innerText()).includes("无损 FLAC 900k · 4:29"));
+    check("不能动的说明原因", (await groups.nth(2).innerText()).includes("不能动：整轨里的歌"));
+    check("手机上清理重复不超宽", await t.fits());
+    await groups.first().locator('[data-act="hear"]').first().click();
+    check("可以试听", (await groups.first().locator('[data-act="hear"]').first().innerText()) === "停");
+    const boxes = groups.first().locator("input");
+    await boxes.nth(0).check();
+    await boxes.nth(1).check();
+    const go = page.locator('#clean-do [data-act="clear"]');
+    await go.click();
+    await t.toast("至少要留一个");
+    await boxes.nth(0).uncheck();
+    await page.click('[data-act="on"]:not([data-value])');
+    await page.waitForFunction(() => document.querySelector("#clean-page").textContent.startsWith("第 2"));
+    await page.click("#clean-back");
+    await page.waitForFunction(() => document.querySelectorAll("#clean-list .copies").length === 20);
+    check("翻页后记得选了什么", (await boxes.nth(1).isChecked()) && !(await boxes.nth(0).isChecked()));
+    await groups.nth(1).locator('[data-act="apart"]').click();
+    await page.locator("#clean-list legend", { hasText: "后来" }).waitFor({ state: "detached" });
+    check("“不是同一首”以后不再列出", true);
+    await go.click();
+    await go.click();
+    await page.locator("#clean-bin-open").waitFor();
+    await page.waitForFunction(() => /清理了/.test(document.querySelector("#clean-said").textContent));
+    const cleared = t.server.requests.find((r) => r.do === "copies-clear");
+    check("只清理勾选的", (await t.text("#clean-bin-text")).includes("个文件") && Boolean(cleared), JSON.stringify(cleared));
+    await page.click("#clean-bin-open");
+    await page.locator('#clean-list [data-act="restore"]').first().waitFor();
+    const inBin = await page.locator('#clean-list [data-act="restore"]').count();
+    await page.locator('#clean-list [data-act="restore"]').first().click();
+    await page.waitForFunction((n) => document.querySelectorAll('#clean-list [data-act="restore"]').length === n - 1, inBin);
+    check("可以从回收站放回", true);
+    await page.click('#clean-do [data-act="empty"]');
+    await page.click('#clean-do [data-act="empty"]');
+    await page.waitForFunction(() => document.querySelector("#clean-bin-text").textContent === "空的");
+    check("清空回收站要点两次", true);
+
     await page.click('[data-tab="people"]');
     await page.click('[data-act="limit"]');
     await page.locator("#account-list form input").last().uncheck();
@@ -1032,6 +1079,17 @@ await Promise.all([
         [title, button]
       );
     await page.evaluate(() => localStorage.setItem("qmp.endless", "off"));
+    await page.waitForFunction(() => document.querySelector("#login-found").textContent.includes("没找到"));
+    check("App 打开登录页就自动找 NAS", (await calls("find")).length === 1);
+    await page.evaluate(() => (window.fakeNas = ["http://192.168.1.10:18090"]));
+    await page.locator("#login-find").tap();
+    await page.waitForFunction(() => document.querySelector("#login-found").textContent.includes("找到了"));
+    check("找到后填好地址", (await page.inputValue("#address-home")) === "192.168.1.10");
+    await page.evaluate(() => (window.fakeNas = ["http://192.168.1.10:18090", "http://192.168.1.20:18090"]));
+    await page.locator("#login-find").tap();
+    await page.locator("#login-found [data-address='192.168.1.20']").tap();
+    check("找到几台时由人选", (await page.inputValue("#address-home")) === "192.168.1.20");
+    await page.fill("#address-home", "");
     await t.login();
     await page.locator("#login-error").waitFor();
     check("App 登录要求填 NAS 地址", (await t.text("#login-error")).includes("至少填一个"));
@@ -1096,6 +1154,25 @@ await Promise.all([
     await page.locator("#only-saved").tap();
     await t.count("2 首");
     check("App 里可只看已缓存", (await page.locator("#song-list .saved").count()) === 2);
+
+    const long = await page.evaluate(async () => {
+      const { NativePlayer } = await import("./native.js");
+      const songs = Array.from({ length: 2500 }, (_, i) => ({ id: `n${i}`, title: `歌${i}`, artist: "", album: "", coverArt: "", duration: 1, contentType: "", bitRate: 1 }));
+      const before = window.fakePhone.calls.length;
+      const one = new NativePlayer();
+      one.client = { alone: true };
+      one.play(songs, 2400);
+      const sent = window.fakePhone.calls.slice(before).map(([name, part]) => (/Queue/.test(name) ? `${name} ${JSON.parse(part).length}` : name));
+      const two = new NativePlayer();
+      two.client = one.client;
+      two.resume({ autoplay: false });
+      await new Promise((resolve) => two.addEventListener("track", resolve, { once: true }));
+      return { sent: sent.join(), count: two.queue.length, last: two.queue[2499].title, now: two.current?.title };
+    });
+    check("很长的队列分批交给手机，再分批取回", long.sent.startsWith("addQueue 1000,addQueue 1000,setQueue 500") && long.count === 2500 && long.last === "歌2499" && long.now === "歌2400", JSON.stringify(long));
+    await page.reload();
+    await page.locator("#only-saved").waitFor();
+    await page.locator("#song-list .row").first().waitFor();
 
     await page.evaluate(() => window.fakePhone.network({ active: "none" }));
     await page.locator("#offline-tailscale").tap();

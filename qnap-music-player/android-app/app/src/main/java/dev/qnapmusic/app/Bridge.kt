@@ -44,6 +44,15 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
         }.start()
     }
 
+    /** Looks for the NAS in the home network. Answers with a "found" event. */
+    @JavascriptInterface
+    fun find() {
+        Thread {
+            val list = runCatching { network.find() }.getOrDefault(emptyList())
+            activity.send(JSONObject().put("type", "found").put("addresses", JSONArray(list)))
+        }.start()
+    }
+
     @JavascriptInterface
     fun openTailscale() = onMain {
         val installed = activity.packageManager.getLaunchIntentForPackage("com.tailscale.ipn")
@@ -105,14 +114,29 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
 
     // --- playback
 
+    // A long queue comes and goes in parts, see PART in web/native.js.
+    private var parts = ArrayList<Song>()
+
+    @JavascriptInterface
+    fun addQueue(json: String) {
+        parts.addAll(Song.read(json.reader()))
+    }
+
+    /** The last part, or all of it. */
     @JavascriptInterface
     fun setQueue(json: String, index: Int, serial: Int) {
-        val songs = Song.parse(json)
-        onMain { engine.setQueue(json, songs, index, serial) }
+        addQueue(json)
+        val songs = parts
+        parts = ArrayList()
+        onMain { engine.setQueue(songs, index, serial) }
     }
 
     @JavascriptInterface
-    fun queue(): String = engine.queueJson
+    fun queue(from: Int, count: Int): String = engine.queue.let { Song.format(it.subList(minOf(from, it.size), minOf(from + count, it.size))) }
+
+    /** Why the app stopped the last time, if it was not on purpose. */
+    @JavascriptInterface
+    fun crash(): String = app.crashes.last()
 
     @JavascriptInterface
     fun playAt(index: Int, autoplay: Boolean, serial: Int) = onMain { engine.playAt(index, autoplay, serial) }

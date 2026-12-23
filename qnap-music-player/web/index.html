@@ -59,6 +59,7 @@
         <div id="nas-addresses" hidden>
           <label>在家的 NAS 地址<input id="address-home" type="text" inputmode="url" autocapitalize="none" placeholder="192.168.1.10" /></label>
           <label>在外面的 NAS 地址（Tailscale）<input id="address-away" type="text" inputmode="url" autocapitalize="none" placeholder="100.x.x.x" /></label>
+          <div class="find"><button id="login-find" class="button" type="button">自动查找</button><small id="login-found" role="status"></small></div>
           <small>两个都填，出门回家会自动切换。</small>
         </div>
         <details id="web-address">
@@ -326,6 +327,7 @@
           <form id="route-form" class="route-form" hidden>
             <label>在家的 NAS 地址<input id="edit-home" type="text" inputmode="url" autocapitalize="none" /></label>
             <label>在外面的 NAS 地址（Tailscale）<input id="edit-away" type="text" inputmode="url" autocapitalize="none" /></label>
+            <div class="find"><button id="edit-find" class="button" type="button">自动查找</button><small id="edit-found" role="status"></small></div>
             <button class="button" type="submit">保存地址</button>
           </form>
         </section>
@@ -351,6 +353,22 @@
           <select id="copies"><option value="one">只列最好的</option><option value="two">无损、有损各一份</option><option value="all">全部列出</option></select>
         </div>
         <div id="doubles-more" class="route-actions" hidden><button id="doubles-list" class="button" type="button">下载重复清单</button></div>
+        <section id="clean" hidden>
+          <h3>清理重复</h3>
+          <p class="hint">你点了才清理。文件先移到音乐目录里的“重复歌曲回收”，可以放回。</p>
+          <p id="clean-said" role="status" hidden></p>
+          <p id="clean-locked" class="hint" hidden></p>
+          <div class="setting"><span class="what"><b>完全一样的文件</b><small id="clean-same"></small></span><span id="clean-find" class="acts"></span></div>
+          <div class="setting"><span class="what"><b>回收站</b><small id="clean-bin-text"></small></span><button id="clean-bin-open" class="button" type="button" data-act="bin">查看</button></div>
+          <div id="clean-choose">
+            <label class="setting"><span class="what"><b>同一首歌的不同版本</b><small id="clean-sum"></small></span>
+              <select id="clean-one"><option value="two">无损、有损各留一份</option><option value="one">只留最好的</option></select>
+            </label>
+          </div>
+          <div id="clean-list"></div>
+          <div id="clean-do" class="route-actions"></div>
+          <div id="clean-pager" class="route-actions" hidden><button id="clean-back" class="button" type="button" data-act="back">上一页</button><span id="clean-page"></span><button id="clean-on" class="button" type="button" data-act="on">下一页</button></div>
+        </section>
       </section>
       <section data-panel="online" hidden>
         <h3>上网核对</h3>

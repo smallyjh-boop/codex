@@ -1,5 +1,9 @@
 package dev.qnapmusic.app
 
+import android.util.JsonReader
+import android.util.JsonWriter
+import java.io.Reader
+import java.io.Writer
 import org.json.JSONArray
 
 /** Order of fields matches `toNative` in web/native.js. */
@@ -29,6 +33,40 @@ data class Song(
         fun parse(json: String): List<Song> {
             val rows = JSONArray(json)
             return List(rows.length()) { of(rows.getJSONArray(it)) }
+        }
+
+        /**
+         * Reads and writes one song at a time: a queue of 50,000 songs as one text
+         * is more than small e-readers can hold.
+         */
+        fun read(from: Reader): List<Song> {
+            val same = HashMap<String, String>() // artists and albums come up again and again
+            val songs = ArrayList<Song>()
+            val rows = JsonReader(from)
+            rows.beginArray()
+            while (rows.hasNext()) {
+                rows.beginArray()
+                val id = rows.nextString()
+                val title = rows.nextString()
+                val (artist, album, cover) = List(3) { rows.nextString().let { same.getOrPut(it) { it } } }
+                val seconds = rows.nextInt()
+                val type = rows.nextString().let { same.getOrPut(it) { it } }
+                songs += Song(id, title, artist, album, cover, seconds, type, rows.nextInt())
+                rows.endArray()
+            }
+            rows.endArray()
+            return songs
+        }
+
+        fun write(songs: List<Song>, to: Writer) {
+            val rows = JsonWriter(to)
+            rows.beginArray()
+            for (song in songs) {
+                rows.beginArray().value(song.id).value(song.title).value(song.artist).value(song.album).value(song.cover)
+                    .value(song.seconds.toLong()).value(song.type).value(song.bitRate.toLong()).endArray()
+            }
+            rows.endArray()
+            rows.flush()
         }
 
         fun of(row: JSONArray) = Song(

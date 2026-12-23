@@ -6,7 +6,9 @@ import android.net.LinkProperties
 import android.os.SystemClock
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
+import java.net.Socket
 import java.net.URL
 import java.util.concurrent.Callable
 import java.util.concurrent.CopyOnWriteArrayList
@@ -100,11 +102,12 @@ class Network(private val context: Context) {
 
     // Sent without credentials: an unknown device on a café network that has
     // the same address must not receive the login token.
-    private fun probe(place: Place): Probe {
-        val timeout = if (place == Place.HOME) 1500 else 5000
+    private fun probe(place: Place) = probe(address(place), if (place == Place.HOME) 1500 else 5000)
+
+    private fun probe(base: String, timeout: Int): Probe {
         val start = SystemClock.elapsedRealtime()
         return try {
-            val connection = open("${address(place)}/rest/ping.view?f=json", timeout)
+            val connection = open("$base/rest/ping.view?f=json", timeout)
             try {
                 val stream = if (connection.responseCode < 400) connection.inputStream else connection.errorStream
                 val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
@@ -114,6 +117,30 @@ class Network(private val context: Context) {
             }
         } catch (_: IOException) {
             Probe(false, 0)
+        }
+    }
+
+    /** Asks every device of the home network whether it is the NAS; takes a few seconds. */
+    fun find(): List<String> {
+        val own = runCatching {
+            NetworkInterface.getNetworkInterfaces().asSequence().filter { it.isUp }
+                .flatMap { it.inetAddresses.asSequence() }.mapNotNull { it.hostAddress }.toList()
+        }.getOrDefault(emptyList())
+        val many = Executors.newFixedThreadPool(48)
+        try {
+            return own.flatMap(Address::neighbours).distinct()
+                .map { base ->
+                    many.submit(Callable {
+                        // Most addresses are empty: knock first, then give the NAS time to answer.
+                        val open = runCatching {
+                            Socket().use { it.connect(InetSocketAddress(URL(base).host, URL(base).port), 700) }
+                        }.isSuccess
+                        base.takeIf { open && probe(base, 4000).ok }
+                    })
+                }
+                .mapNotNull { runCatching { it.get() }.getOrNull() }
+        } finally {
+            many.shutdownNow()
         }
     }
 

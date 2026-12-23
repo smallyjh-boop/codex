@@ -14,8 +14,12 @@ open class MusicApp : Application() {
     lateinit var engine: Engine
         private set
 
+    lateinit var crashes: Crashes
+        private set
+
     override fun onCreate() {
         super.onCreate()
+        crashes = Crashes(this)
         network = Network(this)
         account = Account(this)
         saved = SavedSongs(this, network, account)

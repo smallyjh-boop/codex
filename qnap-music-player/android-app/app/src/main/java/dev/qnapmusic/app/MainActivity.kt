@@ -7,7 +7,9 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.ViewGroup
+import android.view.Gravity
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -155,13 +157,30 @@ class MainActivity : ComponentActivity() {
     }
 
     fun send(event: JSONObject) = runOnUiThread {
-        if (!isDestroyed) web.evaluateJavascript("window.qnapEvent && window.qnapEvent($event)", null)
+        if (!isDestroyed && web.isAttachedToWindow) web.evaluateJavascript("window.qnapEvent && window.qnapEvent($event)", null)
     }
 
     private inner class Pages : WebViewClient() {
         // If the page's process dies, rebuild the page; the music keeps playing.
+        // Dying again at once means that the device cannot take it: no endless loop.
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            recreate()
+            val now = SystemClock.elapsedRealtime()
+            val again = now - gone < 30_000
+            gone = now
+            app.crashes.note(if (detail.didCrash()) "页面崩溃" else "系统内存不够，关掉了页面")
+            if (!again) {
+                recreate()
+                return true
+            }
+            (view.parent as? ViewGroup)?.apply {
+                removeView(view)
+                addView(TextView(context).apply {
+                    setText(R.string.page_gone)
+                    textSize = 20f
+                    gravity = Gravity.CENTER
+                    setOnClickListener { recreate() }
+                }, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            }
             return true
         }
 
@@ -217,6 +236,8 @@ class MainActivity : ComponentActivity() {
         WebResourceResponse("text/plain", "utf-8", code, reason, emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
     private companion object {
+        /** When the page's process died the last time. */
+        var gone = -60_000L
         /** Reserved by Google for in-app pages; never leaves the phone. */
         const val ORIGIN = "https://appassets.androidplatform.net"
         /** First version that understands everything the page uses. */
