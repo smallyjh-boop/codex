@@ -9,6 +9,8 @@ open class MusicApp : Application() {
         private set
     lateinit var saved: SavedSongs
         private set
+    lateinit var local: LocalMusic
+        private set
     lateinit var engine: Engine
         private set
 
@@ -17,6 +19,7 @@ open class MusicApp : Application() {
         network = Network(this)
         account = Account(this)
         saved = SavedSongs(this, network, account)
+        local = LocalMusic(this)
         engine = Engine(this, network, account, saved)
     }
 }

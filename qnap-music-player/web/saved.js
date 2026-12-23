@@ -69,6 +69,7 @@ export class SavedInBrowser extends Saved {
     this.waiting = [];
     this.links = new Map(); // object URLs of the current and the next song
     this.run = 0; // increases when a run is stopped
+    this.cleared = 0;
   }
 
   async transaction(names, mode, action) {
@@ -190,10 +191,12 @@ export class SavedInBrowser extends Saved {
     const file = await response.blob();
     if (!file.size) throw new Error("empty file");
     if (run !== this.run) return;
+    const { cleared } = this;
     await this.transaction(["files", "sizes"], "readwrite", (files, sizes) => {
       files.put(file, song.id);
       return sizes.put(file.size, song.id);
     });
+    if (cleared !== this.cleared) return; // everything was deleted while this one was written
     this.note(song.id, file.size);
     this.emit("change");
   }
@@ -217,6 +220,7 @@ export class SavedInBrowser extends Saved {
 
   async clear() {
     this.stop();
+    this.cleared += 1;
     this.sizes.clear();
     this.bytes = 0;
     this.emit("change");

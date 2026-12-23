@@ -1,10 +1,15 @@
 // The page's side of the PC app; read by web/native.js as `pcApp`.
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("QnapDesktop", {
   network: () => ipcRenderer.sendSync("network"),
   setAddresses: (home, away) => ipcRenderer.sendSync("setAddresses", String(home), String(away)),
   recheck: () => ipcRenderer.send("recheck"),
+  // Music on this PC, see local.js
+  localRoots: () => ipcRenderer.invoke("localRoots"),
+  localPick: (kind) => ipcRenderer.invoke("localPick", String(kind)),
+  localDrop: (id) => ipcRenderer.invoke("localDrop", String(id)),
+  localDropped: (files) => ipcRenderer.invoke("localDropped", files.map((file) => webUtils.getPathForFile(file))),
   openTailscale: () => ipcRenderer.send("openTailscale"),
   onNetwork: (listener) => ipcRenderer.on("network", (_event, state) => listener(state))
 });

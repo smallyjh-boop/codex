@@ -18,7 +18,7 @@ import (
 // the server, all through /rest/qnapAdmin because the phone and PC programs reach
 // nothing else.
 
-const version = "0.6.0"
+var version = "0.0.0" // set when it is built, from the file VERSION
 
 var started = time.Now()
 
@@ -127,6 +127,7 @@ func (s *server) overview(asker string, admin bool) (map[string]any, error) {
 		}
 		free, total := freeSpace(s.nav.data)
 		view["folders"], view["users"], view["backups"] = list, people, backups(s.nav.data)
+		view["online"], view["ai"], view["update"] = s.online.summary(), s.ai.summary(), s.updates.summary(!settings.UpdateManual)
 		view["share"], view["scanHours"] = hostName(), settings.ScanHours
 		view["system"] = map[string]any{"version": version, "free": free, "total": total, "started": started.UTC().Format(time.RFC3339), "messages": recent.all()}
 	}
@@ -218,8 +219,35 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request) {
 			}()
 			return
 		}
+	case "doubles":
+		accept(map[string]any{"list": s.catalog.doubles()})
+		return
+	case "online-list":
+		offset, _ := strconv.Atoi(form.Get("offset"))
+		list, total := s.online.review(max(0, offset), 20)
+		accept(map[string]any{"list": list, "total": total})
+		return
+	case "online-on", "online-off", "source-on", "source-off", "online-yes", "online-no":
+		err = s.online.order(order, form)
+	case "ai-models":
+		names, problem := s.ai.models(r.Context())
+		if problem != nil {
+			refuse(problem.Error())
+			return
+		}
+		accept(map[string]any{"models": names})
+		return
+	case "ai-run": // goes on after this answer
+		err = s.ai.run(s.ctx, true)
 	default:
-		err = errors.New("请求不对。")
+		switch {
+		case isUpdate(order):
+			err = s.updates.order(r.Context(), order, s.nav)
+		case strings.HasPrefix(order, "ai-"):
+			err = s.ai.order(r.Context(), order, form)
+		default:
+			err = errors.New("请求不对。")
+		}
 	}
 	if err != nil {
 		refuse(err.Error())

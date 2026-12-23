@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../web");
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), process.env.WEB_ROOT || "../web");
 const song = (id, title, artist, album, extra = {}) => ({
   id, title, artist, album, albumId: `album-${album}`, artists: artist.split(" / ").map((name) => ({ name })),
   contentType: "audio/wav", duration: 1, created: "2026-01-01T00:00:00Z", ...extra
@@ -14,7 +14,7 @@ const baseSongs = [
   song("song-2", "Road", "Test Artist", "Night Drive", { track: 2, year: 2016, genres: [{ name: "Pop" }], bitRate: 96 }),
   song("song-3", "Sunrise", "Second Artist / Test Artist", "Morning Light", { track: 1, year: 1998, genres: [{ name: "Rock" }], bitRate: 96 }),
   // A format no browser decodes: must be requested as format=mp3 up front.
-  song("song-ape", "Lossless Ape", "Format Artist", "Formats", { contentType: "audio/ape", duration: 60 }),
+  song("song-ape", "Lossless Ape", "Format Artist", "Formats", { contentType: "audio/ape", suffix: "ape", bitDepth: 16, samplingRate: 44100, duration: 60 }),
   // Claims a playable type but the original bytes fail: must retry transcoded.
   song("song-broken", "Broken Original", "Format Artist", "Formats", { contentType: "audio/mpeg", duration: 60 }),
   // Every attempt fails: must be skipped with a message.
@@ -74,6 +74,12 @@ function centre() {
     users: [{ name: "demo", admin: true }, { name: "mama", admin: false }],
     backups: [{ name: "2026-01-02_030405", size: 12_000_000 }],
     devices: [{ name: "x", client: "QnapMusicWeb", userName: "demo", lastSeen: "2026-01-02T03:04:05Z" }],
+    online: {
+      on: true, busy: true, done: 120, total: 3000, found: 100, near: 4, ask: 1, none: 16,
+      sources: [{ key: "qq", name: "QQ 音乐", official: false, on: true, rests: "" }, { key: "itunes", name: "iTunes", official: true, on: true, rests: "" }]
+    },
+    ai: { url: "", model: "", hasKey: false, limit: 2000, auto: false, busy: false, problem: "", tokens: 0, requests: 0, artists: 61, songs: 4, batches: 3, estimate: 7500, done: 0 },
+    update: { auto: true, next: "", notes: "", checked: "", problem: "", bad: "" },
     system: { version: "0.6.0", free: 5e11, total: 2e12, started: "2026-01-02T03:04:05Z", messages: ["一条记录"] }
   };
   return (form) => {
@@ -83,6 +89,25 @@ function centre() {
     switch (form.get("do")) {
       case "browse":
         return { path, host: `/share/${path}`, top: !path, parent: "", folders: path ? [] : ["Books", "Download"], music: path ? 4 : 0 };
+      case "online-list":
+        return { total: view.online.ask, list: view.online.ask ? [{ id: "x", name: "晚风", file: "晚风.mp3", title: "晚风", artist: "陈婧霏", album: "夜", source: "QQ 音乐" }] : [] };
+      case "online-yes":
+      case "online-no":
+        view.online.ask = 0;
+        break;
+      case "source-on":
+      case "source-off":
+        view.online.sources.find((item) => item.key === form.get("name")).on = form.get("do") === "source-on";
+        break;
+      case "ai-set":
+        Object.assign(view.ai, { url: form.get("url"), model: form.get("model"), limit: Number(form.get("limit")), hasKey: Boolean(form.get("key")) || view.ai.hasKey });
+        break;
+      case "ai-try":
+        view.ai.artists -= 30;
+        break;
+      case "update-check":
+        view.update.next = "0.9.1";
+        break;
       case "folder-add":
         view.folders.push({ id: 2, name: path, host: `/share/${path}`, path: `/host/${path}`, off: false, fixed: false, songs: 4 });
         break;
@@ -194,7 +219,7 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
         return subsonic(res, {});
       }
       if (tidy && method === "qnapStatus") {
-        return subsonic(res, { qnapStatus: { admin: true, folders: [], tracks: 0, hidden: [], tidy: { ...report, report: { songs: songs.length, named: 3, nameless: 1, doubles: 1 } } } });
+        return subsonic(res, { qnapStatus: { admin: true, folders: [], tracks: 0, hidden: [], ai: true, tidy: { ...report, report: { songs: songs.length, named: 3, nameless: 1, doubles: 1 } } } });
       }
       if (tidy && method === "qnapAdmin") {
         return subsonic(res, { qnapAdmin: settings(url.searchParams) });
@@ -207,6 +232,11 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
         report.version += 1;
         return subsonic(res, {});
       }
+      if (method === "getLyricsBySongId") {
+        const line = Array.from({ length: 30 }, (_, i) => ({ start: i * 250, value: `第 ${i + 1} 句` }));
+        return subsonic(res, { lyricsList: { structuredLyrics: one("id") === "song-1" ? [{ lang: "zho", synced: true, line }] : [] } });
+      }
+      if (tidy && method === "qnapWish") return subsonic(res, { qnapWish: { styles: ["民谣"], languages: [], scenes: [], artists: [], from: 0, to: 0, count: 0 } });
       if (method === "scrobble") return subsonic(res, {});
       if (method === "getScanStatus") return subsonic(res, { scanStatus });
       if (method === "startScan") {

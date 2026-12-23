@@ -38,7 +38,17 @@ Navidrome, several music folders, songs saved on the device, a PC app (`desktop/
 a watch app (`android-app/wear`) and a demo page (`demo/`). Suggestions, playlists
 and a second folder were also checked against real Navidrome 0.65.0.
 
-Not in this player: lyrics.
+Version 0.9.0 adds online lookups, lyrics, AI sorting, an equalizer, best copies of
+each song, an e-ink mode and upgrades that install themselves, see
+[09-核对歌词与升级.md](09-核对歌词与升级.md). `tests/player.mjs` passes 201/201;
+`tests/old-browser.mjs` runs the pages for e-readers in Chrome 61. Music that is on the
+phone, the PC or in the browser plays too, with or without a NAS, see
+[10-本机音乐.md](10-本机音乐.md); the Android side was run in an emulator (Android 10):
+finding, sorting and playing songs, a chosen folder, the equalizer, together with songs of
+a mock server, and restarting. Upgrading, and going
+back from a version that does not start, were run in a container with a stand-in for
+GitHub. Apps signed by the server pass Google's `apksigner`. Not tested: a real NAS,
+phone, watch or e-reader, and a real AI service.
 
 ## Delivered
 

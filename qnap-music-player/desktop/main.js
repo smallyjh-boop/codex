@@ -1,8 +1,9 @@
 // QNAP Music for the PC: the web player in its own window, with the pages
 // packed in, two NAS addresses, media keys, and music that goes on in the tray.
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, net, protocol, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, net, protocol, session, shell } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
+const { LocalFiles, MUSIC } = require("./local.js");
 const { Network } = require("./network.js");
 
 // Reserved name that exists only inside this app. An https address makes the
@@ -26,6 +27,7 @@ let window;
 let tray;
 let quitting = false;
 let network;
+let local; // music folders of this PC
 
 const show = () => {
   window.show();
@@ -120,9 +122,12 @@ if (!app.requestSingleInstanceLock()) {
     const send = () => window?.webContents.send("network", JSON.stringify(network.state()));
     network = new Network(path.join(app.getPath("userData"), "nas.json"), outside, send);
 
+    local = new LocalFiles(path.join(app.getPath("userData"), "local.json"));
+
     protocol.handle("https", (request) => {
       const url = new URL(request.url);
       if (url.origin !== ORIGIN) return new Response("", { status: 403 });
+      if (url.pathname.startsWith("/local/")) return local.answer(request, url);
       return url.pathname.startsWith("/rest/") ? fromNas(request, url) : fromApp(url.pathname);
     });
     session.defaultSession.setPermissionRequestHandler((_contents, permission, allow) =>
@@ -135,6 +140,17 @@ if (!app.requestSingleInstanceLock()) {
     });
     ipcMain.on("recheck", () => network.check().then(send));
     ipcMain.on("openTailscale", openTailscale);
+    ipcMain.handle("localRoots", () => local.shown());
+    ipcMain.handle("localDrop", (_event, id) => local.drop(id));
+    ipcMain.handle("localDropped", (_event, paths) => local.add(paths.map(String)));
+    ipcMain.handle("localPick", async (_event, kind) => {
+      const folder = kind === "folder";
+      const { filePaths } = await dialog.showOpenDialog(window, {
+        properties: [folder ? "openDirectory" : "openFile", "multiSelections"],
+        filters: folder ? [] : [{ name: "音乐", extensions: [...MUSIC, "lrc"] }]
+      });
+      return local.add(filePaths);
+    });
 
     createTray();
     createWindow();

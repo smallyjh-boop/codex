@@ -144,8 +144,8 @@ WavPack、TTA、Musepack、MKA、WebM、MP2、TAK、AU、CAF、RealAudio、DTS�
 **iPhone / iPad**：Safari 打开 `http://<NAS 的 Tailscale IP>:18090`，登录后点
 “分享 → 添加到主屏幕”。
 
-**安卓、手表、电脑**：App 在 `android-app/` 和 `desktop/`，还没有正式签名；之前可以同样
-用浏览器打开上面的地址。App 登录时填两个地址：
+**安卓、手表、电脑**：安卓和手表的安装包在播放器“设置 → 系统”里下载（第一个版本发布以后），
+电子书阅读器用同一个安卓 App；电脑版在 `desktop/`。App 登录时填两个地址：
 
 - 在家：`192.168.x.x:18090`
 - 在外面：`<NAS 的 Tailscale IP>:18090`

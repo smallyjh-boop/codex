@@ -3,7 +3,7 @@
 `player.mjs` drives the player in a browser against a mock Subsonic server, so it
 needs no NAS or music files. It covers login, the song list and filters, bulk
 selection, queue, playback and transcoding, phone layout, offline start, saved songs,
-suggestions, playlists, music folders, and the
+suggestions, playlists, music folders, music of the device without a NAS, and the
 page's side of the Android app (`fake-phone.js` stands in for the phone).
 
 ```sh
@@ -13,6 +13,15 @@ npm test
 
 Set `CHROMIUM_EXECUTABLE` to use a specific Chrome/Chromium binary, and
 `PLAYWRIGHT_PACKAGE` to load Playwright from a non-standard location.
+
+## Pages for old e-readers
+
+```sh
+(cd ../tools && npm ci && node old-web.mjs /tmp/old)
+WEB_ROOT=/tmp/old OLD_CHROME=path/to/chrome-61 node old-browser.mjs
+```
+
+Chrome 61 comes from the Chromium snapshots, `Linux_x64/488534`.
 
 ## Whole server
 

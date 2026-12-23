@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.graphics.Color
 import android.os.Bundle
 import android.view.ViewGroup
@@ -16,6 +17,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -31,6 +33,33 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private var controller: ListenableFuture<MediaController>? = null
     private val app get() = application as MusicApp
+
+    private val askAudio = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        picked { if (allowed) app.local.addPhone(); allowed }
+    }
+    private val askFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
+        picked { tree?.let(app.local::addFolder) != null }
+    }
+    private val askFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files: List<Uri> ->
+        picked { app.local.addFiles(files); files.isNotEmpty() }
+    }
+
+    fun pickMusic(kind: String) {
+        // Some e-readers come without the system's file picker.
+        runCatching {
+            when (kind) {
+                "phone" -> askAudio.launch(app.local.permission)
+                "folder" -> askFolder.launch(null)
+                else -> askFiles.launch(arrayOf("audio/*", "application/ogg", "application/octet-stream"))
+            }
+        }.onFailure { picked { false } }
+    }
+
+    // Copying files takes a while.
+    private fun picked(action: () -> Boolean) = Thread {
+        val done = runCatching(action).getOrDefault(false)
+        send(JSONObject().put("type", "local").put("picked", done))
+    }.start()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,6 +91,8 @@ class MainActivity : ComponentActivity() {
             allowFileAccess = false
             allowContentAccess = false
             textZoom = 100
+            useWideViewPort = true // the page sets its own width, larger on e-readers
+            loadWithOverviewMode = true
         }
         web.addJavascriptInterface(Bridge(this, app), "QnapNative")
         web.webViewClient = Pages()
@@ -79,7 +110,9 @@ class MainActivity : ComponentActivity() {
                 setPadding(space, space, space, space)
             })
         } else {
-            web.loadUrl("$ORIGIN/index.html")
+            // Browsers of e-readers are years old: they get pages made for them.
+            val old = version != null && version < NEW_PAGES
+            web.loadUrl(if (old) "$ORIGIN/old/index.html" else "$ORIGIN/index.html")
         }
 
         // Connecting starts the service that owns the notification and lock-screen controls.
@@ -143,6 +176,7 @@ class MainActivity : ComponentActivity() {
             val url = request.url
             if (!url.toString().startsWith("$ORIGIN/")) return null
             val path = url.path.orEmpty()
+            if (path.startsWith("/local/")) return fromPhone(url)
             return if (path.startsWith("/rest/")) fromNas("$path?${url.encodedQuery}") else fromApp(path)
         }
     }
@@ -165,6 +199,20 @@ class MainActivity : ComponentActivity() {
         failure(504, "NAS unreachable")
     }
 
+    // Lists of songs and the parts of files that hold their names.
+    private fun fromPhone(url: Uri): WebResourceResponse = try {
+        if (url.path == "/local/list") {
+            WebResourceResponse("application/json", "utf-8", app.local.list().toString().byteInputStream())
+        } else {
+            val from = url.getQueryParameter("from")?.toLongOrNull() ?: 0
+            val length = url.getQueryParameter("length")?.toLongOrNull() ?: Long.MAX_VALUE
+            val part = app.local.open(url.getQueryParameter("id").orEmpty(), from, length) ?: throw IOException("not listed")
+            WebResourceResponse("application/octet-stream", null, part)
+        }
+    } catch (_: Exception) {
+        failure(404, "Not Found")
+    }
+
     private fun failure(code: Int, reason: String) =
         WebResourceResponse("text/plain", "utf-8", code, reason, emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
@@ -172,7 +220,9 @@ class MainActivity : ComponentActivity() {
         /** Reserved by Google for in-app pages; never leaves the phone. */
         const val ORIGIN = "https://appassets.androidplatform.net"
         /** First version that understands everything the page uses. */
-        const val OLDEST_WEBVIEW = 88
+        const val NEW_PAGES = 88
+        /** What tools/old-web.mjs makes the pages for. */
+        const val OLDEST_WEBVIEW = 61
         val TYPES = mapOf(
             "html" to "text/html", "js" to "text/javascript", "css" to "text/css",
             "svg" to "image/svg+xml", "png" to "image/png", "webmanifest" to "application/manifest+json"

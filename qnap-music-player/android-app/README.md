@@ -14,6 +14,6 @@ gradle :core:testDebugUnitTest :app:assembleDebug :wear:assembleDebug
 ```
 
 产物：`app/build/outputs/apk/debug/app-debug.apk` 和 `wear/build/outputs/apk/debug/wear-debug.apk`
-（测试版，没有正式签名）。手机和手表必须用同一个签名，否则互相找不到。
+（测试版）。正式版由 GitHub 打包、NAS 签名，见 [09](../09-核对歌词与升级.md)。手机和手表必须用同一个签名，否则互相找不到。
 
 界面和安卓之间的对接由 `../tests/player.mjs` 的“安卓 App”部分检查，不需要手机。

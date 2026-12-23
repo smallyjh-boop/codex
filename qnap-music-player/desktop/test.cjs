@@ -49,12 +49,57 @@ const check = (name, ok, detail = "") => {
 
   let { app, page } = await launch();
   try {
+    // Music of this PC, before there is any NAS.
+    const music = path.join(data, "我的 音乐");
+    fs.mkdirSync(path.join(music, "粤语歌"), { recursive: true });
+    const quiet = (file) => {
+      const head = Buffer.from("524946460000000057415645666d74201000000001000100401f0000401f00000100080064617461", "hex");
+      const size = Buffer.alloc(4);
+      size.writeUInt32LE(320000);
+      fs.writeFileSync(path.join(music, file), Buffer.concat([head, size, Buffer.alloc(320000, 128)]));
+    };
+    quiet("粤语歌/海阔天空-BEYOND.wav");
+    quiet("012.体面-于文文#1.wav");
+    fs.writeFileSync(path.join(data, "秘密.mp3"), "secret");
+    fs.symlinkSync(path.join(data, "秘密.mp3"), path.join(music, "link.mp3"));
+    await app.evaluate(({ dialog }, folder) => (dialog.showOpenDialog = async () => ({ filePaths: [folder] })), music);
+    await page.click("#login-alone");
+    await page.click("#local-folder");
+    await toast(page, "加进来 2 首");
+    await page.click("#menu [method=dialog] .primary");
+    await page.click('button[data-view="songs"]');
+    await page.waitForFunction(() => document.querySelector("#count").textContent === "2 首");
+    check("不连 NAS：加文件夹，自动分类", (await text(page, "#sorts")).includes("粤语1"), await text(page, "#sorts"));
+    await page.locator("#song-list .row", { hasText: "海阔天空" }).locator(".title").click();
+    await playing(page, "海阔天空");
+    await page.evaluate(() => (document.querySelector("#audio").currentTime = 30));
+    await page.waitForFunction(() => document.querySelector("#audio").currentTime > 30.1);
+    check("本机的歌能放、能拖动", true);
+    const read = (file) => page.evaluate((id) => fetch(`/local/file?id=${encodeURIComponent(id)}`).then((answer) => answer.status), file);
+    const codes = [await read(path.join(music, "粤语歌/海阔天空-BEYOND.wav")), await read(path.join(data, "秘密.mp3")), await read(path.join(music, "link.mp3")), await read(path.join(music, "../秘密.mp3")), await read("/etc/passwd")];
+    check("只能读选中的文件夹", codes.join() === "200,404,404,404,404", codes);
+    quiet("粤语歌/喜欢你-BEYOND.wav");
+    fs.rmSync(path.join(music, "012.体面-于文文#1.wav"));
+    await app.close();
+    ({ app, page } = await launch());
+    await page.waitForFunction(() => /喜欢你/.test(document.querySelector("#song-list").textContent) && !/体面/.test(document.querySelector("#song-list").textContent));
+    check("重新打开会找到新歌，删掉的不再列出", true);
+    await page.click("#open-menu");
+    await page.click('[data-tab="offline"]');
+    await page.click("[data-root]");
+    await page.locator("[data-root]").waitFor({ state: "detached" });
+    await page.click("#menu [method=dialog] .primary");
+    await page.waitForFunction(() => document.querySelector("#count").textContent === "0 首");
+    check("移除文件夹，文件还在", fs.existsSync(path.join(music, "粤语歌/喜欢你-BEYOND.wav")));
+    await page.click("#open-menu");
+    await page.click("#logout");
+
     await page.fill("#username", "demo");
     await page.fill("#password", "demo");
     await page.fill("#address-home", "127.0.0.1:4191");
     await page.fill("#address-away", "127.0.0.1:4192");
     await page.click("#login-submit");
-    await page.click('[data-view="songs"]');
+    await page.click('button[data-view="songs"]');
     await page.waitForFunction(() => document.querySelector("#count").textContent === "7 首");
     check("登录并列出歌曲", (await text(page, "#route")) === "在家", await text(page, "#route"));
     check("保存的登录信息不含密码", !(await page.evaluate(() => localStorage.getItem("qmp.session"))).includes('password'));
@@ -121,7 +166,7 @@ const check = (name, ok, detail = "") => {
       await page.screenshot({ path: process.env.SHOT });
     }
   } catch (error) {
-    check("未完成", false, error.stack);
+    check("未完成", false, `${error.stack} ${await page.evaluate(() => [...document.querySelectorAll("#count, #toast, #login-error, #offline-text, #song-list b, #active-filters")].map((e) => e.textContent).join("; ")).catch(() => "")}`);
   }
   await app.close().catch(() => {});
   home.close();

@@ -4,6 +4,7 @@ import (
 	"math"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ type rawSong struct {
 	Year        int     `json:"year"`
 	Duration    float64 `json:"duration"`
 	BitRate     int     `json:"bitRate"`
+	Size        int64   `json:"size"`
 }
 
 // full is where the file is.
@@ -44,8 +46,13 @@ type facts struct {
 	Language string   `json:"language,omitempty"`
 	Kind     string   `json:"kind,omitempty"` // empty for songs
 	Year     int      `json:"year,omitempty"`
-	Double   bool     `json:"double,omitempty"` // a better copy is in the library
+	Double   bool     `json:"double,omitempty"` // a better copy of the same sort is in the library
+	Twin     bool     `json:"twin,omitempty"`   // compressed, and there is a lossless copy
+	Better   string   `json:"better,omitempty"` // which copy that is
 	Off      bool     `json:"off,omitempty"`    // its folder is switched off
+	Cover    bool     `json:"cover,omitempty"`  // there is one on the internet
+	Online   string   `json:"online,omitempty"` // where the information comes from
+	Scenes   []string `json:"scenes,omitempty"`
 }
 
 // edit holds what the owner set by hand; it always wins.
@@ -59,18 +66,24 @@ type edit struct {
 }
 
 type report struct {
-	Songs    int `json:"songs"`
-	Named    int `json:"named"`    // artist found in the file name
-	Repaired int `json:"repaired"` // garbled or with advertisements
-	Nameless int `json:"nameless"` // songs still without an artist
-	Styled   int `json:"styled"`
-	Doubles  int `json:"doubles"`
+	Songs    int   `json:"songs"`
+	Named    int   `json:"named"`    // artist found in the file name
+	Repaired int   `json:"repaired"` // garbled or with advertisements
+	Nameless int   `json:"nameless"` // songs still without an artist
+	Styled   int   `json:"styled"`
+	Doubles  int   `json:"doubles"`
+	Twins    int   `json:"twins"`
+	Lossless int   `json:"lossless"`
+	Spare    int64 `json:"spare"`  // bytes taken by the doubles
+	Online   int   `json:"online"` // found on the internet
+	AI       int   `json:"ai"`     // sorted by the model
 }
 
 var (
 	styles    = []string{"流行", "民谣", "摇滚", "电子舞曲", "说唱", "爵士蓝调", "古典轻音乐", "民歌草原", "戏曲", "国风", "影视", "儿歌"}
 	languages = []string{"华语", "粤语", "闽南语", "英语", "日语", "韩语", "纯音乐", "其他"}
 	kinds     = []string{"歌曲", "有声书", "串烧", "伴奏"}
+	scenes    = []string{"开车", "运动", "安静", "睡前", "聚会", "怀旧"}
 )
 
 type rule struct {
@@ -125,6 +138,46 @@ var (
 	extras      = regexp.MustCompile(`[(（\[【].*?[)）\]】]`)
 )
 
+func letters(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return -1
+	}, text)
+}
+
+const artistMark = "artist:" // in the edits: for all songs of an artist
+
+var styleScenes = map[string][]string{"电子舞曲": {"开车", "运动", "聚会"}, "摇滚": {"开车", "运动"}, "说唱": {"运动", "聚会"},
+	"古典轻音乐": {"安静", "睡前"}, "爵士蓝调": {"安静"}, "民谣": {"安静"}, "民歌草原": {"开车"}}
+
+func anyOf(text string, words ...string) bool {
+	return slices.ContainsFunc(words, func(word string) bool { return strings.Contains(text, word) })
+}
+
+// scenesOf says when a song fits, by rules; the model adds to it where it was asked.
+func scenesOf(fact facts, path string, more []string) []string {
+	if fact.Kind != "" {
+		return nil
+	}
+	yes := map[string]bool{}
+	for _, one := range append(slices.Clone(styleScenes[fact.Style]), more...) {
+		yes[one] = true
+	}
+	around := repair(path) + fact.Album
+	yes["开车"] = yes["开车"] || anyOf(around, "车载", "汽车", "自驾")
+	yes["睡前"] = yes["睡前"] || anyOf(strings.ToLower(fact.Title+around), "晚安", "摇篮", "催眠", "睡眠", "助眠", "lullaby")
+	yes["怀旧"] = yes["怀旧"] || fact.Year > 0 && fact.Year < 2000 || anyOf(around, "怀旧", "老歌", "经典老", "怀念")
+	var list []string
+	for _, one := range scenes {
+		if yes[one] {
+			list = append(list, one)
+		}
+	}
+	return list
+}
+
 type draft struct {
 	song   rawSong
 	fact   facts
@@ -151,7 +204,13 @@ func (s side) pick(least int, share float64) int {
 	return -1
 }
 
-func tidyAll(songs []rawSong, edits map[string]edit) (map[string]facts, report) {
+// learned is what others said: sources on the internet and the model.
+type learned struct {
+	online             map[string]found
+	aiArtists, aiSongs map[string]aiFact
+}
+
+func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]facts, report) {
 	drafts := make([]draft, len(songs))
 	known := map[string]int{} // artists, by how many songs name them
 	spelling := map[string]map[string]int{}
@@ -169,6 +228,8 @@ func tidyAll(songs []rawSong, edits map[string]edit) (map[string]facts, report) 
 		drafts[i] = begin(song)
 		if drafts[i].good {
 			note(drafts[i].fact.Artists)
+		} else if one := more.online[song.ID]; one.State == isSure {
+			note(one.Artists)
 		}
 	}
 	sure := func(text string) bool {
@@ -250,6 +311,16 @@ func tidyAll(songs []rawSong, edits map[string]edit) (map[string]facts, report) 
 	for i := range drafts {
 		d := &drafts[i]
 		at := -1
+		if one := more.online[d.song.ID]; one.State == isSure && one.Fix {
+			d.fact.Title, d.fact.Artists, d.parts = one.Title, one.Artists, nil
+		} else if one := more.aiSongs[d.song.ID]; one.Artist != "" && len(d.parts) == 2 {
+			for i := range d.parts {
+				if keyOf(d.parts[i]) == keyOf(one.Artist) {
+					d.fact.Title, d.fact.Artists, d.parts = d.parts[1-i], persons(d.parts[i]), nil
+					break
+				}
+			}
+		}
 		switch {
 		case len(d.parts) == 2:
 			if at = decide(d); at >= 0 {
@@ -329,8 +400,54 @@ func tidyAll(songs []rawSong, edits map[string]edit) (map[string]facts, report) 
 	for i := range drafts {
 		d := &drafts[i]
 		change := edits[d.song.ID]
+		web := more.online[d.song.ID]
+		if web.State == isSure {
+			if d.fact.Album == "" {
+				d.fact.Album = web.Album
+			}
+			if d.fact.Year == 0 {
+				d.fact.Year = web.Year
+			}
+			// Written the way the shops write it, when it is the same name.
+			if web.Title != "" && strings.EqualFold(letters(web.Title), letters(d.fact.Title)) {
+				d.fact.Title = web.Title
+			}
+			d.fact.Cover, d.fact.Online = web.Cover != "", web.Source
+			result.Online++
+		}
 		applyNames(&d.fact, change)
 		classify(d, habit)
+		if web.State == isSure || web.State == isNear {
+			if d.fact.Style == "" && d.fact.Kind == "" {
+				d.fact.Style = web.Style
+			}
+			if web.Language != "" && d.fact.Kind == "" && !slices.Contains([]string{"日语", "韩语"}, d.fact.Language) {
+				d.fact.Language = web.Language
+			}
+		}
+		var guess aiFact
+		if len(d.fact.Artists) > 0 {
+			guess = more.aiArtists[keyOf(d.fact.Artists[0])]
+		}
+		if one, ok := more.aiSongs[d.song.ID]; ok && guess.Style == "" {
+			guess = one
+		}
+		if d.fact.Style == "" && d.fact.Kind == "" && guess.Style != "" {
+			d.fact.Style = guess.Style
+			if guess.Language != "" && web.Language == "" {
+				d.fact.Language = guess.Language
+			}
+			result.AI++
+		}
+		if len(d.fact.Artists) > 0 { // "all songs of this artist"
+			whole := edits[artistMark+keyOf(d.fact.Artists[0])]
+			if whole.Style != "" {
+				d.fact.Style = whole.Style
+			}
+			if whole.Language != "" {
+				d.fact.Language = whole.Language
+			}
+		}
 		if change.Style != "" {
 			d.fact.Style = change.Style
 		}
@@ -343,6 +460,7 @@ func tidyAll(songs []rawSong, edits map[string]edit) (map[string]facts, report) 
 		if d.fact.Kind == "歌曲" {
 			d.fact.Kind = ""
 		}
+		d.fact.Scenes = scenesOf(d.fact, d.song.Path, guess.Scenes)
 	}
 	markDoubles(drafts)
 	for i := range drafts {
@@ -356,8 +474,15 @@ func tidyAll(songs []rawSong, edits map[string]edit) (map[string]facts, report) 
 		if d.fact.Style != "" {
 			result.Styled++
 		}
+		if d.fact.Twin {
+			result.Twins++
+		}
+		if d.song.lossless() {
+			result.Lossless++
+		}
 		if d.fact.Double {
 			result.Doubles++
+			result.Spare += d.song.Size
 		}
 		found[d.song.ID] = d.fact
 	}
@@ -524,7 +649,13 @@ func languageOf(fact *facts, star singer, around string) string {
 
 const lossless = " flac ape wav wv tta tak alac aiff aif dsf dff "
 
-// markDoubles keeps the best copy of each song: same title, artist and length.
+func (s rawSong) lossless() bool {
+	suffix := strings.ToLower(s.Suffix)
+	return suffix != "" && strings.Contains(lossless, " "+suffix+" ") || suffix == "m4a" && s.BitRate >= 500
+}
+
+// markDoubles keeps the best lossless and the best compressed copy of each
+// song: same title, artist and length. Nothing happens to the files.
 func markDoubles(drafts []draft) {
 	groups := map[string][]*draft{}
 	for i := range drafts {
@@ -537,25 +668,30 @@ func markDoubles(drafts []draft) {
 		key := strings.ToLower(spaces.ReplaceAllString(simple.Replace(d.fact.Title), "")) + "|" + keyOf(strings.Join(names, "")) + "|" + d.fact.Kind
 		groups[key] = append(groups[key], d)
 	}
-	value := func(d *draft) int {
-		if strings.Contains(lossless, " "+strings.ToLower(d.song.Suffix)+" ") {
-			return 100_000 + d.song.BitRate
-		}
-		return d.song.BitRate
-	}
 	for _, group := range groups {
+		if len(group) < 2 {
+			continue
+		}
 		sort.SliceStable(group, func(a, b int) bool {
-			if x, y := value(group[a]), value(group[b]); x != y {
-				return x > y
+			x, y := group[a].song, group[b].song
+			if x.lossless() != y.lossless() {
+				return x.lossless()
 			}
-			return group[a].song.ID < group[b].song.ID
+			if x.BitRate != y.BitRate {
+				return x.BitRate > y.BitRate
+			}
+			return x.ID < y.ID
 		})
 		for i, d := range group {
 			for _, better := range group[:i] {
-				if !better.fact.Double && math.Abs(better.song.Duration-d.song.Duration) <= 3 {
-					d.fact.Double = true
+				if better.fact.Double || math.Abs(better.song.Duration-d.song.Duration) > 3 {
+					continue
+				}
+				if better.song.lossless() == d.song.lossless() {
+					d.fact.Double, d.fact.Twin, d.fact.Better = true, false, better.song.ID
 					break
 				}
+				d.fact.Twin = true // the compressed version of a lossless one
 			}
 		}
 	}

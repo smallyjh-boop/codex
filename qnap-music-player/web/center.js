@@ -28,7 +28,7 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     $("own").hidden = !ours;
     $("folders-setting").hidden = !admin;
     for (const tab of tabs) {
-      if (tab.dataset.tab === "people" || tab.dataset.tab === "system") tab.hidden = !admin;
+      if (["online", "people", "system"].includes(tab.dataset.tab)) tab.hidden = !admin;
       if (tab.dataset.tab === "library") tab.hidden = !admin && !tidied;
     }
     if (tabs.find((tab) => tab.getAttribute("aria-selected") === "true").hidden) show("daily");
@@ -45,6 +45,8 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
       .join("");
     $("scan-hours").value = String(view.scanHours);
 
+    renderOnline();
+    renderUpdate();
     $("account-list").innerHTML = view.users
       .map((user) => {
         const self = user.name === view.me;
@@ -69,6 +71,76 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
       view.devices.map((device) => row(PROGRAMS[device.client] || device.client || device.name, [device.userName, when(device.lastSeen)].filter(Boolean).join(" · "))).join("") ||
       '<p class="hint">还没有。</p>';
     $("messages").textContent = messages.join("\n") || "没有记录。";
+  }
+
+  function renderOnline() {
+    const { online, ai } = view;
+    if (!online) return;
+    $("online-on").checked = online.on;
+    const parts = [`查到 ${number(online.found)} 首`, `没查到 ${number(online.none)} 首`];
+    if (online.busy) parts.unshift(`正在核对 ${number(online.done)} / ${number(online.total)} 首`);
+    $("online-state").textContent = `${parts.join("，")}。${online.busy ? "为了不给网站添麻烦，几秒查一首，几万首要一两天，可以关掉这个页面。" : ""}`;
+    $("source-list").innerHTML = online.sources
+      .map(
+        (one) =>
+          `<div class="setting"><label class="what" for="source-${one.key}"><b>${escapeHtml(one.name)}</b><small>${one.official ? "公开接口" : "非官方接口，可能哪天就不能用"}${one.on && one.rests ? ` · 对方限制了次数，${when(one.rests)} 再试` : ""}</small></label><input id="source-${one.key}" type="checkbox" data-source="${one.key}" ${one.on ? "checked" : ""} /></div>`
+      )
+      .join("");
+    $("online-ask").hidden = !online.ask;
+    $("ai-kind").value = [...$("ai-kind").options].some((option) => option.value === ai.url) ? ai.url : "";
+    $("ai-url").value = ai.url;
+    $("ai-model").value = ai.model;
+    $("ai-limit").value = ai.limit / 10;
+    $("ai-key").value = "";
+    $("ai-key").placeholder = ai.hasKey ? "已填，不改就空着" : "";
+    const set = Boolean(ai.url && ai.model);
+    const left = ai.artists + ai.songs;
+    $("ai-actions").hidden = !set;
+    $("ai-try").hidden = $("ai-run").hidden = ai.busy || !left;
+    $("ai-stop").hidden = !ai.auto;
+    $("ai-forget").hidden = ai.busy || !ai.done;
+    $("ai-state").textContent = [
+      left ? `还有 ${number(ai.artists)} 位歌手、${number(ai.songs)} 首没有歌手的歌定不了风格，大约要 ${number(Math.ceil(ai.estimate / 10_000))} 万 token` : "没有要问 AI 的歌",
+      set && `这个月用了 ${(ai.tokens / 10_000).toFixed(1)} 万，上限 ${number(ai.limit / 10)} 万`,
+      ai.busy && "正在归类",
+      online.busy && left && "网上还没核对完，等核对完再归类更省钱",
+      ai.problem && `上次停在：${ai.problem}`
+    ]
+      .filter(Boolean)
+      .map((text) => `${text.replace(/。$/, "")}。`)
+      .join("");
+  }
+
+  function renderUpdate() {
+    const { update, system } = view;
+    if (!update) return;
+    $("update-auto").checked = update.auto;
+    $("update-version").textContent = `现在是 ${system.version}`;
+    $("update-state").textContent = update.next
+      ? `有新版 ${update.next}${update.next === update.bad ? "，上次没能启动，已退回" : ""}`
+      : update.problem || (update.checked ? `已是最新，${when(update.checked)} 查过` : "还没查过");
+    $("app-links").hidden = !update.apps;
+    if (update.apps) for (const kind of ["android", "watch"]) $(`link-${kind}`).href = state.client.appUrl(kind);
+    $("update-check").textContent = update.next ? "现在升级" : "检查新版";
+  }
+
+  let asked = [];
+  async function loadAsked() {
+    if (!view?.online?.ask) return;
+    try {
+      ({ list: asked } = await state.client.admin("online-list", { offset: 0 }));
+    } catch {
+      return;
+    }
+    $("ask-list").innerHTML = asked
+      .map((one) => row(`${one.title} — ${one.artist}`, `文件：${one.file} · ${[one.album, one.source].filter(Boolean).join(" · ")}`, button("yes", one.id, "对") + button("no", one.id, "不对")))
+      .join("");
+  }
+  async function decide(order, ids) {
+    if (await change(order, { id: ids })) {
+      await loadAsked();
+      reload();
+    }
   }
 
   // Sends a change and shows the new state; says whether it worked.
@@ -211,6 +283,7 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
   $("menu-tabs").addEventListener("click", (event) => {
     const tab = event.target.closest("[data-tab]");
     if (tab) show(tab.dataset.tab);
+    if (tab?.dataset.tab === "online") loadAsked();
   });
   for (const id of ["folder-list", "account-list", "backup-list"]) {
     $(id).addEventListener("click", (event) => {
@@ -219,6 +292,52 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     });
   }
   $("scan-hours").addEventListener("change", () => change("scan-hours", { hours: $("scan-hours").value }, "已改好"));
+  $("online-on").addEventListener("change", () => change($("online-on").checked ? "online-on" : "online-off"));
+  $("source-list").addEventListener("change", (event) => change(event.target.checked ? "source-on" : "source-off", { name: event.target.dataset.source }));
+  $("ask-list").addEventListener("click", (event) => {
+    const pressed = event.target.closest("[data-act]");
+    if (pressed && !busy) decide(`online-${pressed.dataset.act}`, [pressed.dataset.value]);
+  });
+  $("ask-all").addEventListener("click", () => decide("online-yes", asked.map((one) => one.id)));
+
+  $("ai-kind").addEventListener("change", () => ($("ai-url").value = $("ai-kind").value));
+  const saveAI = (done) =>
+    change("ai-set", { url: $("ai-url").value.trim(), key: $("ai-key").value, model: $("ai-model").value.trim(), limit: Math.round(Number($("ai-limit").value) * 10) }, done);
+  $("ai-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!(await saveAI())) return;
+    state.ai = Boolean($("ai-url").value && $("ai-model").value);
+    if (state.ai) await change("ai-test", {}, "接口能用");
+  });
+  $("ai-list").addEventListener("click", async () => {
+    if (!(await saveAI())) return;
+    try {
+      const { models } = await state.client.admin("ai-models");
+      $("ai-models").innerHTML = models.map((name) => `<option value="${escapeHtml(name)}"></option>`).join("");
+      toast(models.length ? `有 ${models.length} 个模型，点“模型”那一格选。` : "接口没有列出模型，请自己填。");
+      $("ai-model").focus();
+    } catch (error) {
+      toast(errorMessage(error));
+    }
+  });
+  $("ai-try").addEventListener("click", async () => {
+    if (await change("ai-try", {}, "试好了，到“分类”里看看对不对。")) reload();
+  });
+  $("ai-run").addEventListener("click", () => change("ai-run", {}, "开始了，可以关掉这个页面。"));
+  $("ai-stop").addEventListener("click", () => change("ai-stop", {}, "已停止"));
+  $("ai-forget").addEventListener("click", async () => {
+    if (!sure($("ai-forget"), "确定清掉")) return;
+    if (await change("ai-forget", {}, "已清掉")) reload();
+    $("ai-forget").textContent = "清掉 AI 的分类";
+    delete $("ai-forget").dataset.sure;
+  });
+
+  $("update-auto").addEventListener("change", () => change($("update-auto").checked ? "update-auto" : "update-manual"));
+  $("update-check").addEventListener("click", async () => {
+    if (!view.update.next) return change("update-check");
+    toast("正在下载新版，装好后会重新启动。");
+    if (await change("update-now")) await back();
+  });
   $("backup-now").addEventListener("click", () => change("backup", {}, "已备份"));
   $("account-add").addEventListener("submit", async (event) => {
     event.preventDefault();

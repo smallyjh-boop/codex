@@ -5,8 +5,11 @@ import { genre, known, repair } from "./text.js";
 
 const PAGE = 1000;
 const PARALLEL = 4;
-export const FACETS = ["kind", "language", "genre", "year", "artist", "album", "folder"];
+export const FACETS = ["kind", "language", "genre", "scene", "quality", "year", "artist", "album", "folder"];
 const SONG = "歌曲"; // the usual kind; audiobooks, long mixes and backing tracks are apart
+
+// Marks in front of a name; written out for the old browsers of e-readers.
+const NOT_LETTERS = /^[\s\u0021-\u002f\u003a-\u0040\u005b-\u0060\u007b-\u00bf\u2000-\u206f\u20a0-\u20cf\u2100-\u2bff\u3000-\u3004\u3008-\u3020\u30fb\ufe30-\ufe6b\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]+/;
 
 const collator = new Intl.Collator("zh-Hans-CN", { numeric: true, sensitivity: "base" });
 
@@ -25,7 +28,7 @@ export function compact(song, folder) {
     artist: known(song.displayArtist || song.artist),
     artists: names(song.artists, song.artist, known),
     album: known(song.album),
-    albumId: song.albumId || song.album || "",
+    albumId: song.qnap?.album || song.albumId || song.album || "",
     genres: names(song.genres, song.genre, genre),
     year: song.year || 0,
     disc: song.discNumber || 0,
@@ -42,9 +45,30 @@ export function compact(song, folder) {
     folder: typeof folder === "string" ? folder : "",
     kind: song.qnap?.kind || SONG,
     language: song.qnap?.language || "",
-    double: Boolean(song.qnap?.double), // a better copy is in the library
+    double: Boolean(song.qnap?.double), // a better copy of the same sort is in the library
+    ...(song.qnap?.twin && { twin: true }), // compressed, and there is a lossless copy
+    suffix: song.suffix || "",
+    ...(song.bitDepth && { bits: song.bitDepth }),
+    ...(song.samplingRate && { rate: song.samplingRate }),
+    ...(song.qnap?.scenes && { scenes: song.qnap.scenes }),
+    ...(song.qnap?.online && { online: song.qnap.online }),
     ...(song.qnap?.off && { off: true })
   };
+}
+
+const LOSSLESS = /flac|ape\b|wav|wavpack|tta|tak|alac|aiff|dsf|dsd|dff/i;
+export const LOSSLESS_NAME = "无损";
+export const lossless = (song) => LOSSLESS.test(`${song.contentType} ${song.suffix}`) || (song.suffix === "m4a" && song.bitRate >= 500);
+export const hires = (song) => lossless(song) && (song.bits > 16 || song.rate > 48_000);
+function qualities(song) {
+  if (hires(song)) return [LOSSLESS_NAME, "Hi-Res"];
+  if (lossless(song)) return [LOSSLESS_NAME];
+  return [song.bitRate >= 256 ? "高音质" : "普通"];
+}
+// "FLAC · 24 位 96 kHz · 2,900k"
+export function qualityText(song) {
+  const depth = [song.bits > 0 && `${song.bits} 位`, song.rate > 0 && `${song.rate / 1000} kHz`].filter(Boolean).join(" ");
+  return [(song.suffix || "").toUpperCase(), lossless(song) && depth, song.bitRate && `${song.bitRate}k`].filter(Boolean).join(" · ");
 }
 
 // Values a song has in each category; "" collects songs without a tag.
@@ -53,6 +77,8 @@ const facetValues = {
   language: (song) => [song.language],
   artist: (song) => (song.artists.length ? song.artists : [""]),
   genre: (song) => (song.genres.length ? song.genres : [""]),
+  scene: (song) => song.scenes || [""],
+  quality: qualities,
   album: (song) => [song.albumId],
   year: (song) => [song.year ? String(Math.floor(song.year / 10) * 10) : ""],
   folder: (song) => [song.folder || ""]
@@ -63,6 +89,8 @@ const facetLabel = {
   language: (value) => value || "未分类",
   artist: (value) => value || "未知歌手",
   genre: (value) => value || "未分类",
+  scene: (value) => value || "其他",
+  quality: (value) => value,
   album: (value, song) => song.album || "未知专辑",
   year: (value) => (value ? `${value} 年代` : "未知年代"),
   folder: (value) => value || "其他目录"
@@ -70,13 +98,13 @@ const facetLabel = {
 
 export class Library {
   constructor() {
-    this.hideDoubles = true;
+    this.copies = "two"; // of one song: "one", "two" (lossless and compressed) or "all"
     this.setSongs([]);
   }
 
   setSongs(songs) {
     this.songs = songs;
-    this.music = songs.filter((song) => song.kind === SONG && !song.double); // for suggestions
+    this.music = songs.filter((song) => song.kind === SONG && !song.double && !song.twin); // for suggestions
     this.byId = new Map(songs.map((song) => [song.id, song]));
     this.orders = new Map();
     this.haystacks = null;
@@ -133,10 +161,12 @@ export class Library {
     // Everything the listener picked or searched for is shown, whatever its kind.
     const picked = Boolean(filters.list || filters.starred || filters.saved);
     const usual = skip !== "kind" && !filters.kind.size && !words.length && !picked;
-    const single = this.hideDoubles && !picked;
+    const copies = picked ? "all" : this.copies;
+    const compressed = filters.quality.size && !filters.quality.has(LOSSLESS_NAME) && !filters.quality.has("Hi-Res");
     return (song) => {
       if (usual && song.kind !== SONG) return false;
-      if (single && song.double && !song.starred) return false;
+      if (copies !== "all" && song.double && !song.starred) return false;
+      if (copies === "one" && song.twin && !song.starred && !compressed) return false;
       if (filters.starred && !song.starred) return false;
       if (filters.list && !filters.list.ids.has(song.id)) return false;
       if (filters.saved && !filters.saved.has(song.id)) return false;
@@ -190,7 +220,7 @@ export class Library {
   // First letter in pinyin, for jumping in a long list of names.
   letter(label) {
     if (!this.letters.has(label)) {
-      const char = [...label.replace(/^[^\p{L}\p{N}]+/u, "")][0] || "#";
+      const char = [...label.replace(NOT_LETTERS, "")][0] || "#";
       let letter = "#";
       if (/[a-z]/i.test(char)) letter = char.toUpperCase();
       else if (/[\u4e00-\u9fff]/.test(char)) {

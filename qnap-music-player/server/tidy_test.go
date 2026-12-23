@@ -9,7 +9,7 @@ import (
 
 func one(t *testing.T, songs []rawSong, id string) facts {
 	t.Helper()
-	found, _ := tidyAll(songs, nil)
+	found, _ := tidyAll(songs, nil, learned{})
 	return found[id]
 }
 
@@ -27,7 +27,7 @@ func TestFileNames(t *testing.T) {
 		"050.西海情歌-刀郎", "018.点歌的人-海来阿木", "南屏晚钟(Live)-费玉清&周深_客服V_yxgpds", "011.病变--鞠文娴", "029.从彼此世界经过-季彦霖",
 		"秒针-李克勤&王赫野", "爱若琉璃 (《琉璃美人煞》电视剧插曲)-周深_客服V_yxgpds", "来迟-戴羽彤_1", "泡沫-G.E.M.邓紫棋", "044.半壶纱-刘珂矣",
 		"012.没人知道的歌-某个新人", "A-Lin-给我一个理由忘记", "周杰伦-范特西-爱在西元前")
-	found, result := tidyAll(songs, nil)
+	found, result := tidyAll(songs, nil, learned{})
 	for id, want := range map[string]string{
 		"美错-周深_客服V_yxgpds": "美错|周深|华语|流行", "010.你的答案-阿冗": "你的答案|阿冗|华语|流行", "050.西海情歌-刀郎": "西海情歌|刀郎|华语|民歌草原",
 		"南屏晚钟(Live)-费玉清&周深_客服V_yxgpds": "南屏晚钟(Live)|费玉清 周深|华语|流行", "011.病变--鞠文娴": "病变|鞠文娴|华语|流行",
@@ -58,7 +58,7 @@ func TestKeepsGoodTags(t *testing.T) {
 		{ID: "h", Title: "1874", Artist: "陳奕迅", Path: "y/e.mp3", Duration: 240},
 		{ID: "i", Title: "周杰伦 - 晴天", Artist: "周杰伦", Genre: "Chinese Pop", Path: "y/f.mp3", Duration: 240},
 	}
-	found, _ := tidyAll(songs, map[string]edit{"i": {Style: "摇滚"}})
+	found, _ := tidyAll(songs, map[string]edit{"i": {Style: "摇滚"}}, learned{})
 	for id, want := range map[string]string{
 		"a": "Karma Police|Radiohead|英语|摇滚||false", "b": "Mrs. Robinson|Simon & Garfunkel|英语|民谣||false", "c": "7-Eleven|Someone|英语|||false",
 		"d": "全弹电音2014-美式轰炸完爆音响-DJ阿掏||华语|电子舞曲|串烧|false", "e": "第一集|单田芳|华语||有声书|false",
@@ -78,8 +78,8 @@ func TestDoublesAndSpeed(t *testing.T) {
 		{ID: "c", Title: "海阔天空(Live)", Artist: "Beyond", Duration: 321, Suffix: "mp3"},
 		{ID: "d", Title: "海阔天空", Artist: "信乐团", Duration: 321, Suffix: "mp3"},
 	}
-	found, _ := tidyAll(songs, nil)
-	if !found["a"].Double || found["b"].Double || found["c"].Double || found["d"].Double {
+	found, _ := tidyAll(songs, nil, learned{})
+	if !found["a"].Twin || found["b"].Double || found["c"].Double || found["d"].Double {
 		t.Errorf("%+v", found)
 	}
 	var many []rawSong
@@ -87,9 +87,41 @@ func TestDoublesAndSpeed(t *testing.T) {
 		many = append(many, rawSong{ID: fmt.Sprint(i), Title: fmt.Sprintf("%03d.歌%d-歌手%d", i%1000, i, i%900), Artist: "[Unknown Artist]", Path: fmt.Sprintf("d%d/x%d.mp3", i%500, i), Duration: 200})
 	}
 	start := time.Now()
-	_, result := tidyAll(many, nil)
+	_, result := tidyAll(many, nil, learned{})
 	t.Logf("50,000 songs in %v: %+v", time.Since(start), result)
 	if result.Named < 49_000 {
 		t.Errorf("%+v", result)
+	}
+}
+
+func TestCopies(t *testing.T) {
+	copy := func(id, suffix string, rate int) rawSong {
+		return rawSong{ID: id, Title: "海阔天空", Artist: "Beyond", Suffix: suffix, BitRate: rate, Duration: 320, Size: 1000}
+	}
+	songs := []rawSong{copy("a", "mp3", 128), copy("b", "flac", 900), copy("c", "mp3", 320), copy("d", "ape", 800), copy("e", "m4a", 256)}
+	facts, report := tidyAll(songs, nil, learned{})
+	got := ""
+	for _, song := range songs {
+		one := facts[song.ID]
+		switch {
+		case one.Double:
+			got += song.ID + "=" + one.Better + " "
+		case one.Twin:
+			got += song.ID + "+ "
+		default:
+			got += song.ID + " "
+		}
+	}
+	if got != "a=c b c+ d=b e=c " || report.Spare != 3000 || report.Twins != 1 || report.Lossless != 2 {
+		t.Errorf("%s %+v", got, report)
+	}
+}
+
+func TestJunkInTitles(t *testing.T) {
+	for title, want := range map[string]string{"成都【无损音质】": "成都", "晴天 (官方完整版)": "晴天", "演员(Official Music Video)": "演员", "后来 (Live)": "后来 (Live)", "03. 小幸运 [320k]": "小幸运", "体面(DJ版)": "体面(DJ版)"} {
+		facts, _ := tidyAll([]rawSong{{ID: "x", Title: title, Artist: "某人", Duration: 200}}, nil, learned{})
+		if got := facts["x"].Title; got != want {
+			t.Errorf("%s: %s, want %s", title, got, want)
+		}
 	}
 }

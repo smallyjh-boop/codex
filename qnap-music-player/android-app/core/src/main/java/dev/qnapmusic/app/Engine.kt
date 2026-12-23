@@ -14,7 +14,11 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import java.io.File
@@ -30,7 +34,7 @@ import org.json.JSONObject
  */
 @OptIn(UnstableApi::class)
 class Engine(
-    context: Context,
+    private val context: Context,
     private val network: Network,
     private val account: Account,
     private val saved: SavedSongs
@@ -42,18 +46,61 @@ class Engine(
 
     // Saved songs are plain files; everything else comes from the NAS.
     val dataSources: DataSource.Factory = DefaultDataSource.Factory(context, NasDataSource.Factory(network))
-    val exo: ExoPlayer = ExoPlayer.Builder(context)
-        .setMediaSourceFactory(
-            // Converted MP3 files carry no index; their fixed bitrate is enough to seek.
-            DefaultMediaSourceFactory(dataSources, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true))
-        )
-        .setAudioAttributes(
-            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-            true
-        )
-        .setHandleAudioBecomingNoisy(true)
-        .setWakeMode(C.WAKE_MODE_NETWORK)
-        .build()
+    private val equalizer = Equalizer()
+    private var equalizing = false // the player was built with the equalizer in it
+    var exo: ExoPlayer = build(context)
+        private set
+
+    /** Called with a new player: the notification has to follow it. */
+    var onPlayer: (() -> Unit)? = null
+
+    private fun build(context: Context): ExoPlayer {
+        equalizer.gains = savedGains() ?: DoubleArray(Bands.FREQUENCIES.size)
+        equalizing = savedGains() != null
+        val renderers = object : DefaultRenderersFactory(context) {
+            // Without the equalizer 24-bit files go out in full; with it everything is 16 bit.
+            override fun buildAudioSink(context: Context, float: Boolean, params: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context).setEnableFloatOutput(!equalizing)
+                    .setAudioProcessors(if (equalizing) arrayOf(equalizer) else emptyArray()).build()
+        }
+        // Lossless files need more in store than the usual 50 seconds of a compressed one.
+        val memory = (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).memoryClass // MB
+        val store = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(60_000, 180_000, 1_000, 3_000).setTargetBufferBytes(minOf(48, memory / 5) shl 20).build()
+        return ExoPlayer.Builder(context, renderers).setLoadControl(store)
+            .setMediaSourceFactory(
+                // Converted MP3 files carry no index; their fixed bitrate is enough to seek.
+                DefaultMediaSourceFactory(dataSources, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true))
+            )
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                true
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+    }
+
+    private fun savedGains(): DoubleArray? = prefs.getString("equalizer", "")!!.split(',').mapNotNull { it.toDoubleOrNull() }
+        .takeIf { it.size == Bands.FREQUENCIES.size }?.toDoubleArray()
+
+    /** An empty list plays files untouched. */
+    fun setEqualizer(gains: List<Double>) {
+        prefs.edit().putString("equalizer", gains.joinToString(",")).apply()
+        val wanted = savedGains()
+        equalizer.gains = wanted ?: DoubleArray(Bands.FREQUENCIES.size)
+        if ((wanted != null) == equalizing) return
+        val old = exo
+        val at = positionMs
+        val playing = old.playWhenReady
+        val loaded = old.mediaItemCount > 0
+        old.removeListener(this)
+        old.release()
+        exo = build(context)
+        exo.addListener(this)
+        onPlayer?.invoke()
+        if (loaded) load(playing, at, force = transcoding, sameSong = true, fromNas = false)
+    }
 
     /** Sends events to the screen while it is open. */
     var onEvent: ((JSONObject) -> Unit)? = null
@@ -159,7 +206,8 @@ class Engine(
 
     fun clear() {
         setQueue("[]", emptyList(), -1, serial)
-        prefs.edit().clear().apply()
+        val sound = prefs.getString("equalizer", "")
+        prefs.edit().clear().putString("equalizer", sound).apply() // the sound belongs to the phone
     }
 
     // --- loading
@@ -195,7 +243,7 @@ class Engine(
         autoplay: Boolean, startMs: Long = 0, force: Boolean = false, sameSong: Boolean = false, fromNas: Boolean = force
     ) {
         val song = current ?: return
-        val file = if (fromNas) null else saved.uri(song)
+        val file = fileOf(song, fromNas)
         transcoding = file == null && (force || song.needsTranscode(cap()))
         offset = if (transcoding) (startMs / 1000).toInt() else 0
         if (!sameSong) {
@@ -211,6 +259,10 @@ class Engine(
         sendState()
     }
 
+    /** The song on this phone: its own file or a saved copy. */
+    private fun fileOf(song: Song, fromNas: Boolean = false): Uri? =
+        LocalMusic.uri(song.id) ?: if (fromNas) null else saved.uri(song)
+
     // Queue the following song behind the current one so it starts without a gap.
     private fun prepareNext() {
         if (exo.mediaItemCount == 0) return
@@ -221,7 +273,7 @@ class Engine(
             repeat == "all" -> queue.firstOrNull()
             else -> null
         } ?: return
-        val file = saved.uri(song)
+        val file = fileOf(song)
         exo.addMediaItem(item(song, file, file == null && song.needsTranscode(cap())))
     }
 
@@ -259,6 +311,8 @@ class Engine(
             error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
             error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
         when {
+            // Gone or not playable, and the NAS does not have it.
+            LocalMusic.isLocal(song.id) -> skipBroken(song)
             // The saved copy is damaged or was deleted: use the NAS.
             playingFile -> load(exo.playWhenReady, positionMs, sameSong = true, fromNas = true)
             networkError && retries >= 2 && network.active == null && nextSaved() >= 0 -> {
@@ -273,25 +327,29 @@ class Engine(
                 sendState()
             }
             !transcoding -> load(exo.playWhenReady, positionMs, force = true, sameSong = true)
-            else -> {
-                failures += 1
-                val skip = failures < 3 && index + 1 < queue.size
-                send("failed") { put("title", song.title).put("skip", skip) }
-                if (skip) {
-                    val count = failures
-                    next()
-                    failures = count
-                } else {
-                    exo.playWhenReady = false
-                }
-            }
+            else -> skipBroken(song)
         }
     }
 
+    private fun skipBroken(song: Song) {
+        failures += 1
+        val skip = failures < 3 && index + 1 < queue.size
+        send("failed") { put("title", song.title).put("skip", skip) }
+        if (skip) {
+            val count = failures
+            next()
+            failures = count
+        } else {
+            exo.playWhenReady = false
+        }
+    }
+
+    private fun here(song: Song) = LocalMusic.isLocal(song.id) || saved.has(song.id)
+
     // The next song that plays without the NAS.
     private fun nextSaved(): Int {
-        for (i in index + 1 until queue.size) if (saved.has(queue[i].id)) return i
-        return if (repeat == "all") queue.indexOfFirst { saved.has(it.id) } else -1
+        for (i in index + 1 until queue.size) if (here(queue[i])) return i
+        return if (repeat == "all") queue.indexOfFirst(::here) else -1
     }
 
     private fun resumeAfterNetwork() {
@@ -331,6 +389,7 @@ class Engine(
     }
 
     private fun scrobble(song: Song, played: Boolean) {
+        if (LocalMusic.isLocal(song.id)) return // the page counts these
         val path = account.path(
             "scrobble", "id" to song.id, "submission" to played.toString(), "time" to System.currentTimeMillis().toString()
         )

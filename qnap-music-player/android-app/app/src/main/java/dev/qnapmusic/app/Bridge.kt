@@ -2,6 +2,7 @@ package dev.qnapmusic.app
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.webkit.JavascriptInterface
 import org.json.JSONArray
 import org.json.JSONObject
@@ -12,6 +13,7 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
     private val network get() = app.network
 
     private val watch = WatchLink(app)
+    private val upgrade = Upgrade(activity, app)
 
     private fun onMain(action: () -> Unit) = activity.runOnUiThread(action)
 
@@ -89,6 +91,18 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
         activity.send(JSONObject().put("type", "watch").put("status", status))
     }
 
+    // --- music that is on the phone anyway
+
+    @JavascriptInterface
+    fun localRoots(): String = app.local.roots().toString()
+
+    /** "phone", "folder" or "files". Answers with a "local" event when that is done. */
+    @JavascriptInterface
+    fun localPick(kind: String) = onMain { activity.pickMusic(kind) }
+
+    @JavascriptInterface
+    fun localDrop(id: String) = app.local.drop(id)
+
     // --- playback
 
     @JavascriptInterface
@@ -117,6 +131,31 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
 
     @JavascriptInterface
     fun setQuality(value: String) = onMain { engine.setQuality(value) }
+
+    /** Ten gains in dB, or [] for off. */
+    @JavascriptInterface
+    fun setEqualizer(gains: String) {
+        val list = JSONArray(gains)
+        val values = List(list.length()) { list.getDouble(it) }
+        onMain { engine.setEqualizer(values) }
+    }
+
+    // --- this app
+
+    /** What the device calls itself; web/eink.js recognises e-readers by it. */
+    @JavascriptInterface
+    fun device(): String =
+        listOf(Build.MANUFACTURER, Build.BRAND, Build.MODEL, Build.DEVICE, Build.PRODUCT, Build.HARDWARE, Build.DISPLAY, Build.FINGERPRINT)
+            .joinToString(" ")
+
+    @JavascriptInterface
+    fun version(): String = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName.orEmpty()
+
+    /** Fetches the newest app from the NAS and has Android ask whether to install it. */
+    @JavascriptInterface
+    fun upgrade(sum: String) = upgrade.start(sum) { status, percent ->
+        activity.send(JSONObject().put("type", "upgrade").put("status", status).put("percent", percent))
+    }
 
     /** Asks for a "state" event (and "ready" if the saved queue is loaded). */
     @JavascriptInterface

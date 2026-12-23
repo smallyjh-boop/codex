@@ -33,6 +33,7 @@ type catalog struct {
 	report  report
 	version string
 	busy    bool
+	more    func() learned // what the internet and the model said
 }
 
 func newCatalog(data string, nav *navidrome) *catalog {
@@ -105,9 +106,19 @@ func (c *catalog) again() error {
 	return c.compute()
 }
 
+func (c *catalog) refresh() {
+	if err := c.again(); err != nil {
+		log.Print("曲库整理：", err)
+	}
+}
+
 // compute needs the lock.
 func (c *catalog) compute() error {
-	found, result := tidyAll(c.raw, c.edits)
+	var more learned
+	if c.more != nil {
+		more = c.more()
+	}
+	found, result := tidyAll(c.raw, c.edits, more)
 	var off []string
 	for _, item := range c.nav.folderList() {
 		if item.Off {
@@ -130,7 +141,7 @@ func (c *catalog) compute() error {
 		return nil
 	}
 	c.found, c.report, c.version = found, result, version
-	log.Printf("曲库整理：%d 首，从文件名认出歌手 %d 首，还不知道歌手 %d 首", result.Songs, result.Named, result.Nameless)
+	log.Printf("曲库整理：%d 首，从文件名认出歌手 %d 首，还不知道歌手 %d 首，网上核对到 %d 首", result.Songs, result.Named, result.Nameless, result.Online)
 	return writeFile(c.file, map[string]any{"Version": version, "Report": result, "Songs": found})
 }
 
@@ -138,12 +149,12 @@ func (c *catalog) summary() map[string]any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return map[string]any{"version": c.version, "busy": c.busy, "report": c.report,
-		"styles": styles, "languages": languages, "kinds": kinds}
+		"styles": styles, "languages": languages, "kinds": kinds, "scenes": scenes}
 }
 
 // change stores what the owner set by hand; empty fields stay as they are. A long
 // list comes in several requests, all but the last with more.
-func (c *catalog) change(ids []string, wanted edit, reset, more bool) error {
+func (c *catalog) change(ids []string, wanted edit, reset, more, whole bool) error {
 	for _, field := range []struct {
 		value string
 		list  []string
@@ -180,6 +191,17 @@ func (c *catalog) change(ids []string, wanted edit, reset, more bool) error {
 			next[id] = item
 		}
 	}
+	if whole && len(ids) > 0 { // style and language for all songs of the artist
+		if fact := c.found[ids[0]]; len(fact.Artists) > 0 {
+			key := artistMark + keyOf(fact.Artists[0])
+			rule := edit{Style: first(wanted.Style, next[key].Style), Language: first(wanted.Language, next[key].Language)}
+			if reset {
+				delete(next, key)
+			} else if rule != (edit{}) {
+				next[key] = rule
+			}
+		}
+	}
 	if err := writeFile(c.editFile, next); err != nil {
 		return err
 	}
@@ -211,7 +233,7 @@ func (s *server) edit(w http.ResponseWriter, r *http.Request) {
 	}
 	form := r.Form
 	wanted := edit{form.Get("title"), form.Get("artist"), form.Get("album"), form.Get("style"), form.Get("language"), form.Get("kind")}
-	if err := s.catalog.change(form["id"], wanted, form.Get("reset") == "true", form.Get("more") == "true"); err != nil {
+	if err := s.catalog.change(form["id"], wanted, form.Get("reset") == "true", form.Get("more") == "true", form.Get("whole") == "true"); err != nil {
 		reply(err.Error())
 		return
 	}
@@ -325,6 +347,7 @@ func put(song map[string]any, fact facts) {
 		names := strings.Join(fact.Artists, " / ")
 		song["artists"], song["artist"], song["displayArtist"] = list, names, names
 	}
+	old, _ := song["album"].(string)
 	if fact.Album != "" {
 		song["album"] = fact.Album
 	}
@@ -338,7 +361,31 @@ func put(song map[string]any, fact facts) {
 	if fact.Year > 0 {
 		song["year"] = fact.Year
 	}
-	song["qnap"] = map[string]any{"language": fact.Language, "kind": first(fact.Kind, "歌曲"), "double": fact.Double, "off": fact.Off}
+	extra := map[string]any{"language": fact.Language, "kind": first(fact.Kind, "歌曲")}
+	if fact.Double {
+		extra["double"] = true
+	}
+	if fact.Twin {
+		extra["twin"] = true
+	}
+	if fact.Off {
+		extra["off"] = true
+	}
+	if len(fact.Scenes) > 0 {
+		extra["scenes"] = fact.Scenes
+	}
+	if fact.Online != "" {
+		extra["online"] = sourceName(fact.Online)
+	}
+	if old != fact.Album && unknown.MatchString(old) { // else all songs without an album would share one
+		extra["album"] = keyOf(fact.Album + strings.Join(fact.Artists[:min(1, len(fact.Artists))], ""))
+	}
+	song["qnap"] = extra
+	if art, _ := song["coverArt"].(string); art == "" && fact.Cover {
+		if id, ok := song["id"].(string); ok {
+			song["coverArt"] = coverMark + id
+		}
+	}
 }
 
 // --- the short list of styles in place of Navidrome's genres, for the watch and
@@ -418,3 +465,33 @@ func (c *catalog) current() (map[string]facts, []rawSong) {
 	defer c.mu.Unlock()
 	return c.found, c.raw
 }
+
+type double struct {
+	Title  string `json:"title"`
+	Artist string `json:"artist"`
+	File   string `json:"file"`
+	Size   int64  `json:"size"`
+	Rate   int    `json:"rate"`
+	Better string `json:"better"`
+	Kept   int    `json:"kept"` // its bit rate
+}
+
+// doubles lists the worse copies and what is kept instead.
+func (c *catalog) doubles() []double {
+	facts, songs := c.current()
+	byID := map[string]rawSong{}
+	for _, song := range songs {
+		byID[song.ID] = song
+	}
+	list := []double{}
+	for _, song := range songs {
+		if fact := facts[song.ID]; fact.Double {
+			better := byID[fact.Better]
+			list = append(list, double{fact.Title, strings.Join(fact.Artists, " / "), shown(song), song.Size, song.BitRate, shown(better), better.BitRate})
+		}
+	}
+	return list
+}
+
+// shown is the file as the owner knows it, without the ending of a stand-in.
+func shown(song rawSong) string { return strings.TrimSuffix(song.full(), standIn) }

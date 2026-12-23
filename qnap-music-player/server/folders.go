@@ -36,10 +36,13 @@ func (f folder) key() string {
 }
 
 type choices struct { // qnap/settings.json
-	Folders   []folder         `json:"folders"`   // chosen in the settings
-	Off       []string         `json:"off"`       // paths of folders from .env that are switched off
-	ScanHours int              `json:"scanHours"` // 0: only by hand
-	Limits    map[string][]int `json:"limits"`    // account -> libraries it may hear; missing: all
+	Folders      []folder         `json:"folders"`   // chosen in the settings
+	Off          []string         `json:"off"`       // paths of folders from .env that are switched off
+	ScanHours    int              `json:"scanHours"` // 0: only by hand
+	OnlineOff    bool             `json:"onlineOff"` // nothing is asked on the internet
+	SourcesOff   []string         `json:"sourcesOff"`
+	UpdateManual bool             `json:"updateManual"`
+	Limits       map[string][]int `json:"limits"` // account -> libraries it may hear; missing: all
 }
 
 func (n *navidrome) folderList() []folder {
