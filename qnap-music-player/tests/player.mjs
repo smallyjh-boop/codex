@@ -702,7 +702,12 @@ await Promise.all([
     await t.all();
     await t.more("#star-selection");
     await page.fill("#search", "");
-    await t.view("lists");
+    await page.evaluate(() => {
+      document.querySelector("#search").dispatchEvent(new Event("input"));
+      document.querySelector('[data-view="lists"]').click();
+    });
+    await page.waitForTimeout(300);
+    check("打完字马上换页，不会被拉回来", await page.locator("#fixed-lists").isVisible());
     await page.locator('#fixed-lists [data-act="open"].title').first().click();
     await t.count("2 首");
     check("批量收藏并按收藏筛选", t.server.starred.size === 2);

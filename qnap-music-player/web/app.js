@@ -1532,12 +1532,13 @@ function bindList() {
   let typing;
   $("search").addEventListener("input", () => {
     clearTimeout(typing);
+    // At once: later it would undo a tap on another page.
+    if (state.page !== "songs") {
+      closeList(); // from another page, search means all songs
+      showView("songs");
+    }
     typing = setTimeout(() => {
       state.filters.text = $("search").value;
-      if (state.page !== "songs") {
-        closeList(); // from another page, search means all songs
-        showView("songs");
-      }
       refreshView();
     }, 120);
   });
