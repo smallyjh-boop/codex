@@ -1,29 +1,16 @@
-# Web client
+# Web player
 
-The Web client is dependency-free so it can run directly from nginx on the NAS.
+Plain JavaScript modules served by nginx; no build step.
 
-## Features
+| File | Role |
+|---|---|
+| `api.js` | Subsonic client |
+| `library.js` | Song list in memory: filters, sorting, category counts, IndexedDB cache |
+| `player.js` | Queue, audio element, transcoding, media keys |
+| `app.js` | Screen |
 
-- Subsonic password/token authentication.
-- Recent albums, album detail and search.
-- Persistent browser queue for the current page session.
-- Media Session controls where the browser supports them.
-- Responsive layout and PWA install metadata.
-- Same-origin `/rest` proxy reduces CORS and mixed-content failures.
+nginx proxies `/rest` to Navidrome on the same origin and compresses the song list.
 
-## Local preview
-
-Serving the files alone is enough to inspect the login screen. A real library
-requires the Docker Compose stack or a Subsonic server with CORS enabled.
-
-```sh
-docker compose up -d --build
-```
-
-## Security
-
-- The password is kept in page memory only and is not persisted by the app.
-- Authentication uses a random salt and MD5 token accepted by Subsonic.
-- Never log the full authenticated URL.
-- iOS storage does not guarantee persistent offline media. Offline downloads are
-  an Android feature.
+The password is never stored. "Stay signed in" keeps a salted token until logout;
+the cached song list is also removed on logout. Never log full request URLs: they
+contain the token.

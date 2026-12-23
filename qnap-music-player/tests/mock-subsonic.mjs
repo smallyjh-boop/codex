@@ -5,41 +5,22 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../web");
-const albums = [
-  {
-    id: "album-1",
-    name: "Night Drive",
-    artist: "Test Artist",
-    coverArt: "cover-1",
-    songCount: 2,
-    year: 2026
-  },
-  {
-    id: "album-2",
-    name: "Morning Light",
-    artist: "Second Artist",
-    coverArt: "cover-2",
-    songCount: 1,
-    year: 2025
-  }
+const song = (id, title, artist, album, extra = {}) => ({
+  id, title, artist, album, albumId: `album-${album}`, artists: artist.split(" / ").map((name) => ({ name })),
+  contentType: "audio/wav", duration: 1, created: "2026-01-01T00:00:00Z", ...extra
+});
+const baseSongs = [
+  song("song-1", "Lights", "Test Artist", "Night Drive", { track: 1, year: 2016, genres: [{ name: "Pop" }], bitRate: 320 }),
+  song("song-2", "Road", "Test Artist", "Night Drive", { track: 2, year: 2016, genres: [{ name: "Pop" }], bitRate: 96 }),
+  song("song-3", "Sunrise", "Second Artist / Test Artist", "Morning Light", { track: 1, year: 1998, genres: [{ name: "Rock" }], bitRate: 96 }),
+  // A format no browser decodes: must be requested as format=mp3 up front.
+  song("song-ape", "Lossless Ape", "Format Artist", "Formats", { contentType: "audio/ape", duration: 60 }),
+  // Claims a playable type but the original bytes fail: must retry transcoded.
+  song("song-broken", "Broken Original", "Format Artist", "Formats", { contentType: "audio/mpeg", duration: 60 }),
+  // Every attempt fails: must be skipped with a message.
+  song("song-dead", "Dead File", "Format Artist", "Formats", { contentType: "audio/mpeg", duration: 60 }),
+  song("song-html", "<img src=x onerror=alert(1)>", "A & B", "\"Quotes\"")
 ];
-
-const songs = {
-  "album-1": [
-    { id: "song-1", title: "Lights", artist: "Test Artist", album: "Night Drive", coverArt: "cover-1", duration: 1, bitRate: 320 },
-    { id: "song-2", title: "Road", artist: "Test Artist", album: "Night Drive", coverArt: "cover-1", duration: 1, bitRate: 96 }
-  ],
-  "album-2": [
-    { id: "song-3", title: "Sunrise", artist: "Second Artist", album: "Morning Light", coverArt: "cover-2", duration: 1 }
-  ],
-  // Only reachable through search, so album counts stay unchanged.
-  formats: [
-    // A format no browser decodes: must be requested as format=mp3 up front.
-    { id: "song-ape", title: "Lossless Ape", artist: "Format Artist", contentType: "audio/ape", suffix: "ape", duration: 60 },
-    // Claims a playable type but the original bytes fail: must retry transcoded.
-    { id: "song-broken", title: "Broken Original", artist: "Format Artist", contentType: "audio/mpeg", suffix: "mp3", duration: 60 }
-  ]
-};
 
 const mime = {
   ".html": "text/html; charset=utf-8",
@@ -80,28 +61,17 @@ function wav() {
 const PASSWORD = "demo";
 const md5 = (value) => crypto.createHash("md5").update(value).digest("hex");
 
-// extraAlbums: pad the library to exercise paging of large collections.
-export function startMockSubsonic(port = 4174, { extraAlbums = 0 } = {}) {
-  const library = albums.concat(
-    Array.from({ length: extraAlbums }, (_, index) => ({
-      id: `bulk-${index}`,
-      name: `Bulk Album ${String(index).padStart(4, "0")}`,
-      artist: "Bulk Artist",
-      artistId: "artist-bulk",
-      songCount: 0
-    }))
+// extraSongs: pad the library to exercise paging and long lists.
+export function startMockSubsonic(port = 4174, { extraSongs = 0 } = {}) {
+  const songs = baseSongs.concat(
+    Array.from({ length: extraSongs }, (_, i) =>
+      song(`bulk-${i}`, `Bulk ${i}`, `Bulk Artist ${i % 50}`, `Bulk Album ${i % 200}`, {
+        created: "2025-01-01T00:00:00Z"
+      })
+    )
   );
-  const artists = [
-    { id: "artist-1", name: "Test Artist", albumCount: 1, album: [albums[0]] },
-    { id: "artist-2", name: "Second Artist", albumCount: 1, album: [albums[1]] },
-    ...Array.from({ length: 650 }, (_, index) => ({
-      id: `artist-x${index}`,
-      name: `歌手 ${String(index).padStart(3, "0")}`,
-      albumCount: 0,
-      album: []
-    }))
-  ];
-  const scanStatus = { scanning: false, count: 3, lastScan: "2026-12-01T00:00:00Z" };
+  const starred = new Set();
+  const scanStatus = { scanning: false, count: songs.length, lastScan: "2026-12-01T00:00:00Z" };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, `http://127.0.0.1:${port}`);
     if (url.pathname.startsWith("/rest/")) {
@@ -118,48 +88,38 @@ export function startMockSubsonic(port = 4174, { extraAlbums = 0 } = {}) {
       const method = url.pathname.split("/").pop().replace(/\.view$/, "");
       server.requests.push({ method, ...Object.fromEntries(url.searchParams) });
       if (method === "ping") return subsonic(res, { type: "mock", serverVersion: "1.0" });
-      if (method === "getAlbumList2") {
-        // Like a fresh Navidrome: nothing has been played yet.
-        const type = url.searchParams.get("type");
-        const size = Number(url.searchParams.get("size") || 10);
-        const offset = Number(url.searchParams.get("offset") || 0);
-        const list = type === "recent" ? [] : library.slice(offset, offset + size);
-        return subsonic(res, { albumList2: { album: list } });
+      if (method === "star" || method === "unstar") {
+        for (const id of url.searchParams.getAll("id")) starred[method === "star" ? "add" : "delete"](id);
+        return subsonic(res, {});
       }
-      if (method === "getArtists") {
-        return subsonic(res, {
-          artists: { index: [{ name: "#", artist: artists.map(({ album, ...artist }) => artist) }] }
-        });
-      }
-      if (method === "getArtist") {
-        return subsonic(res, { artist: artists.find((entry) => entry.id === url.searchParams.get("id")) });
+      if (method === "getStarred2") {
+        return subsonic(res, { starred2: { song: songs.filter((entry) => starred.has(entry.id)) } });
       }
       if (method === "scrobble") return subsonic(res, {});
       if (method === "getScanStatus") return subsonic(res, { scanStatus });
       if (method === "startScan") {
+        songs.push(song("song-new", "Fresh Upload", "New Artist", "New Album", { created: "2026-12-20T00:00:00Z" }));
         scanStatus.count += 1;
+        scanStatus.lastScan = "2026-12-20T00:00:00Z";
         return subsonic(res, { scanStatus });
       }
-      if (method === "getAlbum") {
-        const album = library.find((entry) => entry.id === url.searchParams.get("id"));
-        return subsonic(res, { album: { ...album, song: songs[album.id] || [] } });
-      }
       if (method === "search3") {
-        const query = (url.searchParams.get("query") || "").toLowerCase();
-        const allSongs = Object.values(songs).flat().filter((song) =>
-          `${song.title} ${song.artist}`.toLowerCase().includes(query)
-        );
+        const offset = Number(url.searchParams.get("songOffset") || 0);
+        const count = Number(url.searchParams.get("songCount") || 20);
+        const page = songs.slice(offset, offset + count);
         return subsonic(res, {
           searchResult3: {
-            song: allSongs,
-            album: albums.filter((album) => album.name.toLowerCase().includes(query)),
-            artist: []
+            song: page.map((entry) => (starred.has(entry.id) ? { ...entry, starred: "2026-01-01" } : entry))
           }
         });
       }
       if (method === "stream") {
         server.streamRequests.push(Object.fromEntries(url.searchParams));
         const transcoded = url.searchParams.get("format") === "mp3";
+        if (url.searchParams.get("id") === "song-dead") {
+          res.writeHead(404);
+          return res.end();
+        }
         if (url.searchParams.get("id") === "song-ape" && !transcoded) {
           res.writeHead(200, { "Content-Type": "audio/ape" });
           return res.end(Buffer.from("MAC not decodable"));
@@ -202,6 +162,7 @@ export function startMockSubsonic(port = 4174, { extraAlbums = 0 } = {}) {
   });
   server.streamRequests = [];
   server.requests = [];
+  server.starred = starred;
   server.listen(port, "127.0.0.1");
   return server;
 }

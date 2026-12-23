@@ -3,233 +3,159 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#111310" />
+    <meta name="theme-color" content="#16181d" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="QNAP Music" />
-    <meta name="color-scheme" content="dark" />
-    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <title>QNAP Music</title>
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icon.svg" />
+    <link rel="manifest" href="manifest.webmanifest" />
     <link rel="stylesheet" href="styles.css" />
-    <title>QNAP Music</title>
   </head>
   <body>
-    <div id="login-view" class="auth-shell">
-      <div class="auth-art" aria-hidden="true">
-        <div class="record">
-          <div class="record-label">Q</div>
-        </div>
-        <p class="eyebrow">PRIVATE LIBRARY</p>
-        <h1>你的音乐，<br />仍在自己的硬盘里。</h1>
-        <p class="auth-copy">连接 QNAP 曲库，在手机、平板与桌面浏览器中继续播放。</p>
-      </div>
+    <svg width="0" height="0" hidden aria-hidden="true">
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" /></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 5h4v14H6zM14 5h4v14h-4z" /></symbol>
+      <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 5v14l10-7zM16 5h3v14h-3z" /></symbol>
+      <symbol id="i-previous" viewBox="0 0 24 24"><path d="M19 5v14L9 12zM5 5h3v14H5z" /></symbol>
+      <symbol id="i-shuffle" viewBox="0 0 24 24"><path class="line" d="M3 7h3.5L16 17h5M3 17h3.5L9 14.3M13 9.8 16 7h5M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5" /></symbol>
+      <symbol id="i-repeat" viewBox="0 0 24 24"><path class="line" d="M17 3l3 3-3 3M20 6H7a3 3 0 0 0-3 3v2M7 21l-3-3 3-3M4 18h13a3 3 0 0 0 3-3v-2" /></symbol>
+      <symbol id="i-queue" viewBox="0 0 24 24"><path class="line" d="M4 6h16M4 11h16M4 16h9" /><path d="M16 14v7l5-3.5z" /></symbol>
+      <symbol id="i-heart" viewBox="0 0 24 24"><path class="line" d="M12 20s-7.5-4.700-7.5-10.200A4.200 4.200 0 0 1 12 7.300a4.200 4.200 0 0 1 7.5 2.5C19.5 15.300 12 20 12 20z" /></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path class="line" d="M6 6l12 12M18 6L6 18" /></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path class="line" d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle class="line" cx="16" cy="7" r="2" /><circle class="line" cx="8" cy="17" r="2" /></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle class="line" cx="11" cy="11" r="6" /><path class="line" d="M15.5 15.5 20 20" /></symbol>
+    </svg>
 
-      <section class="auth-card" aria-labelledby="login-title">
-        <div class="brand-mark"><span></span></div>
-        <p class="eyebrow">QNAP MUSIC</p>
-        <h2 id="login-title">连接音乐库</h2>
-        <p class="muted">使用 Subsonic 兼容服务，不依赖 Music Station 私有接口。</p>
-        <form id="login-form" novalidate>
-          <label>
-            <span>服务器地址</span>
-            <input id="server-url" name="server" type="url" inputmode="url" autocomplete="url" required />
-            <small>同源部署时保留当前地址；也可填写 <code>http://NAS-IP:4533</code>。</small>
-          </label>
-          <label>
-            <span>用户名</span>
-            <input id="username" name="username" type="text" autocomplete="username" required />
-          </label>
-          <label>
-            <span>密码</span>
-            <span class="password-field">
-              <input id="password" name="password" type="password" autocomplete="current-password" required />
-              <button id="toggle-password" class="text-button" type="button" aria-label="显示密码">显示</button>
-            </span>
-          </label>
-          <label class="check-row">
-            <input id="remember-login" type="checkbox" checked />
-            <span>在此设备上保持登录</span>
-          </label>
-          <p id="login-error" class="form-error" role="alert" hidden></p>
-          <button id="login-submit" class="primary-button" type="submit">进入音乐库</button>
-        </form>
-        <p class="privacy-note">密码本身从不保存。保持登录时只在本设备保存由密码派生的访问令牌，点“断开”即清除。</p>
+    <main id="login-view" class="login" hidden>
+      <form id="login-form" novalidate>
+        <img src="icon.svg" alt="" width="56" height="56" />
+        <h1>QNAP Music</h1>
+        <label>用户名<input id="username" type="text" autocomplete="username" autocapitalize="none" required /></label>
+        <label>密码<input id="password" type="password" autocomplete="current-password" required /></label>
+        <label class="check"><input id="remember-login" type="checkbox" checked />在此设备上保持登录</label>
+        <details>
+          <summary>服务器地址</summary>
+          <input id="server-url" type="url" inputmode="url" aria-label="服务器地址" />
+          <small>一般不用改。</small>
+        </details>
+        <p id="login-error" class="error" role="alert" hidden></p>
+        <button id="login-submit" class="button primary" type="submit">登录</button>
+      </form>
+    </main>
+
+    <div id="app-view" class="app" hidden>
+      <header class="top">
+        <label class="search">
+          <svg><use href="#i-search" /></svg>
+          <input id="search" type="search" placeholder="搜索歌名、歌手、专辑" autocomplete="off" aria-label="搜索歌曲" />
+        </label>
+        <button id="open-menu" class="icon" type="button" aria-label="设置"><svg><use href="#i-menu" /></svg></button>
+      </header>
+
+      <nav id="facet-tabs" class="tabs" aria-label="按分类筛选">
+        <button type="button" data-facet="artist">歌手</button>
+        <button type="button" data-facet="genre">类型</button>
+        <button type="button" data-facet="album">专辑</button>
+        <button type="button" data-facet="year">年代</button>
+        <button type="button" id="only-starred" aria-pressed="false">收藏</button>
+      </nav>
+
+      <aside id="facet-panel" class="facets" aria-label="筛选">
+        <div class="facet-head">
+          <input id="facet-search" type="search" autocomplete="off" />
+          <button id="facet-done" class="button primary" type="button">完成</button>
+        </div>
+        <div id="facet-list" class="scroll"></div>
+      </aside>
+      <div id="scrim" class="scrim" hidden></div>
+
+      <section class="songs" aria-label="歌曲">
+        <div id="active-filters" class="chips" hidden></div>
+        <div class="toolbar">
+          <label class="check select-all"><input id="select-all" type="checkbox" /><span>全选</span></label>
+          <span id="count" class="count" role="status"></span>
+          <div class="actions">
+            <button id="play-list" class="button primary" type="button"><svg><use href="#i-play" /></svg><span>播放全部</span></button>
+            <button id="shuffle-list" class="button" type="button"><svg><use href="#i-shuffle" /></svg><span>随机播放</span></button>
+            <button id="play-next" class="button" type="button" data-selection hidden>下一首播放</button>
+            <button id="add-queue" class="button" type="button" data-selection hidden>加入队列</button>
+            <button id="star-selection" class="button" type="button" data-selection hidden>收藏</button>
+          </div>
+          <select id="sort" aria-label="排序">
+            <option value="created">最近添加</option>
+            <option value="title">歌名</option>
+            <option value="artist">歌手</option>
+            <option value="album">专辑</option>
+            <option value="genre">类型</option>
+            <option value="year">年份</option>
+            <option value="duration">时长</option>
+          </select>
+        </div>
+        <div class="columns">
+          <span></span>
+          <button type="button" data-sort="title">歌名</button>
+          <button type="button" data-sort="artist">歌手</button>
+          <button type="button" data-sort="album">专辑</button>
+          <button type="button" data-sort="genre">类型</button>
+          <button type="button" data-sort="year">年份</button>
+          <button type="button" data-sort="duration">时长</button>
+          <span></span>
+        </div>
+        <div id="song-list" class="scroll" tabindex="-1"></div>
       </section>
-    </div>
 
-    <div id="app-view" class="app-shell" hidden>
-      <aside class="sidebar">
-        <a class="brand" href="#home" aria-label="QNAP Music 首页">
-          <span class="brand-mark"><span></span></span>
-          <span>QNAP Music</span>
-        </a>
-        <nav aria-label="主导航">
-          <button class="nav-item active" data-view="home">
-            <span class="nav-icon">⌂</span>专辑
-          </button>
-          <button class="nav-item" data-view="artists">
-            <span class="nav-icon">♪</span>艺术家
-          </button>
-          <button class="nav-item" data-view="search">
-            <span class="nav-icon">⌕</span>搜索
-          </button>
-          <button class="nav-item" data-view="queue">
-            <span class="nav-icon">☷</span>播放队列
-          </button>
-          <button class="nav-item" data-view="settings">
-            <span class="nav-icon">⚙</span>设置
-          </button>
-        </nav>
-        <div class="sidebar-foot">
-          <span class="status-dot"></span>
-          <span id="server-status">已连接</span>
-          <button id="logout-button" class="text-button desktop-logout" type="button">断开</button>
+      <aside id="queue-panel" class="queue" aria-label="播放队列" hidden>
+        <div class="panel-head">
+          <h2>播放队列</h2>
+          <span id="queue-count" class="count"></span>
+          <button id="queue-clear" class="button" type="button">清空</button>
+          <button id="queue-close" class="icon" type="button" aria-label="关闭队列"><svg><use href="#i-close" /></svg></button>
         </div>
+        <div id="queue-list" class="scroll"></div>
       </aside>
 
-      <main class="main-stage">
-        <header class="topbar">
-          <button id="mobile-menu" class="icon-button mobile-only" type="button" aria-label="菜单">☰</button>
-          <form id="search-form" class="search-box" role="search">
-            <span aria-hidden="true">⌕</span>
-            <input id="search-input" type="search" placeholder="搜索歌曲、专辑或艺术家" autocomplete="off" />
-          </form>
-          <span id="connection-badge" class="connection-badge">LAN</span>
-        </header>
-
-        <section id="home-page" class="page">
-          <div class="hero">
-            <div>
-              <p class="eyebrow">LIBRARY / RECENT</p>
-              <h1>继续听。</h1>
-              <p id="library-summary">正在读取最近添加的音乐。</p>
-            </div>
-            <button id="shuffle-recent" class="round-play" type="button" aria-label="随机播放">▶</button>
+      <footer id="player" class="player" hidden>
+        <input id="seek" type="range" min="0" max="1000" value="0" aria-label="播放进度" />
+        <div class="now">
+          <img id="player-cover" alt="" width="48" height="48" />
+          <div>
+            <strong id="player-title"></strong>
+            <span id="player-artist"></span>
           </div>
-          <div class="section-head">
-            <select id="album-sort" class="select" aria-label="专辑排序">
-              <option value="newest">最近添加</option>
-              <option value="alphabeticalByName">按专辑名</option>
-              <option value="alphabeticalByArtist">按艺术家</option>
-              <option value="random">随机</option>
-              <option value="frequent">最常播放</option>
-              <option value="recent">最近播放</option>
-            </select>
-            <span id="album-count" class="muted"></span>
-          </div>
-          <div id="album-grid" class="album-grid" aria-live="polite"></div>
-          <button id="album-more" class="secondary-button" type="button" hidden>加载更多</button>
-        </section>
-
-        <section id="artists-page" class="page" hidden>
-          <p class="eyebrow">ARTISTS</p>
-          <h1>艺术家</h1>
-          <input id="artist-filter" class="filter-input" type="search" placeholder="筛选艺术家" autocomplete="off" />
-          <p id="artist-count" class="muted"></p>
-          <div id="artist-list" class="artist-list"></div>
-          <button id="artist-more" class="secondary-button" type="button" hidden>显示更多</button>
-        </section>
-
-        <section id="artist-page" class="page" hidden>
-          <button id="artist-back" class="back-button" type="button">← 返回</button>
-          <div id="artist-detail"></div>
-        </section>
-
-        <section id="settings-page" class="page" hidden>
-          <p class="eyebrow">SETTINGS</p>
-          <h1>设置</h1>
-          <div class="settings-list">
-            <label class="setting-row">
-              <span>
-                <strong>播放音质</strong>
-                <small>自动：局域网播放原始文件，外网限制为 192 kbps，节省 NAS 上行带宽。</small>
-              </span>
-              <select id="quality" class="select">
-                <option value="auto">自动</option>
-                <option value="0">原始文件</option>
-                <option value="320">320 kbps</option>
-                <option value="192">192 kbps</option>
-                <option value="128">128 kbps</option>
-              </select>
-            </label>
-            <div class="setting-row">
-              <span>
-                <strong>曲库</strong>
-                <small id="library-status">—</small>
-              </span>
-              <button id="scan-button" class="secondary-button" type="button">扫描新歌曲</button>
-            </div>
-            <div class="setting-row">
-              <span>
-                <strong>服务器</strong>
-                <small id="server-info">—</small>
-              </span>
-              <button id="settings-logout" class="secondary-button" type="button">断开</button>
-            </div>
-          </div>
-        </section>
-
-        <section id="search-page" class="page" hidden>
-          <p class="eyebrow">SEARCH</p>
-          <h1>找到一首歌。</h1>
-          <div id="search-results" class="search-results"></div>
-        </section>
-
-        <section id="album-page" class="page" hidden>
-          <button id="album-back" class="back-button" type="button">← 返回</button>
-          <div id="album-detail"></div>
-        </section>
-
-        <button id="mobile-logout" class="mobile-logout" type="button">断开服务器</button>
-      </main>
+          <button id="player-star" class="icon star" type="button" aria-label="收藏当前歌曲" aria-pressed="false"><svg><use href="#i-heart" /></svg></button>
+        </div>
+        <div class="controls">
+          <button id="shuffle" class="icon" type="button" aria-label="随机" aria-pressed="false"><svg><use href="#i-shuffle" /></svg></button>
+          <button id="previous" class="icon" type="button" aria-label="上一首"><svg><use href="#i-previous" /></svg></button>
+          <button id="play" class="icon play" type="button" aria-label="播放"><svg><use href="#i-play" /></svg></button>
+          <button id="next" class="icon" type="button" aria-label="下一首"><svg><use href="#i-next" /></svg></button>
+          <button id="repeat" class="icon" type="button" aria-label="不循环" aria-pressed="false"><svg><use href="#i-repeat" /></svg><i>1</i></button>
+        </div>
+        <div class="extras">
+          <span id="time" class="count">0:00 / 0:00</span>
+          <input id="volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="音量" />
+          <button id="open-queue" class="icon" type="button" aria-label="播放队列"><svg><use href="#i-queue" /></svg></button>
+        </div>
+      </footer>
+      <audio id="audio" preload="metadata"></audio>
     </div>
 
-    <aside id="queue-panel" class="queue-panel" aria-labelledby="queue-title" hidden>
-      <div class="sheet-head">
-        <div>
-          <p class="eyebrow">UP NEXT</p>
-          <h2 id="queue-title">播放队列</h2>
-        </div>
-        <button id="queue-close" class="icon-button" type="button" aria-label="关闭">×</button>
-      </div>
-      <div id="queue-list" class="queue-list"></div>
-    </aside>
-
-    <footer id="player" class="player-bar" hidden>
-      <div class="now-playing">
-        <img id="player-cover" alt="" />
-        <div class="now-copy">
-          <strong id="player-title">未播放</strong>
-          <span id="player-artist">选择一首歌曲</span>
-        </div>
-      </div>
-      <div class="transport">
-        <div class="transport-buttons">
-          <button id="previous-button" class="icon-button" type="button" aria-label="上一首">↞</button>
-          <button id="play-button" class="play-button" type="button" aria-label="播放">▶</button>
-          <button id="next-button" class="icon-button" type="button" aria-label="下一首">↠</button>
-        </div>
-        <div class="timeline">
-          <span id="elapsed">0:00</span>
-          <input id="seek" type="range" min="0" max="1000" value="0" aria-label="播放进度" />
-          <span id="duration">0:00</span>
-        </div>
-      </div>
-      <div class="player-tools">
-        <button id="queue-toggle" class="icon-button" type="button" aria-label="播放队列">☷</button>
-        <input id="volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="音量" />
-      </div>
-      <audio id="audio" preload="metadata"></audio>
-    </footer>
-
-    <nav class="mobile-nav" aria-label="移动端导航">
-      <button class="nav-item active" data-view="home"><span>⌂</span>专辑</button>
-      <button class="nav-item" data-view="artists"><span>♪</span>艺术家</button>
-      <button class="nav-item" data-view="search"><span>⌕</span>搜索</button>
-      <button class="nav-item" data-view="queue"><span>☷</span>队列</button>
-      <button class="nav-item" data-view="settings"><span>⚙</span>设置</button>
-    </nav>
+    <dialog id="menu" aria-labelledby="menu-title">
+      <h2 id="menu-title">设置</h2>
+      <label class="setting">播放音质
+        <select id="quality">
+          <option value="auto">自动（外网限 192k）</option>
+          <option value="0">原始文件</option>
+          <option value="320">320k</option>
+          <option value="192">192k</option>
+          <option value="128">128k</option>
+        </select>
+      </label>
+      <div class="setting"><span id="library-status"></span><button id="refresh" class="button" type="button">更新曲库</button></div>
+      <div class="setting"><span id="account"></span><button id="logout" class="button" type="button">退出登录</button></div>
+      <form method="dialog"><button class="button primary">关闭</button></form>
+    </dialog>
 
     <div id="toast" class="toast" role="status" hidden></div>
     <script type="module" src="app.js"></script>

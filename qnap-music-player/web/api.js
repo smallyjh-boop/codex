@@ -1,0 +1,231 @@
+// Subsonic API client.
+
+export class SubsonicError extends Error {
+  constructor(message, code) {
+    super(message);
+    this.name = "SubsonicError";
+    this.code = code;
+  }
+}
+
+function encodeUtf8(value) {
+  return new TextEncoder().encode(value);
+}
+
+export function md5(value) {
+  const input = typeof value === "string" ? encodeUtf8(value) : value;
+  const bitLength = input.length * 8;
+  const paddedLength = Math.ceil((input.length + 9) / 64) * 64;
+  const bytes = new Uint8Array(paddedLength);
+  bytes.set(input);
+  bytes[input.length] = 0x80;
+  const view = new DataView(bytes.buffer);
+  view.setUint32(paddedLength - 8, bitLength >>> 0, true);
+  view.setUint32(paddedLength - 4, Math.floor(bitLength / 0x100000000), true);
+
+  let a0 = 0x67452301;
+  let b0 = 0xefcdab89;
+  let c0 = 0x98badcfe;
+  let d0 = 0x10325476;
+
+  const shifts = [
+    7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21
+  ];
+  const constants = Array.from({ length: 64 }, (_, index) =>
+    Math.floor(Math.abs(Math.sin(index + 1)) * 0x100000000) >>> 0
+  );
+
+  for (let offset = 0; offset < bytes.length; offset += 64) {
+    const words = Array.from({ length: 16 }, (_, index) =>
+      view.getUint32(offset + index * 4, true)
+    );
+    let a = a0;
+    let b = b0;
+    let c = c0;
+    let d = d0;
+
+    for (let index = 0; index < 64; index += 1) {
+      let f;
+      let g;
+      if (index < 16) {
+        f = (b & c) | (~b & d);
+        g = index;
+      } else if (index < 32) {
+        f = (d & b) | (~d & c);
+        g = (5 * index + 1) % 16;
+      } else if (index < 48) {
+        f = b ^ c ^ d;
+        g = (3 * index + 5) % 16;
+      } else {
+        f = c ^ (b | ~d);
+        g = (7 * index) % 16;
+      }
+
+      const sum = (a + f + constants[index] + words[g]) >>> 0;
+      const rotation = shifts[(index >> 4) * 4 + (index % 4)];
+      const next = (b + ((sum << rotation) | (sum >>> (32 - rotation)))) >>> 0;
+      a = d;
+      d = c;
+      c = b;
+      b = next;
+    }
+
+    a0 = (a0 + a) >>> 0;
+    b0 = (b0 + b) >>> 0;
+    c0 = (c0 + c) >>> 0;
+    d0 = (d0 + d) >>> 0;
+  }
+
+  return [a0, b0, c0, d0]
+    .flatMap((word) => [
+      word & 0xff,
+      (word >>> 8) & 0xff,
+      (word >>> 16) & 0xff,
+      (word >>> 24) & 0xff
+    ])
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function randomSalt(length = 12) {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const values = crypto.getRandomValues(new Uint8Array(length));
+  return [...values].map((value) => alphabet[value % alphabet.length]).join("");
+}
+
+export class SubsonicClient {
+  // Either a password (fresh salt per request) or a saved token+salt pair.
+  constructor({ baseUrl, username, password, token, salt }) {
+    this.baseUrl = new URL(baseUrl || window.location.origin);
+    this.username = username;
+    this.password = password;
+    this.token = token;
+    this.salt = salt;
+  }
+
+  // A token+salt that stays valid until the password changes; the password
+  // itself is never stored.
+  persistentToken() {
+    if (this.token) return { token: this.token, salt: this.salt };
+    const salt = randomSalt(16);
+    return { token: md5(`${this.password}${salt}`), salt };
+  }
+
+  authParams() {
+    const salt = this.token ? this.salt : randomSalt();
+    return {
+      u: this.username,
+      t: this.token || md5(`${this.password}${salt}`),
+      s: salt,
+      v: "1.16.1",
+      c: "QnapMusicWeb",
+      f: "json"
+    };
+  }
+
+  endpoint(method, params = {}) {
+    const url = new URL(this.baseUrl);
+    const root = url.pathname.replace(/\/rest\/?$/i, "").replace(/\/+$/, "");
+    url.pathname = `${root}/rest/${method}.view`;
+    url.search = "";
+    for (const [key, value] of Object.entries({
+      ...this.authParams(),
+      ...params
+    })) {
+      // Arrays become repeated parameters (star?id=1&id=2).
+      for (const item of [value].flat()) {
+        if (item !== undefined && item !== null) url.searchParams.append(key, String(item));
+      }
+    }
+    return url;
+  }
+
+  async request(method, params = {}) {
+    const response = await fetch(this.endpoint(method, params), {
+      credentials: "omit",
+      headers: { Accept: "application/json" }
+    });
+
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      if (!response.ok) {
+        throw new SubsonicError(`服务器返回 HTTP ${response.status}`, response.status);
+      }
+      throw new SubsonicError("服务器未返回有效的 Subsonic JSON 响应");
+    }
+
+    const body = payload["subsonic-response"];
+    if (!body) {
+      if (!response.ok) {
+        throw new SubsonicError(`服务器返回 HTTP ${response.status}`, response.status);
+      }
+      throw new SubsonicError("响应不是 Subsonic 格式");
+    }
+    if (body.status === "failed") {
+      throw new SubsonicError(
+        body.error?.message || "Subsonic 请求失败",
+        body.error?.code
+      );
+    }
+    if (!response.ok) {
+      throw new SubsonicError(`服务器返回 HTTP ${response.status}`, response.status);
+    }
+    return body;
+  }
+
+  async ping() {
+    return this.request("ping");
+  }
+
+  // An empty query returns every song, page by page.
+  async songPage(offset, size) {
+    const result = await this.request("search3", {
+      query: "",
+      songCount: size,
+      songOffset: offset,
+      albumCount: 0,
+      artistCount: 0
+    });
+    return result.searchResult3?.song || [];
+  }
+
+  async starredSongIds() {
+    const result = await this.request("getStarred2");
+    return new Set((result.starred2?.song || []).map((song) => song.id));
+  }
+
+  // Batches keep the request URL short.
+  async setStarred(ids, starred) {
+    for (let start = 0; start < ids.length; start += 100) {
+      await this.request(starred ? "star" : "unstar", { id: ids.slice(start, start + 100) });
+    }
+  }
+
+  scrobble(id, submission) {
+    return this.request("scrobble", { id, submission, time: Date.now() });
+  }
+
+  async scanStatus() {
+    return (await this.request("getScanStatus")).scanStatus || {};
+  }
+
+  startScan() {
+    return this.request("startScan");
+  }
+
+  streamUrl(songId, { format, maxBitRate, timeOffset } = {}) {
+    return this.endpoint("stream", {
+      id: songId,
+      format,
+      maxBitRate,
+      timeOffset: timeOffset || undefined
+    }).toString();
+  }
+
+  coverUrl(coverId, size = 600) {
+    if (!coverId) return "";
+    return this.endpoint("getCoverArt", { id: coverId, size }).toString();
+  }
+}

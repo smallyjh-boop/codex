@@ -1,0 +1,295 @@
+// Play queue and audio element. Emits: "track", "queue", "state", "time",
+// "blocked" and "failed".
+
+const REPEAT = ["off", "all", "one"];
+
+function shuffled(list) {
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+export function isLanHost(hostname) {
+  return (
+    /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1)/.test(hostname) ||
+    hostname.endsWith(".local") ||
+    !hostname.includes(".")
+  );
+}
+
+export class Player extends EventTarget {
+  constructor(audio) {
+    super();
+    this.audio = audio;
+    this.client = null;
+    this.quality = "auto";
+    this.repeat = "off";
+    this.shuffle = false;
+    this.reset();
+
+    audio.addEventListener("play", () => this.emit("state"));
+    audio.addEventListener("pause", () => this.emit("state"));
+    audio.addEventListener("ended", () => this.next({ automatic: true }));
+    audio.addEventListener("timeupdate", () => {
+      if (!audio.paused) this.report();
+      this.emit("time");
+    });
+    audio.addEventListener("error", () => this.recover());
+    this.bindMediaKeys();
+  }
+
+  emit(name, detail) {
+    this.dispatchEvent(new CustomEvent(name, { detail }));
+  }
+
+  reset() {
+    this.queue = [];
+    this.original = []; // queue order before shuffling
+    this.index = -1;
+    this.offset = 0; // a transcoded stream restarts here after seeking
+    this.transcoding = false;
+    this.failures = 0;
+    this.audio.pause();
+    this.audio.removeAttribute("src");
+    this.emit("queue");
+    this.emit("track");
+  }
+
+  get current() {
+    return this.queue[this.index] || null;
+  }
+
+  get playing() {
+    return !this.audio.paused;
+  }
+
+  get position() {
+    return this.offset + (this.audio.currentTime || 0);
+  }
+
+  get duration() {
+    const real = this.audio.duration;
+    if (!this.transcoding && Number.isFinite(real) && real > 0) return real;
+    return this.current?.duration || 0;
+  }
+
+  // --- queue
+
+  play(songs, start = 0) {
+    if (!songs.length) return;
+    this.original = [...songs];
+    if (this.shuffle) {
+      const first = songs[start];
+      this.queue = [first, ...shuffled(songs.filter((_, i) => i !== start))];
+      this.index = 0;
+    } else {
+      this.queue = [...songs];
+      this.index = start;
+    }
+    this.failures = 0;
+    this.load();
+    this.emit("queue");
+  }
+
+  playShuffled(songs) {
+    if (!songs.length) return;
+    this.shuffle = true;
+    this.play(songs, Math.floor(Math.random() * songs.length));
+    this.emit("state");
+  }
+
+  // Adds after the current song, or at the end; starts playing when idle.
+  add(songs, { next = false } = {}) {
+    if (!songs.length) return;
+    if (!this.current) return this.play(songs);
+    const insert = (list, at) => list.slice(0, at).concat(songs, list.slice(at));
+    const anchor = this.original.indexOf(this.current) + 1;
+    this.original = insert(this.original, next ? anchor : this.original.length);
+    this.queue = insert(this.queue, next ? this.index + 1 : this.queue.length);
+    this.emit("queue");
+  }
+
+  remove(position) {
+    const [song] = this.queue.splice(position, 1);
+    const at = this.original.indexOf(song);
+    if (at >= 0) this.original.splice(at, 1);
+    if (!this.queue.length) return this.reset();
+    if (position < this.index) this.index -= 1;
+    else if (position === this.index) {
+      const wasPlaying = this.playing;
+      this.index = Math.min(this.index, this.queue.length - 1);
+      this.load({ autoplay: wasPlaying });
+    }
+    this.emit("queue");
+  }
+
+  jump(position) {
+    if (!this.queue[position]) return;
+    this.index = position;
+    this.load();
+    this.emit("queue");
+  }
+
+  toggleShuffle() {
+    this.shuffle = !this.shuffle;
+    const song = this.current;
+    if (song) {
+      if (this.shuffle) {
+        this.queue = [song, ...shuffled(this.queue.filter((_, i) => i !== this.index))];
+        this.index = 0;
+      } else {
+        this.queue = [...this.original];
+        this.index = Math.max(0, this.queue.indexOf(song));
+      }
+    }
+    this.emit("queue");
+    this.emit("state");
+  }
+
+  cycleRepeat() {
+    this.repeat = REPEAT[(REPEAT.indexOf(this.repeat) + 1) % REPEAT.length];
+    this.emit("state");
+  }
+
+  next({ automatic = false } = {}) {
+    if (!this.current) return;
+    if (automatic && this.repeat === "one") return this.load();
+    if (this.index + 1 < this.queue.length) this.index += 1;
+    else if (this.repeat === "all") this.index = 0;
+    else {
+      // End of the queue: stay on the last song, ready to play again.
+      this.load({ autoplay: false });
+      return;
+    }
+    this.load();
+    this.emit("queue");
+  }
+
+  previous() {
+    if (!this.current) return;
+    if (this.position > 3 || this.index === 0) return this.seek(0);
+    this.index -= 1;
+    this.load();
+    this.emit("queue");
+  }
+
+  toggle() {
+    if (!this.current) return;
+    if (this.playing) this.audio.pause();
+    else this.start();
+  }
+
+  // --- loading
+
+  cap() {
+    if (this.quality !== "auto") return Number(this.quality) || 0;
+    return isLanHost(this.client.baseUrl.hostname) ? 0 : 192;
+  }
+
+  // Browsers cannot decode APE, DSD, WMA and often ALAC; the server converts
+  // those, and anything above the chosen bitrate.
+  needsTranscode(song) {
+    const cap = this.cap();
+    const playable = !song.contentType || this.audio.canPlayType(song.contentType) !== "";
+    return !playable || (cap > 0 && (song.bitRate || Infinity) > cap);
+  }
+
+  source(timeOffset = 0) {
+    const options = this.transcoding ? { format: "mp3", maxBitRate: this.cap() || 320, timeOffset } : {};
+    return this.client.streamUrl(this.current.id, options);
+  }
+
+  load({ autoplay = true, forceTranscode = false } = {}) {
+    const song = this.current;
+    if (!song) return;
+    this.transcoding = forceTranscode || this.needsTranscode(song);
+    this.offset = 0;
+    this.reported = { started: false, counted: false };
+    this.audio.src = this.source();
+    if (autoplay) this.start();
+    else this.audio.pause();
+    this.describe(song);
+    this.emit("track");
+  }
+
+  start() {
+    this.audio.play().catch((error) => {
+      // Decoding problems arrive through the "error" event instead.
+      if (error?.name === "NotAllowedError") this.emit("blocked");
+    });
+  }
+
+  recover() {
+    const song = this.current;
+    if (!song || !this.audio.hasAttribute("src")) return;
+    if (!this.transcoding) return this.load({ forceTranscode: true });
+    this.failures += 1;
+    const skip = this.failures < 3 && this.index + 1 < this.queue.length;
+    this.emit("failed", { song, skip });
+    if (skip) this.next();
+    else this.emit("state");
+  }
+
+  seek(seconds) {
+    if (!this.current || !this.duration) return;
+    const target = Math.min(Math.max(0, seconds), this.duration);
+    if (!this.transcoding) {
+      this.audio.currentTime = target;
+    } else {
+      const wasPlaying = this.playing;
+      this.offset = Math.floor(target);
+      this.audio.src = this.source(this.offset);
+      if (wasPlaying) this.start();
+    }
+    this.emit("time");
+  }
+
+  // "Now playing" at the start; a play counts after half the song or 4 minutes.
+  report() {
+    const song = this.current;
+    if (!song || !this.client) return;
+    if (this.position > 0) this.failures = 0;
+    if (!this.reported.started) {
+      this.reported.started = true;
+      this.client.scrobble(song.id, false).catch(() => {});
+    }
+    if (!this.reported.counted && this.duration && this.position >= Math.min(this.duration / 2, 240)) {
+      this.reported.counted = true;
+      this.client.scrobble(song.id, true).catch(() => {});
+    }
+  }
+
+  // --- lock screen and media keys
+
+  describe(song) {
+    if (!("mediaSession" in navigator)) return;
+    const cover = this.client.coverUrl(song.coverArt, 512);
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: song.title,
+      artist: song.artist,
+      album: song.album,
+      artwork: cover ? [{ src: cover, sizes: "512x512" }] : []
+    });
+  }
+
+  bindMediaKeys() {
+    if (!("mediaSession" in navigator)) return;
+    const handlers = {
+      play: () => this.start(),
+      pause: () => this.audio.pause(),
+      previoustrack: () => this.previous(),
+      nexttrack: () => this.next(),
+      seekto: (details) => this.seek(details.seekTime)
+    };
+    for (const [action, handler] of Object.entries(handlers)) {
+      try {
+        navigator.mediaSession.setActionHandler(action, handler);
+      } catch {
+        // Not every browser knows every action.
+      }
+    }
+  }
+}
