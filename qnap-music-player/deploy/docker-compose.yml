@@ -23,7 +23,7 @@ services:
       FOLDER6: ${MUSIC_DIR_6:-}
       FOLDER7: ${MUSIC_DIR_7:-}
       FOLDER8: ${MUSIC_DIR_8:-}
-      SHARE_DIR: ${SHARE_DIR:-}
+      SHARE_DIR: ${SHARE_DIR:-/share}
       UPDATE_URL: ${UPDATE_URL:-} # a mirror of GitHub, normally empty
     ports:
       - "${WEB_PORT:-18090}:8080"
@@ -39,7 +39,7 @@ services:
       - "${MUSIC_DIR_7:-./data/empty}:/music7:ro"
       - "${MUSIC_DIR_8:-./data/empty}:/music8:ro"
       # Folders below this one can be added in the player's settings.
-      - "${SHARE_DIR:-./data/empty}:/host:ro"
+      - "${SHARE_DIR:-/share}:/host:ro"
 
   # Optional album-oriented player, off by default:
   #   docker compose --profile feishin up -d

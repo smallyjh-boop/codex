@@ -246,11 +246,16 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
 
   // --- choosing a folder of the NAS
 
+  const browser = $("folder-browser");
+  const close = () => {
+    browser.hidden = true;
+    browser.innerHTML = "";
+  };
+
   async function browse(path) {
-    const box = $("folder-browser");
+    browser.hidden = false;
     if (!view.share) {
-      box.hidden = false;
-      box.innerHTML = `<p class="hint">还差一步，只做一次：在 NAS 的 <code>deploy/.env</code> 里加上 <code>SHARE_DIR=/share</code>，再运行 <code>docker compose up -d</code>。以后就能在这里点选目录，不用再改配置。</p>`;
+      browser.innerHTML = `<p class="hint">NAS 上装的配置还是旧的。用新版的文件夹重新部署一次，这里就能点选或输入目录。</p>`;
       return;
     }
     let here;
@@ -261,23 +266,26 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
       return;
     }
     const below = (name) => (here.path ? `${here.path}/${name}` : name);
-    box.hidden = false;
-    box.innerHTML = `<div class="setting"><span class="what"><b>${escapeHtml(here.host)}</b><small>${here.music ? `这一层有 ${number(here.music)} 首歌` : "这一层没有歌，里面的文件夹也会算进来"}</small></span></div>
+    browser.innerHTML = `<form class="route-form"><label>点下面的文件夹，或输入地址<input type="text" value="${escapeHtml(here.host)}" placeholder="/share/Music" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="go" required /></label>
+      <p class="hint">${here.top ? "可以是 /share/Music、/Music，或电脑上看到的 \\\\NAS\\Music。" : here.music ? `这一层有 ${number(here.music)} 首歌，里面的文件夹也会算进来。` : "这一层没有歌，里面的文件夹也会算进来。"}</p>
       <div class="places">${here.top ? "" : `<button type="button" data-go="${escapeHtml(here.parent)}">↑ 上一层</button>`}${here.folders
         .map((name) => `<button type="button" data-go="${escapeHtml(below(name))}">${escapeHtml(name)}</button>`)
         .join("")}</div>
-      <div class="route-actions">${here.top ? "" : `<button type="button" class="button primary" data-choose="${escapeHtml(here.path)}">添加这个目录</button>`}<button type="button" class="button" data-close>取消</button></div>`;
+      <div class="route-actions"><button type="submit" class="button primary">添加这个目录</button><button type="button" class="button" data-close>取消</button></div></form>`;
   }
 
   $("folder-add").addEventListener("click", () => browse(""));
-  $("folder-browser").addEventListener("click", async (event) => {
+  browser.addEventListener("click", (event) => {
     const pressed = event.target.closest("button");
-    if (!pressed) return;
-    const { go, choose } = pressed.dataset;
-    if (go !== undefined) return browse(go);
-    if (choose !== undefined && !(await change("folder-add", { path: choose }, "已添加，正在读取。大的目录要几分钟。"))) return;
-    $("folder-browser").hidden = true;
-    if (choose !== undefined) reload();
+    if (pressed?.dataset.go !== undefined) browse(pressed.dataset.go);
+    else if (pressed && "close" in pressed.dataset) close();
+  });
+  browser.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const path = browser.querySelector("input").value;
+    if (!(await change("folder-add", { path }, "已添加，正在读取。大的目录要几分钟。"))) return;
+    close();
+    reload();
   });
 
   $("menu-tabs").addEventListener("click", (event) => {

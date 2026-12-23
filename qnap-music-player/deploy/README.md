@@ -55,7 +55,7 @@ vi .env
 |---|---|
 | `MUSIC_DIR` | 音乐目录的绝对路径，如 `/share/Music` |
 | `MUSIC_DIR_2` ～ `MUSIC_DIR_8` | 可选，更多音乐目录 |
-| `SHARE_DIR` | 可选，如 `/share`。填了就能在播放器里点选添加目录 |
+| `SHARE_DIR` | 可选，默认 `/share`：播放器里能添加哪个文件夹下面的目录。只想给一部分就填小一点的 |
 | `DATA_DIR` | 账号、收藏、歌单、播放次数，如 `/share/Container/qnap-music/data` |
 | `WEB_PORT` | 播放器端口，默认 `18090`。**不要用 8080**：QTS 管理界面默认占用 |
 | `PUID` / `PGID` | 第 2 步查到的 uid/gid |
@@ -96,14 +96,12 @@ docker compose logs -f music        # 看运行情况，Ctrl+C 退出
 
 ### 多个音乐目录
 
-最方便的办法：在 `.env` 里加一行 `SHARE_DIR=/share`，执行 `docker compose up -d`。以后在播放器的
-“设置 → 曲库”里点选添加、改名、停用、移除，不用再改配置。播放器只读这些文件夹，不会写入。
+在播放器的“设置 → 曲库 → 添加目录”里点选，或输入地址（`/share/Music`、File Station 里的 `/Music`、
+电脑上的 `\\NAS\Music` 都认），不用改配置。也在那里改名、停用、移除。播放器只读这些文件夹，不会写入。
 较旧的 QTS 内核可能只把 `/share` 本身挂成只读，管不到下面的各个卷；想要系统层面也保证只读，
 就填具体的卷，如 `SHARE_DIR=/share/CACHEDEV1_DATA`。
 
-也可以不开这个功能：
-
-在 `.env` 里填 `MUSIC_DIR_2=/share/另一个目录`（最多到 `MUSIC_DIR_8`），执行
+也可以写在配置里：在 `.env` 里填 `MUSIC_DIR_2=/share/另一个目录`（最多到 `MUSIC_DIR_8`），执行
 `docker compose up -d`，重启后自动加入并扫描。播放器里会多出“目录”筛选，设置里能看到
 每个目录有多少首。
 
