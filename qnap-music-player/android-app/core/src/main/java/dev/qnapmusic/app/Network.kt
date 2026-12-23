@@ -126,14 +126,14 @@ class Network(private val context: Context) {
             NetworkInterface.getNetworkInterfaces().asSequence().filter { it.isUp }
                 .flatMap { it.inetAddresses.asSequence() }.mapNotNull { it.hostAddress }.toList()
         }.getOrDefault(emptyList())
-        val many = Executors.newFixedThreadPool(48)
+        val many = Executors.newFixedThreadPool(64)
         try {
             return own.flatMap(Address::neighbours).distinct()
                 .map { base ->
                     many.submit(Callable {
                         // Most addresses are empty: knock first, then give the NAS time to answer.
                         val open = runCatching {
-                            Socket().use { it.connect(InetSocketAddress(URL(base).host, URL(base).port), 700) }
+                            Socket().use { it.connect(InetSocketAddress(URL(base).host, URL(base).port), 1500) }
                         }.isSuccess
                         base.takeIf { open && probe(base, 4000).ok }
                     })

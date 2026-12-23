@@ -43,7 +43,7 @@ function neighbours(ip) {
 const knock = (base) =>
   new Promise((resolve) => {
     const { hostname, port } = new URL(base);
-    const socket = net.connect({ host: hostname, port: Number(port), timeout: 700 });
+    const socket = net.connect({ host: hostname, port: Number(port), timeout: 1000 });
     const end = (open) => {
       socket.destroy();
       resolve(open);
@@ -133,7 +133,7 @@ class Network {
     const worker = async () => {
       for (let base; (base = waiting.shift()); ) if ((await knock(base)) && (await this.ask(base, 4000)) >= 0) found.push(base);
     };
-    await Promise.all(Array.from({ length: 48 }, worker));
+    await Promise.all(Array.from({ length: 64 }, worker));
     return found.sort();
   }
 
