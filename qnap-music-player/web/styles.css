@@ -161,7 +161,8 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 .facet-head input { flex: 1; min-width: 0; }
 #facet-done { display: none; }
 
-.songs { grid-area: songs; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.songs { --tick: 0px; grid-area: songs; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.songs.picking { --tick: 36px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 84px; padding: 8px 12px 0; overflow: auto; }
 .chips button { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 8px 0 12px; border-radius: 15px; background: var(--picked); }
 .chips svg { width: 14px; height: 14px; }
@@ -178,7 +179,14 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 .row:hover { background: var(--hover); }
 .row.selected { background: var(--picked); }
 .row.current .title b { color: var(--accent); }
-.tick { display: grid; place-items: center; flex: none; align-self: stretch; width: 41px; cursor: pointer; }
+.tick { display: none; place-items: center; flex: none; align-self: stretch; width: 41px; }
+.tick svg { width: 20px; height: 20px; border: 1.5px solid var(--muted); border-radius: 50%; color: transparent; }
+.tick[aria-checked="true"] svg { border-color: var(--accent); background: var(--accent); color: var(--bg); }
+.song .tick { display: grid; width: auto; visibility: hidden; overflow: hidden; }
+.picking .tick { display: grid; visibility: visible; }
+.facets:not(.picking) .title { padding-left: 14px; }
+.toolbar .select-all { display: none; }
+.picking .select-all { display: flex; }
 .title { flex: 1; min-width: 0; align-self: stretch; }
 .title b, .title small, .link { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .title b { font-weight: 500; }
@@ -191,7 +199,7 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 
 .columns, .song {
   display: grid;
-  grid-template-columns: 41px 34px minmax(140px, 2.2fr) minmax(90px, 1.2fr) minmax(90px, 1.4fr) minmax(60px, 0.8fr) 52px 52px 40px;
+  grid-template-columns: var(--tick) 34px minmax(140px, 2.2fr) minmax(90px, 1.2fr) minmax(90px, 1.4fr) minmax(60px, 0.8fr) 52px 52px 40px;
   gap: 0 10px;
   padding-right: 8px;
 }
@@ -207,6 +215,12 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 .song .wide { min-width: 0; color: var(--muted); }
 .link:hover { color: var(--accent); text-decoration: underline; }
 .empty::before { content: "没有符合条件的歌曲"; position: absolute; top: 60px; right: 0; left: 0; text-align: center; color: var(--muted); }
+
+.pager { flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 7px 12px; border-top: 1px solid var(--line); }
+#page-numbers { display: flex; align-items: center; gap: 2px; color: var(--muted); }
+#page-numbers button { min-width: 34px; height: 34px; padding: 0 6px; border-radius: 17px; text-align: center; font-variant-numeric: tabular-nums; }
+#page-numbers button:hover { background: var(--hover); }
+#page-numbers [aria-current] { background: var(--picked); color: var(--accent); font-weight: 600; }
 
 /* Queue */
 .queue { position: fixed; z-index: 3; top: 56px; right: 0; bottom: var(--bar); display: flex; flex-direction: column; width: min(100%, 380px); background: var(--bg); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgb(0 0 0 / 0.14); }
@@ -278,7 +292,7 @@ dialog form { display: grid; margin-top: 18px; }
 }
 
 @media (min-width: 861px) and (max-width: 1100px) {
-  .columns, .song { grid-template-columns: 41px 34px minmax(120px, 2fr) minmax(80px, 1.2fr) minmax(80px, 1.2fr) 0 0 52px 40px; }
+  .columns, .song { grid-template-columns: var(--tick) 34px minmax(120px, 2fr) minmax(80px, 1.2fr) minmax(80px, 1.2fr) 0 0 52px 40px; }
   .columns [data-sort="genre"], .columns [data-sort="year"], .song .wide:nth-child(6), .song .wide:nth-child(7) { visibility: hidden; }
 }
 
@@ -323,7 +337,13 @@ dialog form { display: grid; margin-top: 18px; }
   .song { display: flex; gap: 0; padding-right: 2px; }
   .song .title small { display: block; }
   .song .wide { display: none; }
-  .tick { width: 46px; }
+  .song .tick { display: none; }
+  .picking .tick { display: grid; width: 46px; }
+  .songs:not(.picking) .song { padding-left: 14px; }
+  .pager { padding: 6px 10px; }
+  .pager .button { height: 40px; }
+  #page-numbers button { min-width: 38px; height: 40px; }
+  #page-size { display: none; }
   .song .icon { height: 100%; width: 44px; }
 
   .thumb { width: 42px; height: 42px; margin-right: 10px; }
@@ -348,3 +368,10 @@ dialog form { display: grid; margin-top: 18px; }
   .player.full { animation: rise 0.18s ease-out; }
   @keyframes rise { from { transform: translateY(24px); opacity: 0; } }
 }
+
+/* Round marks everywhere songs are chosen */
+.select-all input { appearance: none; -webkit-appearance: none; display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--muted); border-radius: 50%; }
+.select-all input:checked, .select-all input:indeterminate { border-color: var(--accent); background: var(--accent); }
+.select-all input:checked::after { content: ""; width: 9px; height: 5px; margin-top: -3px; border: solid var(--bg); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+.select-all input:indeterminate::after { content: ""; width: 9px; height: 2px; background: var(--bg); }
+.button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }

@@ -1,6 +1,8 @@
 // The whole song list, held in memory so filtering, sorting and selecting are
 // instant. Cached in IndexedDB so later visits do not wait for the server.
 
+import { genre, known, repair } from "./text.js";
+
 const PAGE = 1000;
 const PARALLEL = 4;
 export const FACETS = ["artist", "genre", "album", "year", "folder"];
@@ -8,18 +10,18 @@ export const FACETS = ["artist", "genre", "album", "year", "folder"];
 const collator = new Intl.Collator("zh-Hans-CN", { numeric: true, sensitivity: "base" });
 
 export function compact(song, folder) {
-  const names = (list, fallback) => {
+  const names = (list, fallback, clean) => {
     const values = (list || []).map((item) => item.name).filter(Boolean);
-    return values.length ? values : fallback ? [fallback] : [];
+    return (values.length ? values : [fallback]).map(clean).filter(Boolean);
   };
   return {
     id: song.id,
-    title: song.title || "未知歌曲",
-    artist: song.displayArtist || song.artist || "",
-    artists: names(song.artists, song.artist),
-    album: song.album || "",
+    title: repair(song.title) || "未知歌曲",
+    artist: known(song.displayArtist || song.artist),
+    artists: names(song.artists, song.artist, known),
+    album: known(song.album),
     albumId: song.albumId || song.album || "",
-    genres: names(song.genres, song.genre),
+    genres: names(song.genres, song.genre, genre),
     year: song.year || 0,
     disc: song.discNumber || 0,
     track: song.track || 0,

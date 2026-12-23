@@ -38,6 +38,7 @@
       <symbol id="i-lists" viewBox="0 0 24 24"><path class="line" d="M4 6h16M4 12h10M4 18h7M18 12v7M14.500 15.500h7" /></symbol>
       <symbol id="i-edit" viewBox="0 0 24 24"><path class="line" d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3" /></symbol>
       <symbol id="i-block" viewBox="0 0 24 24"><circle class="line" cx="12" cy="12" r="8" /><path class="line" d="M6.500 6.500l11 11" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path class="line" d="m7 12.5 3.4 3.4L17 9" /></symbol>
       <symbol id="i-down" viewBox="0 0 24 24"><path class="line" d="M6 9.500l6 6 6-6" /></symbol>
       <symbol id="i-saved" viewBox="0 0 24 24"><path class="line" d="M12 4v11M7.5 11l4.500 4.500 4.500-4.500M5 20h14" /></symbol>
     </svg>
@@ -119,6 +120,7 @@
       <aside id="facet-panel" class="facets" aria-label="筛选">
         <div class="facet-head">
           <input id="facet-search" type="search" autocomplete="off" />
+          <button id="facet-multi" class="button" type="button" aria-pressed="false">多选</button>
           <button id="facet-done" class="button primary" type="button">完成</button>
         </div>
         <div id="facet-list" class="scroll"></div>
@@ -132,6 +134,7 @@
         </div>
         <div id="active-filters" class="chips" hidden></div>
         <div class="toolbar">
+          <button id="select-mode" class="button" type="button" aria-pressed="false">多选</button>
           <label class="check select-all"><input id="select-all" type="checkbox" /><span>全选</span></label>
           <span id="count" class="count" role="status"></span>
           <div class="actions">
@@ -159,6 +162,7 @@
         </div>
         <div class="columns">
           <span></span>
+          <span></span>
           <button type="button" data-sort="title">歌名</button>
           <button type="button" data-sort="artist">歌手</button>
           <button type="button" data-sort="album">专辑</button>
@@ -168,6 +172,16 @@
           <span></span>
         </div>
         <div id="song-list" class="scroll" tabindex="-1"></div>
+        <nav id="pager" class="pager" aria-label="分页" hidden>
+          <button id="page-back" class="button" type="button">上一页</button>
+          <span id="page-numbers"></span>
+          <button id="page-on" class="button" type="button">下一页</button>
+          <select id="page-size" aria-label="每页数量">
+            <option value="50">每页 50 首</option>
+            <option value="100">每页 100 首</option>
+            <option value="200">每页 200 首</option>
+          </select>
+        </nav>
       </section>
 
       <aside id="queue-panel" class="queue" aria-label="播放队列" hidden>

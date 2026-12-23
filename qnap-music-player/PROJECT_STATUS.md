@@ -115,3 +115,13 @@ open the Web player from LAN. Then sign `android-app/` and try it on a phone.
 1. Start `deploy/` on the NAS and verify the real library.
 2. Open the Web address from LAN and Tailscale on iPhone.
 3. Sign and build `android-app/`, then test it on a real phone.
+
+## 2026-12-23: after the first run on the NAS
+
+The NAS holds 48,024 songs; 43,131 have no genre and many have no artist, the names being only in the file names.
+Done: no selection boxes until "多选", pages of 50/100/200, garbled Chinese tags shown correctly
+(`web/text.js`), advertisements kept out of the genres, column heads aligned.
+Not done on the watch: it still shows the tags as they are.
+Planned, in this order: (1) corrected song information kept beside the files, names from file names, five short
+categories; (2) settings centre with folders, accounts and backup; (3) online matching, covers and lyrics with a
+review list; (4) AI service for categories and plain-language requests. The music files stay unchanged.
