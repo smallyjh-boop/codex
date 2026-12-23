@@ -15,7 +15,7 @@ const { outputFiles } = await build({
   write: false
 });
 const icon = `data:image/svg+xml,${encodeURIComponent(await read("../web/icon.svg"))}`;
-const script = outputFiles[0].text.replaceAll("</script", "<\\/script").replaceAll('"icon.svg"', () => JSON.stringify(icon));
+const script = outputFiles[0].text.replaceAll("</script", "<\\/script").replaceAll("\uFFFD", "\\uFFFD").replaceAll('"icon.svg"', () => JSON.stringify(icon));
 const css = `${await read("../web/styles.css")}
 .demo { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; font-size: 13px; background: #2c381b; color: #fff; }
 .demo span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
