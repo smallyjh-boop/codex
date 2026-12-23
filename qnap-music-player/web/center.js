@@ -8,13 +8,24 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
   let view = null; // the server's answer, for the administrator
   let ours = false; // our own server, not a plain Navidrome
   let busy = false;
-  let tidied = false;
 
-  const tabs = [...document.querySelectorAll("#menu-tabs button")];
+  // One page with everything in groups; each line opens a small page of its own.
+  const START = "start";
+  let page = START;
   function show(name) {
-    for (const tab of tabs) tab.setAttribute("aria-selected", String(tab.dataset.tab === name));
+    if (page === "clean" && name !== page) copies.close();
+    const from = page;
+    page = name;
     for (const panel of document.querySelectorAll("#menu [data-panel]")) panel.hidden = panel.dataset.panel !== name;
+    const row = document.querySelector(`#menu [data-tab="${name === START ? from : name}"]`);
+    $("menu-title").textContent = name === START ? "设置" : row.querySelector("span").textContent;
+    $("menu-back").hidden = name === START;
+    $("menu").scrollTop = 0;
+    if (name === START) row?.scrollIntoView({ block: "center" });
+    if (name === "info") loadAsked();
+    if (name === "clean") copies.open();
   }
+  const say = (name, text) => ($(`now-${name}`).textContent = text || "");
 
   const row = (text, detail, buttons = "") =>
     `<div class="setting"><span class="what"><b>${escapeHtml(text)}</b>${detail ? `<small>${escapeHtml(detail)}</small>` : ""}</span>${buttons && `<span class="acts">${buttons}</span>`}</div>`;
@@ -27,14 +38,15 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
 
   function render() {
     const admin = Boolean(view?.admin);
-    $("own").hidden = !ours;
-    $("folders-setting").hidden = !admin;
-    for (const tab of tabs) {
-      if (["online", "people", "system"].includes(tab.dataset.tab)) tab.hidden = !admin;
-      if (tab.dataset.tab === "library") tab.hidden = !admin && !tidied;
-    }
-    if (tabs.find((tab) => tab.getAttribute("aria-selected") === "true").hidden) show("daily");
+    document.querySelector('[data-tab="password"]').hidden = !ours;
+    for (const one of document.querySelectorAll("#menu [data-admin]")) one.hidden = !admin || (one.dataset.tab === "info" && !view.online);
     if (!admin) return;
+    const { online: found, update: news } = view;
+    say("folders", `${view.folders.filter((folder) => !folder.off).length} 个`);
+    say("info", found?.ask ? `${number(found.ask)} 首等你确认` : found?.busy ? "正在核对" : "");
+    say("people", `${view.users.length} 个`);
+    say("upgrade", news?.next ? `有新版 ${news.next}` : view.system.version);
+    say("backup", when(view.backups[0]?.name.replace(/_(\d\d)(\d\d).*/, "T$1:$2")));
 
     $("folder-list").innerHTML = view.folders
       .map((folder) =>
@@ -293,12 +305,15 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     reload();
   });
 
-  $("menu-tabs").addEventListener("click", (event) => {
-    const tab = event.target.closest("[data-tab]");
-    if (tab) show(tab.dataset.tab);
-    if (tab?.dataset.tab === "online") loadAsked();
-    if (tab?.dataset.tab === "library" && view?.admin) copies.open();
-    else if (tab) copies.close();
+  document.querySelector('[data-panel="start"]').addEventListener("click", (event) => {
+    const row = event.target.closest("[data-tab]");
+    if (row) show(row.dataset.tab);
+  });
+  $("menu-back").addEventListener("click", () => show(START));
+  $("menu").addEventListener("cancel", (event) => {
+    if (page === START) return;
+    event.preventDefault(); // Esc goes one step back first
+    show(START);
   });
   for (const id of ["folder-list", "account-list", "backup-list"]) {
     $(id).addEventListener("click", (event) => {
@@ -369,17 +384,25 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
   });
 
   return {
+    show,
+    say,
+    // One step back; false on the first page.
+    back() {
+      if (page === START) return false;
+      show(START);
+      return true;
+    },
     // What the server said while the list was read.
     know(server) {
       ours = Boolean(server);
-      tidied = Boolean(server?.tidy?.report?.songs);
     },
     async open() {
       const client = state.client;
       view = null;
       $("folder-browser").hidden = true;
       $("clean").hidden = true;
-      show("daily");
+      page = START;
+      show(START);
       render();
       if (!ours) return;
       try {

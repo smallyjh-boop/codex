@@ -45,6 +45,9 @@
       <symbol id="i-block" viewBox="0 0 24 24"><circle class="line" cx="12" cy="12" r="8" /><path class="line" d="M6.500 6.500l11 11" /></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path class="line" d="m7 12.5 3.4 3.4L17 9" /></symbol>
       <symbol id="i-down" viewBox="0 0 24 24"><path class="line" d="M6 9.500l6 6 6-6" /></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.500" cy="12" r="1.800" /><circle cx="12" cy="12" r="1.800" /><circle cx="18.500" cy="12" r="1.800" /></symbol>
+      <symbol id="i-on" viewBox="0 0 24 24"><path class="line" d="M9.500 6l6 6-6 6" /></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path class="line" d="M14.500 6l-6 6 6 6" /></symbol>
       <symbol id="i-saved" viewBox="0 0 24 24"><path class="line" d="M12 4v11M7.5 11l4.500 4.500 4.500-4.500M5 20h14" /></symbol>
     </svg>
 
@@ -111,17 +114,17 @@
           <h1>歌单</h1>
           <button id="new-list" class="button" type="button">新建歌单</button>
         </div>
+        <div id="fixed-lists"></div>
         <p id="lists-empty" class="hint">还没有歌单。在“歌曲”里勾选几首，点“加到歌单”就能建一个；歌单存在 NAS 上，每台设备都看得到；有本机歌曲的歌单只在这台设备上。</p>
         <div id="lists"></div>
       </section>
 
       <nav id="facet-tabs" class="tabs" aria-label="按分类筛选">
+        <button type="button" id="show-all">全部</button>
         <button type="button" data-facet="sorts">分类</button>
         <button type="button" data-facet="artist">歌手</button>
         <button type="button" data-facet="album">专辑</button>
         <button type="button" data-facet="folder" hidden>目录</button>
-        <button type="button" id="only-starred" aria-pressed="false">收藏</button>
-        <button type="button" id="only-saved" aria-pressed="false" aria-label="只看本机的：已缓存的和本机音乐">本机</button>
       </nav>
 
       <aside id="facet-panel" class="facets" aria-label="筛选">
@@ -146,18 +149,25 @@
           <button id="select-mode" class="button" type="button" aria-pressed="false">多选</button>
           <label class="check select-all"><input id="select-all" type="checkbox" /><span>全选</span></label>
           <span id="count" class="count" role="status"></span>
+          <button id="only-saved" class="button" type="button" aria-pressed="false" aria-label="只看本机的：已缓存的和本机音乐">只看本机</button>
           <div class="actions">
             <button id="play-list" class="button primary" type="button"><svg><use href="#i-play" /></svg><span>播放全部</span></button>
             <button id="shuffle-list" class="button" type="button"><svg><use href="#i-shuffle" /></svg><span>随机播放</span></button>
-            <button id="play-next" class="button" type="button" data-selection hidden>下一首播放</button>
-            <button id="add-queue" class="button" type="button" data-selection hidden>加入队列</button>
-            <button id="star-selection" class="button" type="button" data-selection hidden>收藏</button>
-            <button id="add-to-list" class="button" type="button" data-selection hidden>加到歌单</button>
-            <button id="take-from-list" class="button" type="button" hidden>移出歌单</button>
             <button id="save-as-list" class="button" type="button" hidden>存成歌单</button>
-            <button id="edit-selection" class="button" type="button" hidden>改信息</button>
+            <button id="add-to-list" class="button" type="button" data-selection hidden>加到歌单</button>
             <button id="save-selection" class="button" type="button" data-selection hidden>缓存</button>
-            <button id="save-on-watch" class="button" type="button" hidden>发到手表</button>
+            <details id="more-actions" class="drop" data-selection hidden>
+              <summary class="button">更多</summary>
+              <div>
+                <button id="shuffle-picked" type="button">随机播放所选</button>
+                <button id="play-next" type="button">下一首播放</button>
+                <button id="add-queue" type="button">加入队列</button>
+                <button id="star-selection" type="button">收藏</button>
+                <button id="take-from-list" type="button" hidden>移出歌单</button>
+                <button id="edit-selection" type="button" hidden>改信息</button>
+                <button id="save-on-watch" type="button" hidden>发到手表</button>
+              </div>
+            </details>
           </div>
           <select id="sort" aria-label="排序">
             <option value="list" hidden>列表顺序</option>
@@ -235,9 +245,14 @@
         <div class="more">
           <button id="lyrics-open" class="button" type="button" aria-pressed="false"><svg><use href="#i-queue" /></svg>歌词</button>
           <button id="eq-open" class="button" type="button"><svg><use href="#i-menu" /></svg>音效</button>
-          <button id="similar" class="button" type="button"><svg><use href="#i-home" /></svg>相似歌曲</button>
           <button id="player-add" class="button" type="button"><svg><use href="#i-lists" /></svg>加到歌单</button>
-          <button id="dislike" class="button" type="button" aria-pressed="false"><svg><use href="#i-block" /></svg><span>不想听</span></button>
+          <details class="drop">
+            <summary class="button"><svg><use href="#i-more" /></svg>更多</summary>
+            <div>
+              <button id="similar" type="button">相似歌曲</button>
+              <button id="dislike" type="button" aria-pressed="false">不想听这首</button>
+            </div>
+          </details>
         </div>
       </footer>
       <audio id="audio" preload="metadata"></audio>
@@ -245,19 +260,35 @@
 
     <dialog id="menu" class="center" aria-labelledby="menu-title">
       <header>
+        <button id="menu-back" class="icon" type="button" aria-label="返回设置" hidden><svg><use href="#i-back" /></svg></button>
         <h2 id="menu-title">设置</h2>
         <form method="dialog"><button class="button primary">关闭</button></form>
       </header>
-      <nav id="menu-tabs" role="tablist" aria-label="设置分组">
-        <button type="button" role="tab" data-tab="daily" aria-selected="true">常用</button>
-        <button type="button" role="tab" data-tab="offline" aria-selected="false">本机</button>
-        <button type="button" role="tab" data-tab="library" aria-selected="false" hidden>曲库</button>
-        <button type="button" role="tab" data-tab="online" aria-selected="false" hidden>核对</button>
-        <button type="button" role="tab" data-tab="people" aria-selected="false" hidden>账号</button>
-        <button type="button" role="tab" data-tab="system" aria-selected="false" hidden>系统</button>
-      </nav>
-      <section data-panel="daily">
-        <div class="setting"><label for="endless">放完后自动接着推荐</label><input id="endless" type="checkbox" /></div>
+      <section data-panel="start">
+        <h3>播放和显示</h3>
+        <button type="button" class="go" data-tab="play"><span>播放</span><small id="now-play"></small><svg><use href="#i-on" /></svg></button>
+        <button type="button" class="go" data-tab="sound"><span>音效</span><small id="now-sound"></small><svg><use href="#i-on" /></svg></button>
+        <button type="button" class="go" data-tab="look"><span>显示</span><small id="now-look"></small><svg><use href="#i-on" /></svg></button>
+        <h3>这台设备</h3>
+        <button type="button" class="go" data-tab="local"><span>本机音乐</span><small id="now-local"></small><svg><use href="#i-on" /></svg></button>
+        <button type="button" class="go" data-tab="saved"><span>缓存</span><small id="now-saved"></small><svg><use href="#i-on" /></svg></button>
+        <button type="button" class="go" data-tab="address" hidden><span>NAS 地址</span><small id="now-address"></small><svg><use href="#i-on" /></svg></button>
+        <button type="button" class="go" data-tab="app" hidden><span>App 升级</span><small id="now-app"></small><svg><use href="#i-on" /></svg></button>
+        <h3>曲库</h3>
+        <button type="button" class="go" data-tab="folders" data-admin hidden><span>音乐目录</span><small id="now-folders"></small><svg><use href="#i-on" /></svg></button>
+        <button type="button" class="go" data-tab="info" data-admin hidden><span>补全歌曲信息</span><small id="now-info"></small><svg><use href="#i-on" /></svg></button>
+        <button type="button" class="go" data-tab="clean" data-admin hidden><span>清理重复</span><small id="now-clean"></small><svg><use href="#i-on" /></svg></button>
+        <div class="setting"><span id="library-status"></span><button id="refresh" class="button" type="button">更新曲库</button></div>
+        <h3 data-admin hidden>管理</h3>
+        <button type="button" class="go" data-tab="people" data-admin hidden><span>家人账号</span><small id="now-people"></small><svg><use href="#i-on" /></svg></button>
+        <button type="button" class="go" data-tab="upgrade" data-admin hidden><span>升级和下载 App</span><small id="now-upgrade"></small><svg><use href="#i-on" /></svg></button>
+        <button type="button" class="go" data-tab="backup" data-admin hidden><span>备份</span><small id="now-backup"></small><svg><use href="#i-on" /></svg></button>
+        <button type="button" class="go" data-tab="system" data-admin hidden><span>运行状态</span><small id="now-system"></small><svg><use href="#i-on" /></svg></button>
+        <h3>我的账号</h3>
+        <button type="button" class="go" data-tab="password" hidden><span>改密码</span><small id="now-password"></small><svg><use href="#i-on" /></svg></button>
+        <div class="setting"><span id="account"></span><button id="logout" class="button" type="button">退出登录</button></div>
+      </section>
+      <section data-panel="play" hidden>
         <label class="setting">播放音质
           <select id="quality">
             <option value="auto">自动（外网限 192k）</option>
@@ -267,35 +298,27 @@
             <option value="128">128k</option>
           </select>
         </label>
+        <div class="setting"><label for="endless">放完后自动接着推荐</label><input id="endless" type="checkbox" /></div>
+        <div id="autoplay-setting" class="setting" hidden><label for="autoplay">打开 App 自动接着播放</label><input id="autoplay" type="checkbox" /></div>
+      </section>
+      <section data-panel="sound" hidden>
+        <div class="setting"><label for="eq-on">打开音效</label><input id="eq-on" type="checkbox" /></div>
+        <p id="eq-hint" class="hint">关着时原样播放，无损音乐不经过任何处理。</p>
+        <div id="eq-presets" class="chips"></div>
+        <div id="eq-bands"></div>
+      </section>
+      <section data-panel="look" hidden>
         <div class="setting"><label class="what" for="eink"><b>墨水屏模式</b><small id="eink-hint"></small></label>
           <select id="eink"><option value="auto">自动</option><option value="on">开</option><option value="off">关</option></select>
         </div>
-        <details id="eq">
-          <summary>音效（均衡器）<span id="eq-state"></span></summary>
-          <div class="setting"><label for="eq-on">打开音效</label><input id="eq-on" type="checkbox" /></div>
-          <p id="eq-hint" class="hint">关着时原样播放，无损音乐不经过任何处理。</p>
-          <div id="eq-presets" class="chips"></div>
-          <div id="eq-bands"></div>
-        </details>
         <label id="eink-size-setting" class="setting" hidden>界面大小
           <select id="eink-size"><option>100</option><option>125</option><option>150</option><option>175</option><option>200</option><option>250</option></select>
         </label>
-        <div id="autoplay-setting" class="setting" hidden><label for="autoplay">打开 App 自动接着播放</label><input id="autoplay" type="checkbox" /></div>
-        <div class="setting"><span id="library-status"></span><button id="refresh" class="button" type="button">更新曲库</button></div>
-        <div id="disliked-setting" class="setting" hidden><span id="disliked"></span><button id="disliked-show" class="button" type="button">查看</button></div>
-        <div id="app-setting" class="setting" hidden><span class="what"><b id="app-version"></b><small id="app-state"></small></span><button id="app-upgrade" class="button" type="button" hidden>升级</button></div>
-        <div class="setting"><span id="account"></span><button id="logout" class="button" type="button">退出登录</button></div>
-        <details id="own" hidden>
-          <summary>改我的密码</summary>
-          <form id="own-password" class="route-form">
-            <label>现在的密码<input id="current-password" type="password" autocomplete="current-password" required /></label>
-            <input id="next-password" type="password" autocomplete="new-password" placeholder="新密码，至少 6 位" aria-label="新密码" minlength="6" required />
-            <button class="button" type="submit">改密码</button>
-          </form>
-        </details>
+        <div id="doubles-setting" class="setting" hidden><label class="what" for="copies"><b>同一首歌有几份时</b><small id="doubles-text"></small></label>
+          <select id="copies"><option value="one">只列最好的</option><option value="two">无损、有损各一份</option><option value="all">全部列出</option></select>
+        </div>
       </section>
-      <section data-panel="offline" hidden>
-        <h3>本机音乐</h3>
+      <section data-panel="local" hidden>
         <p id="local-hint" class="hint"></p>
         <div id="local-roots"></div>
         <div class="route-actions">
@@ -306,7 +329,9 @@
         </div>
         <input id="local-input" type="file" multiple hidden />
         <p id="local-status" class="hint" role="status"></p>
-        <h3 id="saved-title">缓存的 NAS 歌曲</h3>
+      </section>
+      <section data-panel="saved" hidden>
+        <p class="hint">存在这台设备上的 NAS 歌曲，断网也能听。</p>
         <label id="save-quality-setting" class="setting">缓存音质
           <select id="save-quality">
             <option value="0">原始文件（最占空间）</option>
@@ -316,7 +341,8 @@
           </select>
         </label>
         <div id="saved-setting" class="setting"><span id="saved-status"></span><button id="saved-clear" class="button" type="button">全部删除</button></div>
-        <section id="network-setting" hidden>
+      </section>
+      <section data-panel="address" hidden>
           <div class="route"><span>在家</span><span id="route-home"></span></div>
           <div class="route"><span>在外面</span><span id="route-away"></span></div>
           <div class="route-actions">
@@ -330,11 +356,11 @@
             <div class="find"><button id="edit-find" class="button" type="button">自动查找</button><small id="edit-found" role="status"></small></div>
             <button class="button" type="submit">保存地址</button>
           </form>
-        </section>
       </section>
-      <section data-panel="library" hidden>
-        <div id="folders-setting" hidden>
-          <h3>音乐目录</h3>
+      <section data-panel="app" hidden>
+        <div id="app-setting" class="setting"><span class="what"><b id="app-version"></b><small id="app-state"></small></span><button id="app-upgrade" class="button" type="button" hidden>升级</button></div>
+      </section>
+      <section data-panel="folders" hidden>
           <div id="folder-list"></div>
           <button id="folder-add" class="button" type="button">添加目录</button>
           <div id="folder-browser" hidden></div>
@@ -346,31 +372,9 @@
               <option value="0">只手动更新</option>
             </select>
           </label>
-          <h3>曲库整理</h3>
-        </div>
-        <small id="tidy-status" hidden></small>
-        <div id="doubles-setting" class="setting" hidden><label class="what" for="copies"><b>同一首歌有几份时</b><small id="doubles-text"></small></label>
-          <select id="copies"><option value="one">只列最好的</option><option value="two">无损、有损各一份</option><option value="all">全部列出</option></select>
-        </div>
-        <div id="doubles-more" class="route-actions" hidden><button id="doubles-list" class="button" type="button">下载重复清单</button></div>
-        <section id="clean" hidden>
-          <h3>清理重复</h3>
-          <p class="hint">你点了才清理。文件先移到音乐目录里的“重复歌曲回收”，可以放回。</p>
-          <p id="clean-said" role="status" hidden></p>
-          <p id="clean-locked" class="hint" hidden></p>
-          <div class="setting"><span class="what"><b>完全一样的文件</b><small id="clean-same"></small></span><span id="clean-find" class="acts"></span></div>
-          <div class="setting"><span class="what"><b>回收站</b><small id="clean-bin-text"></small></span><button id="clean-bin-open" class="button" type="button" data-act="bin">查看</button></div>
-          <div id="clean-choose">
-            <label class="setting"><span class="what"><b>同一首歌的不同版本</b><small id="clean-sum"></small></span>
-              <select id="clean-one"><option value="two">无损、有损各留一份</option><option value="one">只留最好的</option></select>
-            </label>
-          </div>
-          <div id="clean-list"></div>
-          <div id="clean-do" class="route-actions"></div>
-          <div id="clean-pager" class="route-actions" hidden><button id="clean-back" class="button" type="button" data-act="back">上一页</button><span id="clean-page"></span><button id="clean-on" class="button" type="button" data-act="on">下一页</button></div>
-        </section>
       </section>
-      <section data-panel="online" hidden>
+      <section data-panel="info" hidden>
+        <small id="tidy-status" hidden></small>
         <h3>上网核对</h3>
         <p class="hint">补专辑、年份、封面、语种，认没有歌手的歌，播放时找歌词。只会把歌名和歌手发给下面打开的网站。标签里已有的信息不改。</p>
         <div class="setting"><label for="online-on">自动上网核对</label><input id="online-on" type="checkbox" /></div>
@@ -410,6 +414,24 @@
           </form>
         </details>
       </section>
+      <section data-panel="clean" hidden>
+        <section id="clean" hidden>
+          <p class="hint">你点了才清理。文件先移到音乐目录里的“重复歌曲回收”，可以放回。</p>
+          <p id="clean-said" role="status" hidden></p>
+          <p id="clean-locked" class="hint" hidden></p>
+          <div class="setting"><span class="what"><b>完全一样的文件</b><small id="clean-same"></small></span><span id="clean-find" class="acts"></span></div>
+          <div class="setting"><span class="what"><b>回收站</b><small id="clean-bin-text"></small></span><button id="clean-bin-open" class="button" type="button" data-act="bin">查看</button></div>
+          <div id="clean-choose">
+            <label class="setting"><span class="what"><b>同一首歌的不同版本</b><small id="clean-sum"></small></span>
+              <select id="clean-one"><option value="two">无损、有损各留一份</option><option value="one">只留最好的</option></select>
+            </label>
+          </div>
+          <div id="clean-list"></div>
+          <div id="clean-do" class="route-actions"></div>
+          <div id="clean-pager" class="route-actions" hidden><button id="clean-back" class="button" type="button" data-act="back">上一页</button><span id="clean-page"></span><button id="clean-on" class="button" type="button" data-act="on">下一页</button></div>
+        </section>
+        <div id="doubles-more" class="route-actions" hidden><button id="doubles-list" class="button" type="button">下载重复清单</button></div>
+      </section>
       <section data-panel="people" hidden>
         <div id="account-list"></div>
         <form id="account-add" class="route-form">
@@ -418,21 +440,29 @@
           <button class="button" type="submit">添加</button>
         </form>
       </section>
-      <section data-panel="system" hidden>
-        <h3>升级</h3>
+      <section data-panel="upgrade" hidden>
         <div class="setting"><label for="update-auto">有新版时自动升级</label><input id="update-auto" type="checkbox" /></div>
         <div class="setting"><span class="what"><b id="update-version"></b><small id="update-state"></small></span><button id="update-check" class="button" type="button">检查新版</button></div>
         <p class="hint">没人听歌的时候才升级，升级前自动备份。新版启动不了会自己退回原来的。</p>
         <div id="app-links" hidden><p class="hint">安卓手机、墨水屏电纸书用同一个 App；以后的新版在 App 里点“升级”。</p><div class="route-actions"><a class="button" id="link-android" download>下载安卓 App</a><a class="button" id="link-watch" download>下载手表 App</a></div></div>
-        <h3>备份</h3>
+      </section>
+      <section data-panel="backup" hidden>
         <p class="hint">账号、收藏、歌单、播放次数和改过的歌曲信息，每天自动备份一次，留最近 10 份。不含歌曲文件。</p>
         <button id="backup-now" class="button" type="button">现在备份</button>
         <div id="backup-list"></div>
-        <h3>运行状态</h3>
+      </section>
+      <section data-panel="system" hidden>
         <div id="system-state"></div>
         <h3>登录过的设备</h3>
         <div id="device-list"></div>
         <details><summary>最近的记录</summary><pre id="messages"></pre></details>
+      </section>
+      <section data-panel="password" hidden>
+          <form id="own-password" class="route-form">
+            <label>现在的密码<input id="current-password" type="password" autocomplete="current-password" required /></label>
+            <input id="next-password" type="password" autocomplete="new-password" placeholder="新密码，至少 6 位" aria-label="新密码" minlength="6" required />
+            <button class="button" type="submit">改密码</button>
+          </form>
       </section>
     </dialog>
 

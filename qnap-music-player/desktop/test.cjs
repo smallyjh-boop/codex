@@ -87,7 +87,7 @@ const check = (name, ok, detail = "") => {
     await page.waitForFunction(() => /喜欢你/.test(document.querySelector("#song-list").textContent) && !/体面/.test(document.querySelector("#song-list").textContent));
     check("重新打开会找到新歌，删掉的不再列出", true);
     await page.click("#open-menu");
-    await page.click('[data-tab="offline"]');
+    await page.click('[data-tab="local"]');
     await page.click("[data-root]");
     await page.locator("[data-root]").waitFor({ state: "detached" });
     await page.click("#menu [method=dialog] .primary");

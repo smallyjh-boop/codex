@@ -145,8 +145,12 @@ sound. Not tested on the NAS.
 - The owner's e-reader app stopped when music was started. Not reproduced: an emulator (Android 10, WebView 74, 128 MB per
   app, 48,000 songs) kept playing. Found on the way and fixed: starting a song took some 55 MB more memory for the queue,
   the place was written to storage every second and the buttons were redrawn every second. The app now notes why it stopped
-  (设置 → 常用, under the version). Waiting for the owner's report from the device.
+  (设置 → App 升级, under the version). Waiting for the owner's report from the device.
 - The NAS is looked for in the home network (port 18090); the Tailscale address still has to be typed.
 - 清理重复: see `09-核对歌词与升级.md`; tested with a real container (moving, handing over favourites, counts and
   playlists, putting back, emptying). Folders added from `/share` are read-only.
-- Asked for next: a simpler order of the menus and settings; a proposal first, then the change.
+
+## 0.9.3
+
+- Menus as agreed with the owner: settings are one page of groups with a small page behind each line, see
+  `08-设置中心.md`; favourites and disliked songs moved to 歌单; fewer buttons after ticking songs and on the player page.
