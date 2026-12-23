@@ -19,7 +19,7 @@ songs against Navidrome 0.65.0 capped at 2 CPU / 2 GB, on a fast connection:
 | Opening again | ~0.3–0.4 s |
 | Select all / sort | ~0.1 s or less |
 
-`tests/player.mjs` passes 78/78 against the mock server. FLAC, WMA, ALAC and MP3
+`tests/player.mjs` passes 79/79 against the mock server. FLAC, WMA, ALAC and MP3
 playback and seeking were checked against real Navidrome.
 
 Not in this player: lyrics, playlists, browsing by folder.
