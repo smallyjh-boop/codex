@@ -1,0 +1,233 @@
+// Inside the Android app the phone plays the music (it keeps going with the
+// screen off); the page shows it and sends commands. See android-app/.
+
+import { Player } from "./player.js";
+import { Saved } from "./saved.js";
+
+const bridge = window.QnapNative;
+const SHUFFLE_KEY = "qmp.shuffle";
+
+const app = (host) => ({
+  network: () => JSON.parse(host.network()),
+  setAddresses: (home, away) => JSON.parse(host.setAddresses(home, away)),
+  recheck: () => host.recheck(),
+  openTailscale: () => host.openTailscale()
+});
+
+export const phoneApp = bridge && app(bridge);
+
+// The PC app (see desktop/) also knows two NAS addresses, but the page itself
+// plays the music, as in a browser.
+export const pcApp = window.QnapDesktop && {
+  ...app(window.QnapDesktop),
+  onNetwork: (listener) => window.QnapDesktop.onNetwork((network) => listener(JSON.parse(network)))
+};
+
+// Same order as Song.kt.
+const toNative = (song) => [
+  song.id, song.title, song.artist, song.album, song.coverArt, song.duration, song.contentType, song.bitRate
+];
+const fromNative = ([id, title, artist, album, coverArt, duration, contentType, bitRate]) => ({
+  id, title, artist, album, coverArt, duration, contentType, bitRate
+});
+
+export class NativePlayer extends Player {
+  constructor() {
+    super(new Audio()); // never loaded; Player's queue handling is reused
+    this.phone = { playing: false, position: 0, duration: 0 };
+    this.receivedAt = 0;
+    this.serial = 0; // events older than our last command are ignored
+    this.sent = this.queue;
+    this.connected = true;
+    window.qnapEvent = (event) => this.receive(event);
+    setInterval(() => this.playing && super.emit("time"), 500);
+  }
+
+  // --- what the page reads
+
+  get playing() {
+    return Boolean(this.phone?.playing);
+  }
+
+  get position() {
+    const moved = this.phone.moving ? (Date.now() - this.receivedAt) / 1000 : 0;
+    return Math.min(this.phone.position + moved, this.duration || Infinity);
+  }
+
+  get duration() {
+    return this.phone.duration || this.current?.duration || 0;
+  }
+
+  get quality() {
+    return this.chosenQuality;
+  }
+
+  set quality(value) {
+    this.chosenQuality = value;
+    if (this.connected) bridge.setQuality(value);
+  }
+
+  // --- commands
+
+  emit(name, detail) {
+    if (name === "queue" && this.connected) {
+      this.sendQueue();
+      localStorage.setItem(SHUFFLE_KEY, this.shuffle ? "on" : "off");
+    }
+    super.emit(name, detail);
+  }
+
+  sendQueue() {
+    if (this.queue === this.sent) return;
+    this.sent = this.queue;
+    bridge.setQueue(JSON.stringify(this.queue.map(toNative)), this.index, ++this.serial);
+  }
+
+  load({ autoplay = true } = {}) {
+    if (!this.current) return;
+    this.sendQueue();
+    this.phone = { playing: autoplay, moving: false, position: 0, duration: 0 };
+    bridge.playAt(this.index, autoplay, ++this.serial);
+    this.emit("track");
+  }
+
+  toggle() {
+    if (!this.current) return;
+    if (this.playing) bridge.pause();
+    else bridge.play();
+  }
+
+  seek(seconds) {
+    if (!this.current) return;
+    this.phone = { ...this.phone, position: seconds, moving: false };
+    bridge.seek(seconds);
+    this.emit("time");
+  }
+
+  cycleRepeat() {
+    super.cycleRepeat();
+    bridge.setRepeat(this.repeat);
+  }
+
+  reset() {
+    super.reset();
+    if (this.connected) this.phone = { playing: false, position: 0, duration: 0 };
+  }
+
+  logout() {
+    bridge.logout();
+  }
+
+  // Connects after sign-in; picks up whatever the phone is already playing.
+  resume({ autoplay }) {
+    bridge.setAuth(this.client.username, this.client.token, this.client.salt);
+    this.autoplay = autoplay;
+    this.adopting = true;
+    bridge.sync();
+  }
+
+  // --- events from the phone
+
+  receive(event) {
+    if (event.type === "ready") {
+      if (!this.adopting) return;
+      if (!event.state) return bridge.sync();
+      this.adopting = false;
+      const songs = JSON.parse(bridge.queue()).map(fromNative);
+      this.queue = this.original = this.sent = songs;
+      this.shuffle = localStorage.getItem(SHUFFLE_KEY) === "on";
+      this.serial = event.state.serial;
+      this.index = songs.length ? event.state.index : -1;
+      this.repeat = event.state.repeat;
+      this.update(event.state);
+      super.emit("queue");
+      super.emit("track");
+      if (this.autoplay && songs.length && !this.playing) bridge.play();
+    } else if (event.type === "state") {
+      if (this.adopting || event.state.serial !== this.serial) return;
+      const changed = event.state.index !== this.index;
+      this.index = event.state.index;
+      this.update(event.state);
+      if (changed) {
+        super.emit("track");
+        super.emit("queue");
+      }
+    } else if (event.type === "failed") {
+      this.emit("failed", { song: { title: event.title }, skip: event.skip });
+    } else if (event.type === "unreachable") {
+      this.emit("unreachable", { skip: event.skip });
+    } else if (event.type === "saved") {
+      this.saved?.receive(event);
+    } else if (event.type === "watch") {
+      this.saved?.emit("watch", event.status);
+    } else if (event.type === "network") {
+      this.emit("network", event.network);
+    }
+  }
+
+  update(state) {
+    this.phone = state;
+    this.receivedAt = Date.now();
+    this.emit("state");
+    this.emit("time");
+  }
+
+  // The phone does these itself.
+  recover() {}
+  report() {}
+  describe() {}
+  bindMediaKeys() {}
+}
+
+// Songs saved as files by the Android app, which also downloads them with the
+// page closed.
+export class SavedOnPhone extends Saved {
+  async open() {
+    this.read();
+  }
+
+  read() {
+    const { songs, done, total } = JSON.parse(bridge.saved());
+    this.sizes = new Map(Object.entries(songs));
+    this.bytes = [...this.sizes.values()].reduce((sum, bytes) => sum + bytes, 0);
+    Object.assign(this, { done, total });
+    this.emit("change");
+    this.emit("progress");
+  }
+
+  add(songs, rate) {
+    bridge.save(JSON.stringify(songs.filter((song) => !this.has(song.id)).map(toNative)), rate);
+  }
+
+  // Songs for the watch are downloaded by the watch itself.
+  addOnWatch(songs) {
+    bridge.saveOnWatch(JSON.stringify(songs.map(toNative)));
+  }
+
+  stop() {
+    bridge.stopSaving();
+  }
+
+  async remove(ids) {
+    bridge.removeSaved(JSON.stringify(ids));
+    this.read();
+  }
+
+  async clear() {
+    bridge.clearSaved();
+    this.read();
+  }
+
+  receive({ id, bytes, done, total, finished }) {
+    if (id) {
+      this.note(id, bytes);
+      this.emit("change");
+    }
+    Object.assign(this, { done, total });
+    this.emit("progress");
+    if (finished) this.emit("finished", finished);
+  }
+
+  // The phone picks the saved copy itself.
+  prepare() {}
+}

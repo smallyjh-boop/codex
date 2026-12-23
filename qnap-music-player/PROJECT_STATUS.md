@@ -6,7 +6,8 @@ Navidrome stays as the server. The player in `web/` (port 18090) was rewritten
 around **one list of all songs**: artist, genre, album and decade are filters on
 that list, and any selection can be played, shuffled, queued or starred. There
 are no album pages. Feishin remains as an optional compose profile, off by
-default. The unbuilt Android sources are on hold; Tempus is suggested instead.
+default. Phones: `android-app/` on Android, the web page on iPhone; see
+[04-手机客户端方案.md](04-手机客户端方案.md).
 
 The browser downloads the whole song list once and caches it in IndexedDB, so
 filtering, sorting and selecting never wait for the NAS. Measured with 52,994
@@ -18,10 +19,26 @@ songs against Navidrome 0.65.0 capped at 2 CPU / 2 GB, on a fast connection:
 | Opening again | ~0.3–0.4 s |
 | Select all / sort | ~0.1 s or less |
 
-`tests/player.mjs` passes 57/57 against the mock server. FLAC, WMA, ALAC and MP3
+Suggestions for 53,000 songs take about 0.3 s to work out. Opening again with that
+library and a NAS 60 ms away went from 0.52 s to 0.29 s to a usable list, because
+the page now opens from the cache and checks the NAS afterwards.
+
+`tests/player.mjs` passes 126/126 against the mock server. FLAC, WMA, ALAC and MP3
 playback and seeking were checked against real Navidrome.
 
-Not in this player: lyrics, playlists, browsing by folder.
+The server is now one container (`server/` starts and wraps Navidrome). `tests/server.mjs`
+passed with 35 test files in 29 formats (the APE, TAK and RealAudio samples were too
+short to test jumping; a 36th file, an APE header without sound, does not play), a GBK CUE album, two folders and family
+accounts; the data of the older two-container version carried over. Navidrome's own
+pages and admin API are not reachable. The watch app was run in an Android emulator at
+watch size: login, suggestions, saving 50 songs, and playing them with the NAS off.
+
+Added since: suggestions ([06-智能推荐.md](06-智能推荐.md)), playlists stored in
+Navidrome, several music folders, songs saved on the device, a PC app (`desktop/`),
+a watch app (`android-app/wear`) and a demo page (`demo/`). Suggestions, playlists
+and a second folder were also checked against real Navidrome 0.65.0.
+
+Not in this player: lyrics.
 
 ## Delivered
 
@@ -44,9 +61,8 @@ Not in this player: lyrics, playlists, browsing by folder.
 
 ### Android
 
-- Native WebView shell source.
-- Flutter native client source with login, library, album, search, playback
-  service and sequential download implementation.
+- `android-app/`: the web player's screens with native background playback,
+  lock-screen controls and automatic switching between home and Tailscale.
 
 ## Verified here
 
@@ -85,19 +101,17 @@ correctly. A moved song keeps its ID and play count and has no duplicate.
 - Docker deployment on the user's NAS.
 - Navidrome against the real music library.
 - Tailscale Serve from an iPhone.
-- Android APK compilation, because Flutter/Android SDK are absent.
+- The phone and watch apps on real devices; the PC app on Windows (tested on Linux).
 - iOS background playback; the first pass deliberately uses Web.
 - DSD/APE transcoding with real files.
 
 ## Next executable step
 
 Deploy `deploy/docker-compose.yml` on the NAS with the actual music path, then
-open the Web player from LAN. If it scans and plays correctly, build the
-Android shell or Flutter client on a machine with JDK 17 and Android SDK 35.
+open the Web player from LAN. Then sign `android-app/` and try it on a phone.
 
 ## Build order
 
 1. Start `deploy/` on the NAS and verify the real library.
 2. Open the Web address from LAN and Tailscale on iPhone.
-3. Build `android-shell/` when only immediate Web validation is needed.
-4. Generate Flutter platform files, run `build_runner`, and build `android/`.
+3. Sign and build `android-app/`, then test it on a real phone.

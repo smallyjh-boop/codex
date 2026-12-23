@@ -16,7 +16,7 @@ server {
 
     # auth/api: Navidrome native API. rest: Subsonic API (streams, covers).
     location ~ ^/(auth|api|rest)/ {
-        set $navidrome_upstream http://navidrome:4533;
+        set $navidrome_upstream http://music:8080;
         proxy_pass $navidrome_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;

@@ -3,11 +3,11 @@
 
 const PAGE = 1000;
 const PARALLEL = 4;
-export const FACETS = ["artist", "genre", "album", "year"];
+export const FACETS = ["artist", "genre", "album", "year", "folder"];
 
 const collator = new Intl.Collator("zh-Hans-CN", { numeric: true, sensitivity: "base" });
 
-function compact(song) {
+export function compact(song, folder) {
   const names = (list, fallback) => {
     const values = (list || []).map((item) => item.name).filter(Boolean);
     return values.length ? values : fallback ? [fallback] : [];
@@ -28,7 +28,11 @@ function compact(song) {
     bitRate: song.bitRate || 0,
     coverArt: song.coverArt || song.albumId || "",
     created: song.created || "",
-    starred: Boolean(song.starred)
+    starred: Boolean(song.starred),
+    plays: song.playCount || 0,
+    played: song.played || "",
+    rating: song.userRating || 0,
+    folder: typeof folder === "string" ? folder : ""
   };
 }
 
@@ -37,14 +41,16 @@ const facetValues = {
   artist: (song) => (song.artists.length ? song.artists : [""]),
   genre: (song) => (song.genres.length ? song.genres : [""]),
   album: (song) => [song.albumId],
-  year: (song) => [song.year ? String(Math.floor(song.year / 10) * 10) : ""]
+  year: (song) => [song.year ? String(Math.floor(song.year / 10) * 10) : ""],
+  folder: (song) => [song.folder || ""]
 };
 
 const facetLabel = {
   artist: (value) => value || "未知歌手",
   genre: (value) => value || "未分类",
   album: (value, song) => song.album || "未知专辑",
-  year: (value) => (value ? `${value} 年代` : "未知年代")
+  year: (value) => (value ? `${value} 年代` : "未知年代"),
+  folder: (value) => value || "其他目录"
 };
 
 export class Library {
@@ -62,6 +68,7 @@ export class Library {
 
   // Sorted copies are built on first use and reused by every filter.
   order(key) {
+    if (key === "list") key = "created";
     if (this.orders.has(key)) return this.orders.get(key);
     const rank = (field) => {
       const values = [...new Set(this.songs.map((song) => song[field]))].sort(collator.compare);
@@ -107,6 +114,8 @@ export class Library {
     }
     return (song) => {
       if (filters.starred && !song.starred) return false;
+      if (filters.list && !filters.list.ids.has(song.id)) return false;
+      if (filters.saved && !filters.saved.has(song.id)) return false;
       for (const facet of active) {
         if (!facetValues[facet](song).some((value) => filters[facet].has(value))) return false;
       }
@@ -117,6 +126,12 @@ export class Library {
   }
 
   view(filters, sort, descending) {
+    // A playlist or suggestion keeps its own order.
+    if (sort === "list" && filters.list) {
+      const known = filters.list.songs.map((song) => this.byId.get(song.id)).filter(Boolean);
+      const list = known.filter(this.matcher(filters));
+      return descending ? list.reverse() : list;
+    }
     // One album reads best in track order.
     const key = sort === "created" && filters.album.size ? "album" : sort;
     const list = this.order(key).filter(this.matcher(filters));
@@ -158,6 +173,24 @@ export class Library {
 }
 
 export async function downloadSongs(client, total, onProgress) {
+  const folders = await client.folders();
+  if (folders.length < 2) return downloadFrom(client, total, onProgress);
+  // Folder by folder, so every song knows where it belongs.
+  const all = [];
+  for (const folder of folders) {
+    const before = all.length;
+    const songs = await downloadFrom(
+      client,
+      total,
+      (loaded, _total, first) => onProgress?.(before + loaded, Math.max(total || 0, before + loaded), before ? null : first),
+      folder
+    );
+    all.push(...songs);
+  }
+  return [...new Map(all.map((song) => [song.id, song])).values()];
+}
+
+async function downloadFrom(client, total, onProgress, folder) {
   const pages = [];
   let next = 0;
   let finished = false;
@@ -165,9 +198,9 @@ export async function downloadSongs(client, total, onProgress) {
   async function worker() {
     while (!finished) {
       const page = next++;
-      const songs = await client.songPage(page * PAGE, PAGE);
+      const songs = await client.songPage(page * PAGE, PAGE, folder?.id);
       if (songs.length < PAGE) finished = true;
-      pages[page] = songs.map(compact);
+      pages[page] = songs.map((song) => compact(song, folder?.name));
       loaded += songs.length;
       onProgress?.(loaded, Math.max(total || 0, loaded), page === 0 ? pages[0] : null);
     }

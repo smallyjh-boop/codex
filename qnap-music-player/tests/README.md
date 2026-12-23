@@ -2,7 +2,9 @@
 
 `player.mjs` drives the player in a browser against a mock Subsonic server, so it
 needs no NAS or music files. It covers login, the song list and filters, bulk
-selection, queue, playback and transcoding, phone layout and offline start.
+selection, queue, playback and transcoding, phone layout, offline start, saved songs,
+suggestions, playlists, music folders, and the
+page's side of the Android app (`fake-phone.js` stands in for the phone).
 
 ```sh
 npm install      # once, unless Playwright is already available
@@ -11,6 +13,12 @@ npm test
 
 Set `CHROMIUM_EXECUTABLE` to use a specific Chrome/Chromium binary, and
 `PLAYWRIGHT_PACKAGE` to load Playwright from a non-standard location.
+
+## Whole server
+
+`server.mjs` checks the container from `deploy/`: first account, folders, CUE albums,
+and that every song in a test library plays and jumps. It needs a new, empty server.
+`cd ../server && go test .` checks the CUE reader.
 
 ## Feishin test
 

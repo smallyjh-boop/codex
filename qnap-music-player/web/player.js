@@ -28,6 +28,8 @@ export class Player extends EventTarget {
     this.quality = "auto";
     this.repeat = "off";
     this.shuffle = false;
+    this.saved = null; // songs on this device, see saved.js
+    this.away = null; // the PC app says whether the NAS is reached from outside
     this.reset();
 
     audio.addEventListener("play", () => this.emit("state"));
@@ -51,6 +53,7 @@ export class Player extends EventTarget {
     this.index = -1;
     this.offset = 0; // a transcoded stream restarts here after seeking
     this.transcoding = false;
+    this.local = false; // playing the copy on this device
     this.failures = 0;
     this.audio.pause();
     this.audio.removeAttribute("src");
@@ -113,9 +116,10 @@ export class Player extends EventTarget {
   }
 
   remove(position) {
-    const [song] = this.queue.splice(position, 1);
+    const song = this.queue[position];
+    this.queue = this.queue.filter((_, i) => i !== position);
     const at = this.original.indexOf(song);
-    if (at >= 0) this.original.splice(at, 1);
+    this.original = this.original.filter((_, i) => i !== at);
     if (!this.queue.length) return this.reset();
     if (position < this.index) this.index -= 1;
     else if (position === this.index) {
@@ -124,6 +128,18 @@ export class Player extends EventTarget {
       this.load({ autoplay: wasPlaying });
     }
     this.emit("queue");
+  }
+
+  // Brings back the queue of an earlier visit, paused.
+  restore({ queue, original, index, shuffle, position }) {
+    this.queue = queue;
+    this.original = original;
+    this.index = Math.min(index, queue.length - 1);
+    this.shuffle = shuffle;
+    this.load({ autoplay: false });
+    this.seek(position);
+    this.emit("queue");
+    this.emit("state");
   }
 
   jump(position) {
@@ -186,13 +202,13 @@ export class Player extends EventTarget {
 
   cap() {
     if (this.quality !== "auto") return Number(this.quality) || 0;
-    return isLanHost(this.client.baseUrl.hostname) ? 0 : 192;
+    const away = this.away ?? !isLanHost(this.client.baseUrl.hostname);
+    return away ? 192 : 0;
   }
 
   // Browsers cannot decode APE, DSD, WMA and often ALAC; the server converts
   // those, and anything above the chosen bitrate.
-  needsTranscode(song) {
-    const cap = this.cap();
+  needsTranscode(song, cap = this.cap()) {
     const playable = !song.contentType || this.audio.canPlayType(song.contentType) !== "";
     return !playable || (cap > 0 && (song.bitRate || Infinity) > cap);
   }
@@ -202,17 +218,35 @@ export class Player extends EventTarget {
     return this.client.streamUrl(this.current.id, options);
   }
 
-  load({ autoplay = true, forceTranscode = false } = {}) {
+  load({ autoplay = true, forceTranscode = false, fromNas = forceTranscode } = {}) {
     const song = this.current;
     if (!song) return;
-    this.transcoding = forceTranscode || this.needsTranscode(song);
+    this.local = !fromNas && Boolean(this.saved?.has(song.id));
+    this.transcoding = !this.local && (forceTranscode || this.needsTranscode(song));
     this.offset = 0;
     this.reported = { started: false, counted: false };
-    this.audio.src = this.source();
+    const link = this.local && this.saved.link(song.id);
+    if (this.local && !link) this.loadSaved(song);
+    else this.audio.src = link || this.source();
     if (autoplay) this.start();
     else this.audio.pause();
+    this.saved?.prepare(song, this.queue[this.index + 1] || (this.repeat === "all" ? this.queue[0] : null));
     this.describe(song);
     this.emit("track");
+  }
+
+  // The saved copy has to be read first; pressing pause or skipping meanwhile counts.
+  async loadSaved(song) {
+    this.audio.removeAttribute("src");
+    this.audio.load(); // silences the previous song
+    const queue = this.queue;
+    const index = this.index;
+    const link = await this.saved.load(song.id);
+    if (this.queue !== queue || this.index !== index || !this.local || this.audio.hasAttribute("src")) return;
+    const autoplay = !this.audio.paused;
+    if (!link) return this.load({ autoplay, fromNas: true });
+    this.audio.src = link;
+    if (autoplay) this.start();
   }
 
   start() {
@@ -225,7 +259,28 @@ export class Player extends EventTarget {
   recover() {
     const song = this.current;
     if (!song || !this.audio.hasAttribute("src")) return;
+    if (this.local) return this.load({ fromNas: true });
     if (!this.transcoding) return this.load({ forceTranscode: true });
+    if (this.saved?.size) return this.skipToSaved(song);
+    this.giveUp(song);
+  }
+
+  // Without the NAS, carry on with the next song that is on this device.
+  async skipToSaved(song) {
+    const reachable = await this.client.ping().then(
+      () => true,
+      (error) => !(error instanceof TypeError || /HTTP 50[234]/.test(error?.message))
+    );
+    if (this.current !== song) return;
+    if (reachable) return this.giveUp(song);
+    const ahead = this.queue.findIndex((item, i) => i > this.index && this.saved.has(item.id));
+    const next = ahead < 0 && this.repeat === "all" ? this.queue.findIndex((item) => this.saved.has(item.id)) : ahead;
+    this.emit("unreachable", { skip: next >= 0 });
+    if (next >= 0) this.jump(next);
+    else this.emit("state");
+  }
+
+  giveUp(song) {
     this.failures += 1;
     const skip = this.failures < 3 && this.index + 1 < this.queue.length;
     this.emit("failed", { song, skip });

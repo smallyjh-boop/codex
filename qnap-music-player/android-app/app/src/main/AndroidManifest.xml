@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <!-- "Open Tailscale" when the NAS cannot be reached away from home. -->
+        <package android:name="com.tailscale.ipn" />
+    </queries>
+
+    <!-- Cleartext: a NAS on the home network, or inside the Tailscale tunnel, is plain http. -->
+    <application
+        android:name=".MusicApp"
+        android:allowBackup="false"
+        android:icon="@drawable/ic_launcher"
+        android:label="QNAP Music"
+        android:theme="@style/Theme.QnapMusic"
+        android:usesCleartextTraffic="true">
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

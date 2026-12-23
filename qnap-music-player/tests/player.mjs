@@ -15,8 +15,8 @@ const check = (name, ok, detail = "") =>
   results.push({ name, status: ok ? "PASS" : "FAIL", ...(ok ? {} : { detail: String(detail) }) });
 
 // Each group has its own server and browser context, so groups run in parallel.
-async function group(name, port, contextOptions, run) {
-  const server = startMockSubsonic(port, { extraSongs: EXTRA });
+async function group(name, port, { mock, ...contextOptions }, run) {
+  const server = startMockSubsonic(port, { extraSongs: EXTRA, ...mock });
   const context = await browser.newContext({ viewport: { width: 1366, height: 800 }, ...contextOptions });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
@@ -48,7 +48,13 @@ async function group(name, port, contextOptions, run) {
       await page.fill("#password", password);
       await page.setChecked("#remember-login", remember);
       await page.click("#login-submit");
+      if (user === "demo" && password === "demo") {
+        await page.locator('[data-view="songs"]').click({ timeout: 3000 }).catch(() => {}); // rejected addresses stay on the login page
+      }
     },
+    view: (name) => page.click(`[data-view="${name}"]`),
+    toast: (value) =>
+      page.waitForFunction((text) => document.querySelector("#toast").textContent.includes(text), value),
     ready: () => t.count("3,007 首"),
     fits: () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
   };
@@ -184,7 +190,7 @@ await Promise.all([
     await t.search("没有这首歌", "0 首");
     check("无结果时有提示且按钮停用", await page.locator("#play-list").isDisabled());
     await t.search("<img", "1 首");
-    check("歌名里的特殊字符按文字显示", (await page.locator("#song-list img").count()) === 0);
+    check("歌名里的特殊字符按文字显示", (await page.locator('#song-list img[src="x"]').count()) === 0);
     await t.search("bulk", "3,000 首");
     await page.click('.columns [data-sort="title"]');
     const up = (await t.titles())[0];
@@ -269,6 +275,9 @@ await Promise.all([
     await page.click("#open-menu");
     await page.selectOption("#quality", "128");
     await page.click("#menu .primary");
+    await page.click("#open-menu");
+    await page.uncheck("#endless");
+    await page.click("#menu .primary");
     await t.search("night", "2 首");
     await page.click("#play-list");
     await t.playing("Lights");
@@ -311,6 +320,15 @@ await Promise.all([
     await page.click("#play");
     check("可以暂停", await page.evaluate(() => document.querySelector("#audio").paused));
 
+    await page.waitForTimeout(700); // the queue is saved shortly after a change
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector("#player-title").textContent === "Lossless Ape");
+    check(
+      "再次打开时恢复上次的歌和位置，等待播放",
+      /^0:3/.test(await t.text("#time")) && (await page.evaluate(() => document.querySelector("#audio").paused)),
+      await t.text("#time")
+    );
+
     await t.search("broken", "1 首");
     await page.click("#play-list");
     await t.playing("Broken Original");
@@ -350,8 +368,339 @@ await Promise.all([
     await page.waitForFunction(() => navigator.serviceWorker.controller);
     await t.context.setOffline(true);
     await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator("#offline").waitFor();
+    check(
+      "断网时仍能打开并浏览列表，且说明原因",
+      (await t.text("#offline-text")).includes("Tailscale") && (await t.text("#count")) === "3,007 首"
+    );
+    check("提示条无横向滚动", await t.fits());
+    await t.context.setOffline(false);
+    await page.locator("#offline-retry").tap();
+    await page.locator("#offline").waitFor({ state: "hidden" });
+    check("恢复网络后重试即可", true);
+  }),
+
+  group("缓存", 4181, { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }, async (t) => {
+    const { page, server } = t;
+    const toast = (text) =>
+      page.waitForFunction((value) => document.querySelector("#toast").textContent.includes(value), text);
+    await page.evaluate(() => localStorage.setItem("qmp.endless", "off"));
+    await t.login();
+    await t.ready();
+    await t.search("format artist", "3 首");
+    await page.locator("#select-all").tap();
+    check("选中后可以缓存，按钮不撑宽页面", (await page.locator("#save-selection").isVisible()) && (await t.fits()));
+    await page.locator("#save-selection").tap();
+    await toast("已缓存 2 首。1 首没有成功。");
+    check(
+      "浏览器放不了的格式缓存成 mp3",
+      server.streamRequests.filter((r) => r.id === "song-ape").every((r) => r.format === "mp3" && r.maxBitRate === "320")
+    );
+    await t.search("night", "2 首");
+    await page.locator("#select-all").tap();
+    await page.locator("#save-selection").tap();
+    await toast("已缓存 2 首");
+    await page.fill("#search", "");
+    await page.locator("#only-saved").tap();
+    await t.count("4 首");
+    check("只看已缓存的歌，并有标记", (await page.locator("#song-list .saved").count()) === 4);
+
+    await t.search("night", "2 首");
+    server.streamRequests.length = 0;
+    await page.locator("#play-list").tap();
+    await t.playing("Lights");
+    await t.playing("Road");
+    check("已缓存的歌从本机播放，不再下载", server.streamRequests.length === 0, JSON.stringify(server.streamRequests));
+    await page.fill("#search", "");
+    await page.locator("#only-saved").tap();
+    await t.ready();
+
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await page.waitForTimeout(700);
+    await t.context.setOffline(true);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator("#offline-saved").tap();
+    await t.count("4 首");
+    check("断网重开后能只看已缓存", await t.fits());
+    await t.search("lights", "1 首");
+    await page.locator("#song-list .title").tap();
+    await t.playing("Lights");
+    check("断网时能放已缓存的歌", true);
+    await page.fill("#search", "");
+    await page.locator("#only-saved").tap();
+    await t.search("test artist", "3 首");
+    await page.selectOption("#sort", "duration");
+    await page.locator("#song-list .title").filter({ hasText: "Sunrise" }).tap();
+    await page.waitForFunction(() => /先放已缓存|后面没有已缓存/.test(document.querySelector("#toast").textContent));
+    check("断网时没缓存的歌会跳到已缓存的", true);
+    await t.context.setOffline(false);
+    await page.locator("#offline-retry").tap();
+    await page.locator("#offline").waitFor({ state: "hidden" });
+
+    await t.search("lights", "1 首");
+    await page.locator("#select-all").tap();
+    check("选中的都已缓存时按钮变成删除", (await t.text("#save-selection")) === "删除缓存");
+    await page.locator("#save-selection").tap();
+    await toast("已删除 1 首");
+    check("删除后标记消失", (await page.locator("#song-list .saved").count()) === 0);
+
+    // 3,000 songs without a known bitrate look like lossless files.
+    server.streamDelay = 300;
+    await t.search("bulk", "3,000 首");
+    await page.locator("#select-all").tap();
+    await page.locator("#save-selection").tap();
+    await page.locator("#saving").waitFor();
+    check("缓存时显示进度", (await t.text("#saving-text")).includes("/ 3,000 首") && (await t.fits()));
+    await page.locator("#saving-stop").tap();
+    await page.locator("#saving").waitFor({ state: "hidden" });
+    await page.waitForTimeout(500);
+    const after = server.streamRequests.length;
+    await page.waitForTimeout(500);
+    check("可以停止缓存", server.streamRequests.length === after);
+
+    await t.search("bulk", "3,000 首");
+    await page.locator("#select-all").tap();
+    await page.locator("#save-selection").tap();
+    await page.locator("#saving").waitFor();
+    await page.waitForTimeout(400);
+    await page.reload();
+    await page.locator("#saving").waitFor();
+    check("中途关掉页面，下次接着缓存", /\/ 2,9\d\d 首/.test(await t.text("#saving-text")), await t.text("#saving-text"));
+
+    await page.locator("#open-menu").tap();
+    check("设置里显示缓存了多少", /已缓存 \d+ 首 · \d+ MB/.test(await t.text("#saved-status")), await t.text("#saved-status"));
+    await page.locator("#saved-clear").tap();
+    await page.locator("#saved-clear").tap();
+    await toast("本机缓存已删除");
+    await page.locator("#menu .primary").tap();
+    check("删除缓存要点两次确认，删完清零", (await t.text("#saved-status")).includes("还没有") );
+    check("设置页无横向滚动（缓存）", await t.fits());
+  }),
+
+  group("推荐", 4182, { mock: { extraSongs: 0 } }, async (t) => {
+    const { page, server } = t;
+    // 60 songs by 12 artists; the listener likes 民谣 by 歌手1 and never skips it.
+    for (let i = 0; i < 60; i += 1) {
+      const liked = i % 12 === 1;
+      server.songs.push({
+        ...server.songs[0], id: `r-${i}`, title: `推荐歌 ${i}`, artist: `歌手${i % 12}`, artists: [{ name: `歌手${i % 12}` }],
+        album: `辑${i % 12}`, albumId: `r-album-${i % 12}`, genres: [{ name: i % 12 < 4 ? "民谣" : "电子" }], year: i % 2 ? 1994 : 2015, duration: 200,
+        playCount: liked && i < 30 ? 9 : 0, played: liked && i < 30 ? "2026-10-01T00:00:00Z" : undefined, created: "2025-01-01T00:00:00Z"
+      });
+    }
+    await page.fill("#username", "demo");
+    await page.fill("#password", "demo");
+    await page.click("#login-submit");
+    await page.locator("#today").waitFor();
+    check("登录后先看到今日推荐，并说明理由", (await t.text("#today p")).includes("歌手1"), await t.text("#today p"));
+    const shelves = await page.locator("#shelves .title b").allTextContents();
+    check("有“你可能喜欢”等推荐", shelves.includes("你可能喜欢") && shelves.includes("歌手1"), shelves);
+    await page.waitForTimeout(500);
+    const shared = [...server.playlists.values()].find((list) => list.name === "今日推荐");
+    check("今日推荐存到 NAS，各设备一致", shared?.ids.length >= 40 && /^qnap-music \d{4}-\d\d-\d\d$/.test(shared.comment), JSON.stringify(shared));
+    await page.locator('#today [data-act="open"]').click();
+    const listed = await t.titles();
+    check("打开后是普通歌曲列表，按推荐的顺序", listed.length > 10 && listed[0] === server.songs.find((s) => s.id === shared.ids[0]).title, listed);
+    await page.reload();
+    await t.view("home");
+    await page.locator('#today [data-act="open"]').click();
+    check("同一天重开，推荐不变", (await t.titles()).join() === listed.join());
+
+    await t.view("home");
+    await page.fill("#ask", "90年代 民谣 5首 没听过的");
+    await page.press("#ask", "Enter");
+    const asked = (await t.titles()).map((title) => server.songs.find((s) => s.title === title));
+    check(
+      "一句话生成：年代、类型、数量、没听过",
+      asked.length === 5 && asked.every((s) => s.year === 1994 && s.genres[0].name === "民谣" && !s.playCount),
+      JSON.stringify(asked.map((s) => s.title))
+    );
+    await page.click("#save-as-list");
+    await page.fill("#list-name", "老民谣");
+    await page.press("#list-name", "Enter");
+    await t.toast("已存成歌单");
+    check("推荐结果可存成歌单", [...server.playlists.values()].some((list) => list.name === "老民谣" && list.ids.length === 5));
+    await t.view("home");
+    await page.fill("#ask", "半小时 像歌手1");
+    await page.press("#ask", "Enter");
+    const half = await page.locator("#song-list .number:not(.wide)").allTextContents();
+    check("按时长生成", half.length >= 8 && half.length <= 10, half.length);
+    await t.view("home");
+    await page.fill("#ask", "喀秋莎");
+    await page.press("#ask", "Enter");
+    await t.toast("没找到");
+    check("曲库里没有时说清楚", true);
+
+    await t.search("推荐歌 13", "1 首");
+    await page.locator("#song-list .title").click();
+    await t.playing("推荐歌 13");
+    await page.click("#open-queue");
+    check("放完前自动接上相近的歌", Number((await t.text("#queue-count")).match(/\d+/)[0]) > 5, await t.text("#queue-count"));
+    await page.click("#queue-close");
+    await page.click("#player-open");
+    check("播放页可展开", await page.locator("#dislike").isVisible());
+    await page.click("#dislike");
+    await page.waitForFunction(() => document.querySelector("#player-title").textContent !== "推荐歌 13");
+    check("“不想听”记到 NAS 并跳过", server.songs.find((s) => s.title === "推荐歌 13").userRating === 1);
+    const now = await t.text("#player-title");
+    await page.click("#similar");
+    check("相似歌曲", (await t.text("#active-filters")).includes(now) && !(await t.titles()).includes("推荐歌 13"));
+  }),
+
+  group("歌单", 4183, { mock: { folders: 2, extraSongs: 5 } }, async (t) => {
+    const { page, server } = t;
+    await t.login();
+    await t.count("12 首");
+    await page.click('[data-facet="folder"]');
+    check("多个目录时可按目录筛选", (await page.locator("#facet-list b").allTextContents()).sort().join() === "目录 1,目录 2");
+    await page.locator("#facet-list .title").filter({ hasText: "目录 2" }).click();
+    await t.count("6 首");
+    await page.click("[data-clear]");
+    await t.search("test artist", "3 首");
+    await page.click("#select-all");
+    await page.click("#add-to-list");
+    await page.fill("#list-name", "跑步");
+    await page.press("#list-name", "Enter");
+    await t.toast("已存成歌单");
+    const list = () => [...server.playlists.values()].find((item) => item.name !== "今日推荐");
+    check("选中的歌可以新建歌单", list().name === "跑步" && list().ids.length === 3);
+    await t.search("format", "3 首");
+    await page.locator("#song-list .tick input").first().click();
+    await page.click("#add-to-list");
+    await page.locator("#pick-lists button").click();
+    await t.toast("已加到“跑步” 1 首");
+    await t.search("lights", "1 首");
+    await page.click("#select-all");
+    await page.click("#add-to-list");
+    await page.locator("#pick-lists button").click();
+    await t.toast("里已经有了");
+    check("加到已有歌单，重复的不加", list().ids.length === 4);
+
+    await t.view("lists");
+    check("歌单页列出名字和数量", /跑步.*4 首/.test((await page.locator(".list-row").allInnerTexts()).join().replace(/\s+/g, " ")));
+    await page.locator(".list-row .title").click();
+    await t.count("4 首");
+    await page.locator("#song-list .tick input").nth(1).click();
+    const gone = (await t.titles())[1];
+    await page.click("#take-from-list");
+    await t.count("3 首");
+    check("从歌单移出", list().ids.length === 3 && !(await t.titles()).includes(gone));
+    await page.click("#play-list");
+    await page.waitForFunction(() => document.querySelector("#audio").currentTime > 0.05);
+    check("歌单可整张播放", true);
+
+    // Another device adds a song.
+    list().ids.push("bulk-1");
+    list().changed = "elsewhere";
+    await page.reload();
+    await t.view("lists");
+    await page.waitForFunction(() => document.querySelector(".list-row")?.innerText.includes("4 首"));
+    check("别的设备改了歌单会同步过来", true);
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await t.context.setOffline(true);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator(".list-row .title").waitFor();
+    check("断网也能打开歌单", true);
+    await t.context.setOffline(false);
+    await page.reload();
+    await page.locator('[data-act="edit"]').click();
+    await page.fill("#list-name", "晨跑");
+    await page.press("#list-name", "Enter");
+    await t.toast("已改名");
+    check("改名", list().name === "晨跑");
+    await page.locator('[data-act="edit"]').click();
+    await page.click("#list-delete");
+    await page.click("#list-delete");
+    await t.toast("歌单已删除");
+    check("删除歌单要确认，歌还在", !list() && server.songs.length === 12);
+  }),
+
+  group("安卓 App", 4180, { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }, async (t) => {
+    const { page } = t;
+    await t.context.addInitScript({ path: new URL("./fake-phone.js", import.meta.url).pathname });
+    await page.reload();
+    const calls = (name) =>
+      page.evaluate((n) => window.fakePhone.calls.filter((c) => c[0] === n).map((c) => c.slice(1)), name);
+    const shows = (title, button) =>
+      page.waitForFunction(
+        ([a, b]) =>
+          document.querySelector("#player-title").textContent === a &&
+          document.querySelector("#play").getAttribute("aria-label") === b,
+        [title, button]
+      );
+    await page.evaluate(() => localStorage.setItem("qmp.endless", "off"));
+    await t.login();
     await page.locator("#login-error").waitFor();
-    check("断网时仍能打开并说明原因", (await t.text("#login-error")).includes("连不上服务器"));
+    check("App 登录要求填 NAS 地址", (await t.text("#login-error")).includes("至少填一个"));
+    await page.fill("#address-home", "坏地址");
+    await t.login();
+    await page.waitForFunction(() => document.querySelector("#login-error").textContent.includes("在家的地址不对"));
+    check("地址写错时说明是哪一个", true);
+    await page.fill("#address-home", "192.168.1.10");
+    await page.fill("#address-away", "100.81.34.58");
+    check("App 登录页无横向滚动", await t.fits());
+    await t.login();
+    await t.ready();
+    check("令牌交给手机，密码不交", !JSON.stringify(await calls("setAuth")).includes("demo\",\"demo"));
+
+    await t.search("night", "2 首");
+    await page.locator("#play-list").tap();
+    await shows("Lights", "暂停");
+    const [[queue, index]] = await calls("setQueue");
+    check("播放时把整个队列交给手机", JSON.parse(queue).length === 2 && index === 0, queue);
+    await page.evaluate(() => window.fakePhone.advance());
+    await shows("Road", "暂停");
+    check("手机在后台切歌后界面跟着变", true);
+    await page.evaluate(() => window.fakePhone.stale());
+    await page.waitForTimeout(100);
+    check("过期的状态不会让界面跳回去", (await t.text("#player-title")) === "Road");
+    check("切歌不重复发送队列", (await calls("setQueue")).length === 1);
+    await page.locator("#play").tap();
+    await shows("Road", "播放");
+    check("界面可以暂停手机播放", (await calls("pause")).length === 1);
+
+    await page.locator("#player-open").tap();
+    check("手机播放页无横向滚动", await t.fits());
+    await page.locator("#shuffle").tap();
+    check("返回键收起播放页", await page.evaluate(() => window.qnapBack()));
+    await page.reload();
+    await shows("Road", "暂停");
+    check("重新打开 App 自动接着放", (await calls("play")).length === 1);
+    check("重新打开 App 记得随机开关", (await page.getAttribute("#shuffle", "aria-pressed")) === "true");
+    await page.locator("#open-menu").tap();
+    check("设置里显示两个地址的状态", /使用中 · 5 毫秒/.test(await t.text("#route-home")) && (await t.text("#route-away")) === "连不上");
+    await page.locator("#autoplay").uncheck();
+    check("设置页无横向滚动", await t.fits());
+    check("返回键先关闭设置", (await page.evaluate(() => window.qnapBack())) && !(await page.evaluate(() => window.qnapBack())));
+    await page.reload();
+    await shows("Road", "播放");
+    await page.waitForTimeout(200);
+    check("关闭自动播放后只恢复不出声", !(await calls("play")).length);
+
+    await t.search("night", "2 首");
+    await page.locator("#select-all").tap();
+    await page.locator("#save-selection").tap();
+    await page.waitForFunction(() => document.querySelector("#toast").textContent.includes("已缓存 2 首"));
+    const [[songs, rate]] = await calls("save");
+    check("App 里由手机下载缓存", JSON.parse(songs).length === 2 && rate === 320);
+    await page.locator("#select-all").tap();
+    check("App 选中后按钮不撑宽页面", await t.fits());
+    await page.locator("#save-on-watch").tap();
+    await page.waitForFunction(() => document.querySelector("#toast").textContent.includes("已发给手表"));
+    check("App 里可以把选中的歌发到手表", JSON.parse((await calls("saveOnWatch"))[0][0]).length === 2);
+    await page.locator("#only-saved").tap();
+    await t.count("2 首");
+    check("App 里可只看已缓存", (await page.locator("#song-list .saved").count()) === 2);
+
+    await page.evaluate(() => window.fakePhone.network({ active: "none" }));
+    await page.locator("#offline-tailscale").tap();
+    check("连不上时可一键打开 Tailscale", (await calls("openTailscale")).length === 1);
+    await page.evaluate(() => window.fakePhone.network({ active: "away" }));
+    await page.locator("#offline").waitFor({ state: "hidden" });
+    check("换到 Tailscale 后提示自动消失", (await t.text("#route")) === "Tailscale");
+    await page.locator("#open-menu").tap();
+    await page.locator("#logout").tap();
+    check("退出时手机也停止并清除账号", (await calls("logout")).length === 1 && (await calls("clearSaved")).length === 1);
   })
 ]);
 

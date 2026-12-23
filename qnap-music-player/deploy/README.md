@@ -2,9 +2,8 @@
 
 目标：QNAP TS-453D，Intel Celeron J4125（x86_64），QTS 5.211.3683，使用 `amd64` 镜像。
 
-本流程已在 Docker 29 + Compose 上用真实 `deluan/navidrome:0.65.0` 跑通：
-建管理员 → 扫描 → Web 登录 → 专辑 → 播放 → 拖动进度（HTTP 206）→ 搜索 → 封面，
-以及 Navidrome 容器重启后代理仍可用。尚未在真实 QNAP 上验证。
+一个容器装下全部：播放器网页、曲库、转码。本流程已在 Docker 29 上实测：首次建账号、
+自动加目录、扫描、播放和拖动各种格式、重启、从旧的两容器版本升级。尚未在真实 QNAP 上验证。
 
 ## 0. 前置条件
 
@@ -28,7 +27,7 @@ git clone <本仓库地址> src          # 或在电脑上 scp 整个 qnap-music
 cd src/qnap-music-player/deploy
 ```
 
-`web` 镜像会在 NAS 上构建，需要能拉取 `nginx:1.27-alpine` 和 `deluan/navidrome`。
+镜像在 NAS 上构建，需要能拉取 `golang:1.24-alpine` 和 `deluan/navidrome:0.65.0`，第一次要几分钟。
 
 ## 2. 准备目录与权限
 
@@ -54,42 +53,38 @@ vi .env
 
 | 变量 | 说明 |
 |---|---|
-| `MUSIC_DIR` | 音乐共享目录的绝对路径，如 `/share/Music` |
-| `DATA_DIR` | Navidrome 数据库目录，如 `/share/Container/qnap-music/data` |
-| `WEB_PORT` | **播放器**端口，默认 `18090`。**不要用 8080**：QTS 管理界面默认占用 8080。启动前先检查是否被占用（见下） |
-| `NAVIDROME_PORT` | Navidrome 原生界面与 Subsonic API，默认 `4533` |
+| `MUSIC_DIR` | 音乐目录的绝对路径，如 `/share/Music` |
+| `MUSIC_DIR_2` ～ `MUSIC_DIR_8` | 可选，更多音乐目录 |
+| `DATA_DIR` | 账号、收藏、歌单、播放次数，如 `/share/Container/qnap-music/data` |
+| `WEB_PORT` | 播放器端口，默认 `18090`。**不要用 8080**：QTS 管理界面默认占用 |
 | `PUID` / `PGID` | 第 2 步查到的 uid/gid |
 
 检查端口是否空闲（没有输出就是空闲）：
 
 ```sh
-netstat -tln | grep -E ':(18090|4533) '
+netstat -tln | grep -E ':18090 '
 ```
 
-被占用就在 `.env` 换一个，例如 `WEB_PORT=18190`；4533 被占用则改 `NAVIDROME_PORT`。
+被占用就在 `.env` 换一个，例如 `WEB_PORT=18190`。
 
 ## 4. 启动
 
 ```sh
-docker compose up -d --build
+docker compose up -d --build --remove-orphans
 docker compose ps
-docker compose logs -f navidrome    # 观察首次扫描，Ctrl+C 退出
+docker compose logs -f music        # 看运行情况，Ctrl+C 退出
 ```
 
-## 5. 首次初始化（必须先做）
+## 5. 第一次打开
 
-1. 浏览器打开 **`http://NAS-IP:4533`**（Navidrome 原生界面），创建管理员账号。
-   播放器不能创建管理员，所以这一步必须在 4533 完成。
-2. 等待首次扫描结束（大曲库可能要几十分钟，日志会显示进度）。
-3. 建议在 Navidrome 的“用户”里另建一个普通账号给手机使用。
+浏览器打开 `http://NAS-IP:18090`，按提示定一个用户名和密码，就会直接进入并开始扫描。
+启动后请马上做这一步：谁先打开，谁就建立管理员账号。
+
+大曲库第一次扫描可能要几十分钟，期间可以先听已扫到的歌。
+
+给家人单独开账号：设置 → 账号管理。每个人的收藏、歌单、推荐互不影响。
 
 ## 6. 测试
-
-打开播放器（电脑、手机浏览器都可以），用第 5 步的账号登录：
-
-```text
-http://NAS-IP:18090
-```
 
 - [ ] 登录后直接看到全部歌曲
 - [ ] 点歌手 / 类型 / 专辑 / 年代，列表立即只剩对应的歌；勾选框可多选，分类可叠加
@@ -97,6 +92,25 @@ http://NAS-IP:18090
 - [ ] “全选”或勾选几首后，可播放所选、下一首播放、加入队列、收藏；电脑上按住 Shift 可连选
 - [ ] APE、DSD、WMA 等格式能播放（自动转码），进度条能拖动
 - [ ] 右上角设置里的“更新曲库”能找到新拷入的歌
+
+### 多个音乐目录
+
+在 `.env` 里填 `MUSIC_DIR_2=/share/另一个目录`（最多到 `MUSIC_DIR_8`），执行
+`docker compose up -d`，重启后自动加入并扫描。播放器里会多出“目录”筛选，设置里能看到
+每个目录有多少首。
+
+从配置里去掉一个目录不会删它的播放记录，重新填回来就恢复。
+
+### 歌曲格式
+
+实测能放（5 秒以上的样本都测了拖动；APE、TAK、RealAudio 的样本太短，拖动没测到）：MP3、FLAC、APE、WAV、WMA、M4A/AAC、ALAC、OGG、Opus、AIFF、DSD（DSF、DFF）、
+WavPack、TTA、Musepack、MKA、WebM、MP2、TAK、AU、CAF、RealAudio、DTS、AC3。
+设备自己放不了的，由 NAS 转成 MP3（最高 320k）。
+
+**整轨 + CUE**（一个大 APE/FLAC 配一个 .cue）会自动拆成一首首歌，不改动也不复制原文件，
+国标编码的中文 CUE 也认。它们归在“整轨与特殊格式”目录下。
+
+放不了的：SACD 的 ISO 镜像、OptimFROG，以及网易云、QQ 音乐等加密下载的文件（ncm、qmc、mgg）。
 
 ### 可选：Feishin
 
@@ -115,11 +129,20 @@ http://NAS-IP:18090
 - 日常增量扫描（`ND_SCANSCHEDULE: 1h`）只处理变化的文件夹，5 万首无变化时约 1 秒。
 - 想在真实 NAS 上复测，用 `tests/scale/`（独立的测试库，不要指向真实曲库）。
 
-## 7. Android 端点
+## 7. 手机
 
-安装 [Tempus](https://github.com/eddyizm/tempus/releases)（开源，有中文；选 `app-tempus`
-的 64 位 release APK），服务器地址填 `http://NAS-IP:4533`，账号同上。
-在外网时手机开启 Tailscale，地址改为 `http://<NAS 的 Tailscale IP>:4533`。
+手机先装 Tailscale 并登录（在家只用局域网可以不装）。
+
+**iPhone / iPad**：Safari 打开 `http://<NAS 的 Tailscale IP>:18090`，登录后点
+“分享 → 添加到主屏幕”。
+
+**安卓、手表、电脑**：App 在 `android-app/` 和 `desktop/`，还没有正式签名；之前可以同样
+用浏览器打开上面的地址。App 登录时填两个地址：
+
+- 在家：`192.168.x.x:18090`
+- 在外面：`<NAS 的 Tailscale IP>:18090`
+
+之后自动切换，见 [手机客户端方案](../04-手机客户端方案.md)。
 
 ## 8. 远程访问：Tailscale Serve
 
@@ -130,23 +153,23 @@ tailscale serve --bg 18090
 tailscale serve status
 ```
 
-用生成的 `https://nas-name.tailnet-name.ts.net` 从外网手机访问。不要把 QNAP 管理界面或 4533 端口直接映射到公网。
+用生成的 `https://nas-name.tailnet-name.ts.net` 从外网手机访问。不要把 QNAP 管理界面或 18090 端口直接映射到公网。
 
 ## 故障排查
 
 | 现象 | 处理 |
 |---|---|
 | `port is already allocated` / `address already in use` | 端口被占用，用上面的 `netstat` 找空闲端口，在 `.env` 改 `WEB_PORT` 后重新 `docker compose up -d` |
-| Navidrome 日志 `permission denied` 写 `/data` | `DATA_DIR` 所有者与 `PUID`/`PGID` 不一致，重新 `chown` |
-| 登录成功但首页无专辑 | 扫描尚未完成；看 `docker compose logs navidrome` |
+| 日志里说数据目录不能写 | `DATA_DIR` 所有者与 `PUID`/`PGID` 不一致，重新 `chown` |
+| 登录成功但没有歌 | 扫描尚未完成；看 `docker compose logs music` |
 | 部分歌曲缺失 | 该账号对文件无读权限，或格式不被支持 |
-| 登录提示“用户名或密码错误” | 先确认能在 `:4533` 用同一账号登录 |
-| 更新代码后页面没变 | 浏览器强制刷新；Service Worker 已改为网络优先 |
+| 登录提示“用户名或密码错误” | 管理员可在 设置 → 账号管理 里给别人改密码 |
+| 更新代码后页面没变 | 浏览器强制刷新；网页先用缓存打开，新版在第二次打开时生效 |
 
 ## 升级与回滚
 
 1. 备份 `DATA_DIR`。
-2. 修改 `.env` 中 `NAVIDROME_IMAGE` 为新版本号（不要用 `latest`）。
-3. `docker compose pull && docker compose up -d --build`。
+2. 更新代码（`git pull`）。
+3. `docker compose up -d --build --remove-orphans`。
 4. 回归第 6 步清单。
-5. 有问题就把版本号改回去，恢复 `DATA_DIR` 备份后重启。
+5. 有问题就退回原来的代码版本，恢复 `DATA_DIR` 备份后重启。

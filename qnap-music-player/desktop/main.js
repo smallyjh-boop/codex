@@ -1,0 +1,145 @@
+// QNAP Music for the PC: the web player in its own window, with the pages
+// packed in, two NAS addresses, media keys, and music that goes on in the tray.
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, net, protocol, session, shell } = require("electron");
+const fs = require("node:fs");
+const path = require("node:path");
+const { Network } = require("./network.js");
+
+// Reserved name that exists only inside this app. An https address makes the
+// page behave as on a normal website (saved songs, media controls).
+const ORIGIN = "https://qnap-music.invalid";
+const PAGES = app.isPackaged ? path.join(__dirname, "web") : path.join(__dirname, "..", "web");
+const TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".webmanifest": "application/manifest+json"
+};
+
+if (process.env.QNAP_MUSIC_DATA) app.setPath("userData", process.env.QNAP_MUSIC_DATA); // for tests
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+Menu.setApplicationMenu(null);
+
+let window;
+let tray;
+let quitting = false;
+let network;
+
+const show = () => {
+  window.show();
+  if (window.isMinimized()) window.restore();
+  window.focus();
+};
+
+async function fromApp(pathname) {
+  const file = path.normalize(path.join(PAGES, decodeURIComponent(pathname === "/" ? "/index.html" : pathname)));
+  const type = TYPES[path.extname(file)];
+  if (!file.startsWith(PAGES + path.sep) || !type) return new Response("", { status: 404 });
+  try {
+    return new Response(await fs.promises.readFile(file), {
+      headers: { "Content-Type": type, "Cache-Control": "no-cache" }
+    });
+  } catch {
+    return new Response("", { status: 404 });
+  }
+}
+
+async function fromNas(request, url) {
+  const headers = {};
+  for (const name of ["accept", "range", "if-range"]) {
+    const value = request.headers.get(name);
+    if (value) headers[name] = value;
+  }
+  try {
+    return await network.request(url.pathname + url.search, { headers, signal: request.signal });
+  } catch {
+    return new Response("NAS unreachable", { status: 504 });
+  }
+}
+
+function createWindow() {
+  window = new BrowserWindow({
+    width: 1200,
+    height: 780,
+    minWidth: 380,
+    minHeight: 480,
+    backgroundColor: "#121411",
+    icon: path.join(__dirname, "icon.ico"),
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      backgroundThrottling: false // the next song starts on time while hidden
+    }
+  });
+  window.loadURL(`${ORIGIN}/index.html`);
+  // Only the packed pages may run here.
+  window.webContents.on("will-navigate", (event, url) => {
+    if (!url.startsWith(`${ORIGIN}/`)) event.preventDefault();
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // Closing the window keeps the music; "退出" in the tray stops it.
+  window.on("close", (event) => {
+    if (quitting || !tray) return;
+    event.preventDefault();
+    window.hide();
+  });
+}
+
+function createTray() {
+  try {
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, "icon.ico")));
+  } catch {
+    return; // no tray on this system: closing the window quits
+  }
+  tray.setToolTip("QNAP Music");
+  tray.on("click", show);
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "打开 QNAP Music", click: show },
+      { label: "退出", click: () => app.quit() }
+    ])
+  );
+}
+
+function openTailscale() {
+  const windowsApp = path.join(process.env.ProgramFiles || "C:\\Program Files", "Tailscale", "tailscale-ipn.exe");
+  if (process.platform === "win32" && fs.existsSync(windowsApp)) shell.openPath(windowsApp);
+  else shell.openExternal("https://tailscale.com/download");
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", show);
+  app.on("before-quit", () => (quitting = true));
+  app.on("window-all-closed", () => app.quit());
+  app.whenReady().then(() => {
+    app.setAppUserModelId("dev.qnapmusic");
+    const outside = (url, options) => net.fetch(url, { ...options, credentials: "omit", bypassCustomProtocolHandlers: true });
+    const send = () => window?.webContents.send("network", JSON.stringify(network.state()));
+    network = new Network(path.join(app.getPath("userData"), "nas.json"), outside, send);
+
+    protocol.handle("https", (request) => {
+      const url = new URL(request.url);
+      if (url.origin !== ORIGIN) return new Response("", { status: 403 });
+      return url.pathname.startsWith("/rest/") ? fromNas(request, url) : fromApp(url.pathname);
+    });
+    session.defaultSession.setPermissionRequestHandler((_contents, permission, allow) =>
+      allow(permission === "persistent-storage")
+    );
+
+    ipcMain.on("network", (event) => (event.returnValue = JSON.stringify(network.state())));
+    ipcMain.on("setAddresses", (event, home, away) => {
+      event.returnValue = JSON.stringify(network.setAddresses(home, away));
+    });
+    ipcMain.on("recheck", () => network.check().then(send));
+    ipcMain.on("openTailscale", openTailscale);
+
+    createTray();
+    createWindow();
+    network.check().then(send);
+    // Notices a move between home and elsewhere, or Tailscale being switched on.
+    setInterval(() => network.check(), 30_000);
+  });
+}

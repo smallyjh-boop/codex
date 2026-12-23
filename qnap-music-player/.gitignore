@@ -9,3 +9,12 @@ android/build/
 android/.flutter-plugins
 android/.flutter-plugins-dependencies
 android/android/.gradle/
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+demo/node_modules/
+demo/dist/
+desktop/node_modules/
+desktop/dist/
+android-app/*/build/

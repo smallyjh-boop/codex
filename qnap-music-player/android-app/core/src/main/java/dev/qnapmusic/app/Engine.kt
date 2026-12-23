@@ -1,0 +1,381 @@
+package dev.qnapmusic.app
+
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import java.io.File
+import java.util.concurrent.Executors
+import org.json.JSONObject
+
+/**
+ * Plays the queue without needing the screen: next song, repeat, converting
+ * formats, switching network, play counts and remembering the position.
+ *
+ * ExoPlayer only ever holds the current and the following song, so a queue of
+ * 50,000 songs costs nothing. Everything here runs on the main thread.
+ */
+@OptIn(UnstableApi::class)
+class Engine(
+    context: Context,
+    private val network: Network,
+    private val account: Account,
+    private val saved: SavedSongs
+) : Player.Listener {
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    private val prefs = context.getSharedPreferences("player", Context.MODE_PRIVATE)
+    private val queueFile = File(context.filesDir, "queue.json")
+
+    // Saved songs are plain files; everything else comes from the NAS.
+    val dataSources: DataSource.Factory = DefaultDataSource.Factory(context, NasDataSource.Factory(network))
+    val exo: ExoPlayer = ExoPlayer.Builder(context)
+        .setMediaSourceFactory(
+            // Converted MP3 files carry no index; their fixed bitrate is enough to seek.
+            DefaultMediaSourceFactory(dataSources, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true))
+        )
+        .setAudioAttributes(
+            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+            true
+        )
+        .setHandleAudioBecomingNoisy(true)
+        .setWakeMode(C.WAKE_MODE_NETWORK)
+        .build()
+
+    /** Sends events to the screen while it is open. */
+    var onEvent: ((JSONObject) -> Unit)? = null
+
+    var queueJson = "[]"
+        private set
+    private var queue: List<Song> = emptyList()
+    private var index = -1
+    private var serial = 0 // echoes the screen's last command, so it can ignore older events
+    var repeat = "off"
+        private set
+    private var quality = "auto"
+    private var offset = 0 // seconds skipped at the start of a converted stream
+    private var transcoding = false
+    private var failures = 0
+    private var retries = 0
+    private var waitingForNetwork = false
+    private var reportedStart = false
+    private var reportedPlay = false
+    var ready = false
+        private set
+
+    val current: Song? get() = queue.getOrNull(index)
+    val positionMs: Long get() = offset * 1000L + exo.currentPosition
+    val durationMs: Long
+        get() {
+            val real = exo.duration
+            return if (!transcoding && real != C.TIME_UNSET && real > 0) real else (current?.seconds ?: 0) * 1000L
+        }
+
+    init {
+        exo.addListener(this)
+        network.listeners.add { main.post(::networkChanged) }
+        worker.execute(::restore)
+        main.post(::tick)
+    }
+
+    // --- commands
+
+    fun setQueue(json: String, songs: List<Song>, newIndex: Int, newSerial: Int) {
+        queueJson = json
+        queue = songs
+        index = newIndex
+        serial = newSerial
+        worker.execute { queueFile.writeText(json) }
+        savePosition()
+        if (songs.isEmpty()) {
+            exo.stop()
+            exo.clearMediaItems()
+            offset = 0
+        } else {
+            prepareNext()
+        }
+    }
+
+    fun playAt(newIndex: Int, autoplay: Boolean, newSerial: Int) {
+        index = newIndex
+        serial = newSerial
+        failures = 0
+        load(autoplay)
+    }
+
+    fun setRepeat(mode: String) {
+        repeat = mode
+        prefs.edit().putString("repeat", mode).apply()
+        prepareNext()
+    }
+
+    fun setQuality(value: String) {
+        quality = value
+        prepareNext()
+    }
+
+    fun play() {
+        if (current == null) return
+        if (exo.mediaItemCount == 0) return load(true, positionMs)
+        if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
+        if (exo.playbackState == Player.STATE_ENDED) return load(true)
+        exo.play()
+    }
+
+    fun pause() = exo.pause()
+
+    fun next() {
+        if (index + 1 < queue.size) index += 1 else if (repeat == "all") index = 0 else return
+        load(true)
+    }
+
+    fun previous() {
+        if (positionMs > 3000 || index <= 0) return seek(0)
+        index -= 1
+        load(true)
+    }
+
+    fun seek(ms: Long) {
+        if (current == null) return
+        val target = ms.coerceIn(0, durationMs)
+        // A converted stream has no index to seek in: ask the server to start there.
+        if (transcoding) load(exo.playWhenReady, target, force = true, sameSong = true) else exo.seekTo(target)
+        savePosition(target)
+        sendState()
+    }
+
+    fun clear() {
+        setQueue("[]", emptyList(), -1, serial)
+        prefs.edit().clear().apply()
+    }
+
+    // --- loading
+
+    private fun cap(): Int =
+        quality.toIntOrNull() ?: if (network.active == Network.Place.AWAY) 192 else 0
+
+    private fun item(song: Song, file: Uri?, transcode: Boolean, startSeconds: Int = 0): MediaItem {
+        val query = mutableListOf("id" to song.id)
+        if (transcode) {
+            query += "format" to "mp3"
+            query += "maxBitRate" to (cap().takeIf { it > 0 } ?: 320).toString()
+            query += "timeOffset" to startSeconds.toString()
+        }
+        val cover = if (song.cover.isEmpty()) null else account.media("getCoverArt", "id" to song.cover, "size" to "512")
+        return MediaItem.Builder()
+            .setMediaId(song.id)
+            .setUri(file ?: account.media("stream", *query.toTypedArray()))
+            .setTag(transcode)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(song.title).setArtist(song.artist).setAlbumTitle(song.album).setArtworkUri(cover)
+                    .build()
+            )
+            .build()
+    }
+
+    private val playingFile: Boolean
+        get() = exo.currentMediaItem?.localConfiguration?.uri?.scheme == "file"
+
+    /** [fromNas] ignores the saved copy; [force] also has the server convert the song. */
+    private fun load(
+        autoplay: Boolean, startMs: Long = 0, force: Boolean = false, sameSong: Boolean = false, fromNas: Boolean = force
+    ) {
+        val song = current ?: return
+        val file = if (fromNas) null else saved.uri(song)
+        transcoding = file == null && (force || song.needsTranscode(cap()))
+        offset = if (transcoding) (startMs / 1000).toInt() else 0
+        if (!sameSong) {
+            reportedStart = false
+            reportedPlay = false
+        }
+        waitingForNetwork = false
+        exo.setMediaItem(item(song, file, transcoding, offset), if (transcoding) 0 else startMs)
+        prepareNext()
+        exo.playWhenReady = autoplay
+        exo.prepare()
+        savePosition(startMs)
+        sendState()
+    }
+
+    // Queue the following song behind the current one so it starts without a gap.
+    private fun prepareNext() {
+        if (exo.mediaItemCount == 0) return
+        if (exo.mediaItemCount > 1) exo.removeMediaItems(1, exo.mediaItemCount)
+        val song = when {
+            repeat == "one" -> current
+            index + 1 < queue.size -> queue[index + 1]
+            repeat == "all" -> queue.firstOrNull()
+            else -> null
+        } ?: return
+        val file = saved.uri(song)
+        exo.addMediaItem(item(song, file, file == null && song.needsTranscode(cap())))
+    }
+
+    override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+        if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+        if (repeat != "one") index = if (index + 1 < queue.size) index + 1 else 0
+        transcoding = item?.localConfiguration?.tag == true
+        offset = 0
+        failures = 0
+        reportedStart = false
+        reportedPlay = false
+        exo.removeMediaItem(0)
+        prepareNext()
+        savePosition(0)
+        sendState()
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (isPlaying) {
+            retries = 0
+            failures = 0
+        } else {
+            savePosition()
+        }
+        sendState()
+    }
+
+    override fun onPlaybackStateChanged(state: Int) = sendState()
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = sendState()
+
+    override fun onPlayerError(error: PlaybackException) {
+        val song = current ?: return
+        val networkError = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+        when {
+            // The saved copy is damaged or was deleted: use the NAS.
+            playingFile -> load(exo.playWhenReady, positionMs, sameSong = true, fromNas = true)
+            networkError && retries >= 2 && network.active == null && nextSaved() >= 0 -> {
+                send("unreachable") { put("skip", true) }
+                index = nextSaved()
+                load(exo.playWhenReady)
+            }
+            networkError -> {
+                // Keep the place and carry on as soon as the NAS answers again.
+                waitingForNetwork = true
+                if (retries++ < 5) main.postDelayed(::resumeAfterNetwork, 2000L * retries)
+                sendState()
+            }
+            !transcoding -> load(exo.playWhenReady, positionMs, force = true, sameSong = true)
+            else -> {
+                failures += 1
+                val skip = failures < 3 && index + 1 < queue.size
+                send("failed") { put("title", song.title).put("skip", skip) }
+                if (skip) {
+                    val count = failures
+                    next()
+                    failures = count
+                } else {
+                    exo.playWhenReady = false
+                }
+            }
+        }
+    }
+
+    // The next song that plays without the NAS.
+    private fun nextSaved(): Int {
+        for (i in index + 1 until queue.size) if (saved.has(queue[i].id)) return i
+        return if (repeat == "all") queue.indexOfFirst { saved.has(it.id) } else -1
+    }
+
+    private fun resumeAfterNetwork() {
+        if (!waitingForNetwork) return
+        waitingForNetwork = false
+        if (transcoding) load(exo.playWhenReady, positionMs, force = true, sameSong = true) else exo.prepare()
+    }
+
+    private fun networkChanged() {
+        if (network.active != null) {
+            retries = 0
+            resumeAfterNetwork()
+        }
+        prepareNext() // the bitrate limit depends on the route
+        send("network") { put("network", network.toJson()) }
+    }
+
+    // --- progress, play counts, memory
+
+    private fun tick() {
+        if (exo.isPlaying) {
+            val song = current
+            if (song != null) {
+                if (!reportedStart) {
+                    reportedStart = true
+                    scrobble(song, false)
+                }
+                if (!reportedPlay && durationMs > 0 && positionMs >= minOf(durationMs / 2, 240_000)) {
+                    reportedPlay = true
+                    scrobble(song, true)
+                }
+            }
+            savePosition()
+            sendState()
+        }
+        main.postDelayed(::tick, 1000)
+    }
+
+    private fun scrobble(song: Song, played: Boolean) {
+        val path = account.path(
+            "scrobble", "id" to song.id, "submission" to played.toString(), "time" to System.currentTimeMillis().toString()
+        )
+        worker.execute { runCatching { network.get(path).disconnect() } }
+    }
+
+    private fun savePosition(ms: Long = positionMs) {
+        prefs.edit().putInt("index", index).putLong("position", ms).apply()
+    }
+
+    // The queue of the last run comes back paused at the same place.
+    private fun restore() {
+        val json = runCatching { queueFile.readText() }.getOrDefault("[]")
+        val songs = runCatching { Song.parse(json) }.getOrDefault(emptyList())
+        runCatching { network.base() } // the route decides whether to convert
+        main.post {
+            if (queue.isEmpty() && songs.isNotEmpty()) {
+                queue = songs
+                queueJson = json
+                index = prefs.getInt("index", 0).coerceIn(songs.indices)
+                repeat = prefs.getString("repeat", "off")!!
+                load(false, prefs.getLong("position", 0))
+            }
+            ready = true
+            send("ready") {}
+        }
+    }
+
+    // --- events
+
+    fun state(): JSONObject = JSONObject().apply {
+        put("serial", serial)
+        put("index", index)
+        // While waiting for the network the user still sees "playing".
+        put("playing", exo.playWhenReady && exo.playbackState != Player.STATE_ENDED && current != null)
+        put("moving", exo.isPlaying)
+        put("position", positionMs / 1000.0)
+        put("duration", durationMs / 1000.0)
+        put("repeat", repeat)
+        put("ready", ready)
+    }
+
+    private fun sendState() = send("state") { put("state", state()) }
+
+    private fun send(type: String, fill: JSONObject.() -> Unit) {
+        onEvent?.invoke(JSONObject().put("type", type).apply(fill))
+    }
+}

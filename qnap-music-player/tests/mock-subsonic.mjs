@@ -27,6 +27,7 @@ const mime = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".png": "image/png",
   ".webmanifest": "application/manifest+json"
 };
 
@@ -62,7 +63,7 @@ const PASSWORD = "demo";
 const md5 = (value) => crypto.createHash("md5").update(value).digest("hex");
 
 // extraSongs: pad the library to exercise paging and long lists.
-export function startMockSubsonic(port = 4174, { extraSongs = 0 } = {}) {
+export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1 } = {}) {
   const songs = baseSongs.concat(
     Array.from({ length: extraSongs }, (_, i) =>
       song(`bulk-${i}`, `Bulk ${i}`, `Bulk Artist ${i % 50}`, `Bulk Album ${i % 200}`, {
@@ -71,8 +72,15 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0 } = {}) {
     )
   );
   const starred = new Set();
+  const playlists = new Map(); // id -> { name, comment, changed, ids }
+  let changes = 0;
+  const describe = (id, full) => {
+    const list = playlists.get(id);
+    const { ids, ...rest } = list;
+    return { id, ...rest, songCount: ids.length, ...(full ? { entry: ids.map((x) => songs.find((s) => s.id === x)) } : {}) };
+  };
   const scanStatus = { scanning: false, count: songs.length, lastScan: "2026-12-01T00:00:00Z" };
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://127.0.0.1:${port}`);
     if (url.pathname.startsWith("/rest/")) {
       const salt = url.searchParams.get("s") || "";
@@ -95,6 +103,36 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0 } = {}) {
       if (method === "getStarred2") {
         return subsonic(res, { starred2: { song: songs.filter((entry) => starred.has(entry.id)) } });
       }
+      const all = (name) => url.searchParams.getAll(name);
+      const one = (name) => url.searchParams.get(name);
+      if (method === "getMusicFolders") {
+        return subsonic(res, { musicFolders: { musicFolder: Array.from({ length: folders }, (_, i) => ({ id: i + 1, name: `目录 ${i + 1}` })) } });
+      }
+      if (method === "setRating") {
+        songs.find((entry) => entry.id === one("id")).userRating = Number(one("rating"));
+        return subsonic(res, {});
+      }
+      if (method === "getPlaylists") return subsonic(res, { playlists: { playlist: [...playlists.keys()].map((id) => describe(id)) } });
+      if (method === "getPlaylist") return subsonic(res, { playlist: describe(one("id"), true) });
+      if (method === "deletePlaylist") {
+        playlists.delete(one("id"));
+        return subsonic(res, {});
+      }
+      if (method === "createPlaylist") {
+        changes += 1;
+        const id = one("playlistId") || `list-${changes}`;
+        playlists.set(id, { comment: "", ...playlists.get(id), ...(one("name") ? { name: one("name") } : {}), ids: all("songId"), changed: String(changes) });
+        return subsonic(res, { playlist: describe(id, true) });
+      }
+      if (method === "updatePlaylist") {
+        changes += 1;
+        const list = playlists.get(one("playlistId"));
+        const gone = new Set(all("songIndexToRemove").map(Number));
+        list.ids = list.ids.filter((_, i) => !gone.has(i)).concat(all("songIdToAdd"));
+        for (const key of ["name", "comment"]) if (one(key) !== null) list[key] = one(key);
+        list.changed = String(changes);
+        return subsonic(res, {});
+      }
       if (method === "scrobble") return subsonic(res, {});
       if (method === "getScanStatus") return subsonic(res, { scanStatus });
       if (method === "startScan") {
@@ -106,7 +144,9 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0 } = {}) {
       if (method === "search3") {
         const offset = Number(url.searchParams.get("songOffset") || 0);
         const count = Number(url.searchParams.get("songCount") || 20);
-        const page = songs.slice(offset, offset + count);
+        const folder = one("musicFolderId");
+        const inside = folder ? songs.filter((_, i) => (i % folders) + 1 === Number(folder)) : songs;
+        const page = inside.slice(offset, offset + count);
         return subsonic(res, {
           searchResult3: {
             song: page.map((entry) => (starred.has(entry.id) ? { ...entry, starred: "2026-01-01" } : entry))
@@ -129,6 +169,7 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0 } = {}) {
           return res.end(Buffer.alloc(512, 7));
         }
         const audio = wav();
+        if (server.streamDelay) await new Promise((resolve) => setTimeout(resolve, server.streamDelay));
         res.writeHead(200, {
           "Content-Type": "audio/wav",
           "Content-Length": audio.length,
@@ -163,6 +204,8 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0 } = {}) {
   server.streamRequests = [];
   server.requests = [];
   server.starred = starred;
+  server.playlists = playlists;
+  server.songs = songs;
   server.listen(port, "127.0.0.1");
   return server;
 }
