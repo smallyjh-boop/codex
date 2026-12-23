@@ -16,6 +16,7 @@ const SHELL = [
   "./center.js",
   "./lyrics.js",
   "./eink.js",
+  "./eq.js",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-180.png",

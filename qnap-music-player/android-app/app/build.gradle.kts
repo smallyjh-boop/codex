@@ -3,6 +3,19 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val musicVersion = rootDir.resolve("../VERSION").readText().trim()
+fun number(version: String) = version.split('.').fold(0) { all, part -> all * 1000 + part.toInt() }
+
+val makeOldPages by tasks.registering(Exec::class) {
+    val tools = rootDir.resolve("../tools")
+    inputs.dir(rootDir.resolve("../web"))
+    inputs.file(tools.resolve("old-web.mjs"))
+    outputs.dir(rootDir.resolve("build/old-web"))
+    commandLine("sh", "-c", "([ -d node_modules ] || npm ci) && node old-web.mjs ../android-app/build/old-web/old")
+    workingDir = tools
+}
+tasks.named("preBuild") { dependsOn(makeOldPages) }
+
 android {
     namespace = "dev.qnapmusic.app"
     compileSdk = 35
@@ -11,15 +24,16 @@ android {
         applicationId = "dev.qnapmusic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = number(musicVersion)
+        versionName = musicVersion
     }
 
     // The screens are the web player itself, packed into the app.
-    sourceSets["main"].assets.srcDir("../../web")
+    // "old" holds them for the browsers of e-readers, made by tools/old-web.mjs.
+    sourceSets["main"].assets.srcDirs("../../web", "../build/old-web")
 
     buildTypes {
-        release {
+        release { // unsigned: the NAS signs it with its own key, see server/sign.go
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

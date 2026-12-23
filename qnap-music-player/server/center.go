@@ -18,7 +18,7 @@ import (
 // the server, all through /rest/qnapAdmin because the phone and PC programs reach
 // nothing else.
 
-const version = "0.9.0"
+var version = "0.0.0" // set when it is built, from the file VERSION
 
 var started = time.Now()
 
@@ -219,6 +219,9 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request) {
 			}()
 			return
 		}
+	case "doubles":
+		accept(map[string]any{"list": s.catalog.doubles()})
+		return
 	case "online-list":
 		offset, _ := strconv.Atoi(form.Get("offset"))
 		list, total := s.online.review(max(0, offset), 20)

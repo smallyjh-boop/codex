@@ -233,6 +233,14 @@ export class SubsonicClient {
     return (await this.request("getLyricsBySongId", { id })).lyricsList?.structuredLyrics || [];
   }
 
+  // The newest app the NAS can give: { version, sum }.
+  async app(kind) {
+    return (await this.request("qnapApp", { kind })).qnapApp || {};
+  }
+  appUrl(kind) {
+    return this.endpoint("qnapApp", { kind, get: 1 }).toString();
+  }
+
   // What a sentence means, from the AI service set up on the NAS.
   async wish(text) {
     return (await this.request("qnapWish", { text })).qnapWish;

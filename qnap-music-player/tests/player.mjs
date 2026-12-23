@@ -234,7 +234,7 @@ await Promise.all([
     await page.click("#open-menu");
     await page.click('[data-tab="library"]');
     check("设置里说明整理结果", (await t.text("#tidy-status")).includes("认出 3 首的歌手"));
-    await page.click("#hide-doubles");
+    await page.selectOption("#copies", "all");
     await page.click("#menu [method=dialog] .primary");
     await t.count("2 首");
     check("可以显示重复的歌", true);
@@ -322,6 +322,24 @@ await Promise.all([
     await page.locator("#lyrics-lines button").first().waitFor();
     check("记得歌词开着和调过的快慢", (await t.text("#lyrics-shifted")) === "晚 0.5 秒");
     await page.click("#player-close");
+    // --- sound
+    await page.click("#player-open");
+    await page.click("#eq-open");
+    check("音效从播放页打开", await page.locator("#eq-bands input").first().isVisible());
+    await page.click('[data-preset="低音加强"]');
+    check("选一个预设就打开", (await page.isChecked("#eq-on")) && (await page.locator('[data-band="0"]').inputValue()) === "6");
+    await page.locator('[data-band="9"]').fill("-3");
+    check("可以自己调", (await t.text("#eq-state")) === "：自己调的" || (await page.evaluate(() => JSON.parse(localStorage.getItem("qmp.eq")).gains[9])) === -3);
+    await page.click("#menu [method=dialog] .primary");
+    await page.click("#play");
+    await page.waitForFunction(() => document.querySelector("#audio").currentTime > 0.05);
+    check("开着音效能播放", true);
+    if (await page.locator(".player.full").count()) await page.click("#player-close");
+    await t.view("songs");
+    await page.locator("#sorts button").filter({ hasText: "无损" }).click();
+    await page.waitForFunction(() => document.querySelectorAll("#song-list .row").length === document.querySelectorAll("#song-list .mark").length);
+    check("无损可以单独列出并有标记", (await page.locator("#song-list .mark").count()) > 0);
+    await page.click("[data-clear]");
     // --- settings
     const changes = () => server.requests.filter((r) => r.method === "qnapAdmin").length;
     await page.click("#open-menu");

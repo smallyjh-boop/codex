@@ -4,6 +4,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val musicVersion = rootDir.resolve("../VERSION").readText().trim()
+fun number(version: String) = version.split('.').fold(0) { all, part -> all * 1000 + part.toInt() }
+
 android {
     namespace = "dev.qnapmusic.wear"
     compileSdk = 35
@@ -13,16 +16,19 @@ android {
         applicationId = "dev.qnapmusic"
         minSdk = 30
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = number(musicVersion)
+        versionName = musicVersion
     }
 
     buildTypes {
-        release {
+        release { // unsigned: the NAS signs it with its own key, see server/sign.go
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
+
+    // About FragmentActivity, which the watch app does not use.
+    lint { disable += "InvalidFragmentVersionForActivityResult" }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

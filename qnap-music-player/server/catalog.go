@@ -365,6 +365,9 @@ func put(song map[string]any, fact facts) {
 	if fact.Double {
 		extra["double"] = true
 	}
+	if fact.Twin {
+		extra["twin"] = true
+	}
 	if fact.Off {
 		extra["off"] = true
 	}
@@ -462,3 +465,33 @@ func (c *catalog) current() (map[string]facts, []rawSong) {
 	defer c.mu.Unlock()
 	return c.found, c.raw
 }
+
+type double struct {
+	Title  string `json:"title"`
+	Artist string `json:"artist"`
+	File   string `json:"file"`
+	Size   int64  `json:"size"`
+	Rate   int    `json:"rate"`
+	Better string `json:"better"`
+	Kept   int    `json:"kept"` // its bit rate
+}
+
+// doubles lists the worse copies and what is kept instead.
+func (c *catalog) doubles() []double {
+	facts, songs := c.current()
+	byID := map[string]rawSong{}
+	for _, song := range songs {
+		byID[song.ID] = song
+	}
+	list := []double{}
+	for _, song := range songs {
+		if fact := facts[song.ID]; fact.Double {
+			better := byID[fact.Better]
+			list = append(list, double{fact.Title, strings.Join(fact.Artists, " / "), shown(song), song.Size, song.BitRate, shown(better), better.BitRate})
+		}
+	}
+	return list
+}
+
+// shown is the file as the owner knows it, without the ending of a stand-in.
+func shown(song rawSong) string { return strings.TrimSuffix(song.full(), standIn) }

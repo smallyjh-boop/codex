@@ -256,3 +256,35 @@ func TestLive(t *testing.T) {
 	}
 	t.Log(o.sources.resting())
 }
+
+// APK=unsigned.apk SIGNED=out.apk go test -run Signing, then apksigner verify.
+func TestSigning(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "key.pem")
+	one, err := loadKey(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := loadKey(file)
+	if err != nil || !bytes.Equal(one.cert, again.cert) || !one.key.Equal(again.key) {
+		t.Fatal("another key the second time", err)
+	}
+	raw := bundle(map[string]string{"AndroidManifest.xml": strings.Repeat("x", 3<<20)})
+	made, err := again.sign(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if archive, err := zip.NewReader(bytes.NewReader(made), int64(len(made))); err != nil || len(archive.File) != 1 {
+		t.Error("the file does not open any more", err)
+	}
+	if _, err := again.sign(made); err == nil {
+		t.Error("signed twice")
+	}
+	if name := os.Getenv("APK"); name != "" {
+		raw, _ := os.ReadFile(name)
+		made, err := again.sign(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(os.Getenv("SIGNED"), made, 0o644)
+	}
+}

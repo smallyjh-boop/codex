@@ -14,7 +14,7 @@ const baseSongs = [
   song("song-2", "Road", "Test Artist", "Night Drive", { track: 2, year: 2016, genres: [{ name: "Pop" }], bitRate: 96 }),
   song("song-3", "Sunrise", "Second Artist / Test Artist", "Morning Light", { track: 1, year: 1998, genres: [{ name: "Rock" }], bitRate: 96 }),
   // A format no browser decodes: must be requested as format=mp3 up front.
-  song("song-ape", "Lossless Ape", "Format Artist", "Formats", { contentType: "audio/ape", duration: 60 }),
+  song("song-ape", "Lossless Ape", "Format Artist", "Formats", { contentType: "audio/ape", suffix: "ape", bitDepth: 16, samplingRate: 44100, duration: 60 }),
   // Claims a playable type but the original bytes fail: must retry transcoded.
   song("song-broken", "Broken Original", "Format Artist", "Formats", { contentType: "audio/mpeg", duration: 60 }),
   // Every attempt fails: must be skipped with a message.

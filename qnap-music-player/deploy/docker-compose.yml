@@ -13,7 +13,7 @@ services:
       ND_LOGLEVEL: warn
       ND_SESSIONTIMEOUT: 168h
       ND_ENABLEGRAVATAR: "false"
-      ND_ENABLEEXTERNALSERVICES: "false" # artist names stay at home
+      ND_ENABLEEXTERNALSERVICES: "false" # our own server asks instead, see 设置 → 核对
       # Names shown for the folders below.
       FOLDER: ${MUSIC_DIR:-/share/Music}
       FOLDER2: ${MUSIC_DIR_2:-}
@@ -24,6 +24,7 @@ services:
       FOLDER7: ${MUSIC_DIR_7:-}
       FOLDER8: ${MUSIC_DIR_8:-}
       SHARE_DIR: ${SHARE_DIR:-}
+      UPDATE_URL: ${UPDATE_URL:-} # a mirror of GitHub, normally empty
     ports:
       - "${WEB_PORT:-18090}:8080"
     volumes:

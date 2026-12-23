@@ -20,7 +20,7 @@ import (
 const keepBackups = 10
 
 var (
-	ownFiles   = []string{"admin", "edits.json", "settings.json", "online.json"}
+	ownFiles   = []string{"admin", "edits.json", "settings.json", "online.json", "app-key.pem"}
 	backupName = regexp.MustCompile(`^\d{4}-\d\d-\d\d_\d{6}(-before)?$`)
 )
 
@@ -161,7 +161,7 @@ func restoreIfAsked(data string) {
 	for _, file := range ownFiles {
 		target := filepath.Join(data, "qnap", file)
 		if err := copyFile(filepath.Join(from, file), target); os.IsNotExist(err) {
-			if file == "online.json" {
+			if file == "online.json" || file == "app-key.pem" {
 				continue // older backups have none; asking again would take hours
 			}
 			os.Remove(target) // there was none at that time

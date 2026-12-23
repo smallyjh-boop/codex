@@ -62,6 +62,8 @@ class MainActivity : ComponentActivity() {
             allowFileAccess = false
             allowContentAccess = false
             textZoom = 100
+            useWideViewPort = true // the page sets its own width, larger on e-readers
+            loadWithOverviewMode = true
         }
         web.addJavascriptInterface(Bridge(this, app), "QnapNative")
         web.webViewClient = Pages()
@@ -79,7 +81,9 @@ class MainActivity : ComponentActivity() {
                 setPadding(space, space, space, space)
             })
         } else {
-            web.loadUrl("$ORIGIN/index.html")
+            // Browsers of e-readers are years old: they get pages made for them.
+            val old = version != null && version < NEW_PAGES
+            web.loadUrl(if (old) "$ORIGIN/old/index.html" else "$ORIGIN/index.html")
         }
 
         // Connecting starts the service that owns the notification and lock-screen controls.
@@ -172,7 +176,9 @@ class MainActivity : ComponentActivity() {
         /** Reserved by Google for in-app pages; never leaves the phone. */
         const val ORIGIN = "https://appassets.androidplatform.net"
         /** First version that understands everything the page uses. */
-        const val OLDEST_WEBVIEW = 88
+        const val NEW_PAGES = 88
+        /** What tools/old-web.mjs makes the pages for. */
+        const val OLDEST_WEBVIEW = 61
         val TYPES = mapOf(
             "html" to "text/html", "js" to "text/javascript", "css" to "text/css",
             "svg" to "image/svg+xml", "png" to "image/png", "webmanifest" to "application/manifest+json"

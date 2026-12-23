@@ -216,6 +216,7 @@
           <button id="next" class="icon" type="button" aria-label="下一首"><svg><use href="#i-next" /></svg></button>
           <button id="repeat" class="icon" type="button" aria-label="不循环" aria-pressed="false"><svg><use href="#i-repeat" /></svg><i>1</i></button>
         </div>
+        <p id="player-quality" hidden></p>
         <div class="extras">
           <span id="time" class="count">0:00 / 0:00</span>
           <input id="volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="音量" />
@@ -227,6 +228,7 @@
         </div>
         <div class="more">
           <button id="lyrics-open" class="button" type="button" aria-pressed="false"><svg><use href="#i-queue" /></svg>歌词</button>
+          <button id="eq-open" class="button" type="button"><svg><use href="#i-menu" /></svg>音效</button>
           <button id="similar" class="button" type="button"><svg><use href="#i-home" /></svg>相似歌曲</button>
           <button id="player-add" class="button" type="button"><svg><use href="#i-lists" /></svg>加到歌单</button>
           <button id="dislike" class="button" type="button" aria-pressed="false"><svg><use href="#i-block" /></svg><span>不想听</span></button>
@@ -262,12 +264,20 @@
         <div class="setting"><label class="what" for="eink"><b>墨水屏模式</b><small id="eink-hint"></small></label>
           <select id="eink"><option value="auto">自动</option><option value="on">开</option><option value="off">关</option></select>
         </div>
+        <details id="eq">
+          <summary>音效（均衡器）<span id="eq-state"></span></summary>
+          <div class="setting"><label for="eq-on">打开音效</label><input id="eq-on" type="checkbox" /></div>
+          <p id="eq-hint" class="hint">关着时原样播放，无损音乐不经过任何处理。</p>
+          <div id="eq-presets" class="chips"></div>
+          <div id="eq-bands"></div>
+        </details>
         <label id="eink-size-setting" class="setting" hidden>界面大小
           <select id="eink-size"><option>100</option><option>125</option><option>150</option><option>175</option><option>200</option><option>250</option></select>
         </label>
         <div id="autoplay-setting" class="setting" hidden><label for="autoplay">打开 App 自动接着播放</label><input id="autoplay" type="checkbox" /></div>
         <div class="setting"><span id="library-status"></span><button id="refresh" class="button" type="button">更新曲库</button></div>
         <div id="disliked-setting" class="setting" hidden><span id="disliked"></span><button id="disliked-show" class="button" type="button">查看</button></div>
+        <div id="app-setting" class="setting" hidden><span class="what"><b id="app-version"></b><small id="app-state"></small></span><button id="app-upgrade" class="button" type="button" hidden>升级</button></div>
         <div class="setting"><span id="account"></span><button id="logout" class="button" type="button">退出登录</button></div>
         <details id="own" hidden>
           <summary>改我的密码</summary>
@@ -320,7 +330,10 @@
           <h3>曲库整理</h3>
         </div>
         <small id="tidy-status" hidden></small>
-        <div id="doubles-setting" class="setting" hidden><label for="hide-doubles">重复的歌只列音质最好的</label><input id="hide-doubles" type="checkbox" /></div>
+        <div id="doubles-setting" class="setting" hidden><label class="what" for="copies"><b>同一首歌有几份时</b><small id="doubles-text"></small></label>
+          <select id="copies"><option value="one">只列最好的</option><option value="two">无损、有损各一份</option><option value="all">全部列出</option></select>
+        </div>
+        <div id="doubles-more" class="route-actions" hidden><button id="doubles-list" class="button" type="button">下载重复清单</button></div>
       </section>
       <section data-panel="online" hidden>
         <h3>上网核对</h3>
@@ -375,6 +388,7 @@
         <div class="setting"><label for="update-auto">有新版时自动升级</label><input id="update-auto" type="checkbox" /></div>
         <div class="setting"><span class="what"><b id="update-version"></b><small id="update-state"></small></span><button id="update-check" class="button" type="button">检查新版</button></div>
         <p class="hint">没人听歌的时候才升级，升级前自动备份。新版启动不了会自己退回原来的。</p>
+        <div id="app-links" hidden><p class="hint">安卓手机、墨水屏电纸书用同一个 App；以后的新版在 App 里点“升级”。</p><div class="route-actions"><a class="button" id="link-android" download>下载安卓 App</a><a class="button" id="link-watch" download>下载手表 App</a></div></div>
         <h3>备份</h3>
         <p class="hint">账号、收藏、歌单、播放次数和改过的歌曲信息，每天自动备份一次，留最近 10 份。不含歌曲文件。</p>
         <button id="backup-now" class="button" type="button">现在备份</button>

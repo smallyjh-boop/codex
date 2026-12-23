@@ -35,6 +35,7 @@ class PlaybackService : MediaSessionService() {
                 )
             )
             .build()
+        engine.onPlayer = { session?.player = SessionPlayer(engine) }
     }
 
     override fun onGetSession(info: MediaSession.ControllerInfo) = session
@@ -45,6 +46,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        (application as MusicApp).engine.onPlayer = null
         session?.release()
         session = null
         super.onDestroy()

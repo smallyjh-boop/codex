@@ -1,10 +1,11 @@
 import { SubsonicClient, SubsonicError, md5 } from "./api.js";
-import { FACETS, Library, cache, downloadSongs } from "./library.js";
+import { FACETS, Library, cache, downloadSongs, hires, lossless, qualityText } from "./library.js";
 import { Player } from "./player.js";
 import { NativePlayer, SavedOnPhone, pcApp, phoneApp } from "./native.js";
 import { createHome } from "./home.js";
 import { createCenter } from "./center.js";
 import { createLyrics } from "./lyrics.js";
+import { BANDS, PRESETS, RANGE, WebEqualizer, keepEqualizer, readEqualizer } from "./eq.js";
 import { eink, wipe } from "./eink.js";
 import { Playlists } from "./playlists.js";
 import { history, more, similar } from "./recommend.js";
@@ -163,7 +164,7 @@ const songList = new VirtualList($("song-list"), (song, i, top) => {
       : "";
   return `<div class="row song${selected ? " selected" : ""}${current ? " current" : ""}" data-i="${i}" style="top:${top}px">
     ${tickMark(selected, `选择 ${song.title}`)}
-    ${coverImage(song)}<button type="button" class="title" data-act="play"><b>${saved.has(song.id) ? savedMark : ""}${escapeHtml(song.title)}</b><small>${escapeHtml([song.artist, song.album].filter(Boolean).join(" · "))}</small></button>
+    ${coverImage(song)}<button type="button" class="title" data-act="play">${lossless(song) ? `<i class="mark">${hires(song) ? "Hi-Res" : "无损"}</i>` : ""}<b>${saved.has(song.id) ? savedMark : ""}${escapeHtml(song.title)}</b><small>${escapeHtml([song.artist, song.album].filter(Boolean).join(" · "))}</small></button>
     <span class="wide">${link("artist", song.artists[0] || "", song.artist)}</span>
     <span class="wide">${link("album", song.albumId, song.album)}</span>
     <span class="wide">${link("genre", song.genres[0] || "", song.genres.join("、"))}</span>
@@ -319,8 +320,8 @@ async function star(songs, starred) {
 
 // --- categories
 
-const facetNames = { sorts: "分类", kind: "内容", language: "语种", genre: "风格", scene: "场景", year: "年代", artist: "歌手", album: "专辑", folder: "目录" };
-const SORTS = ["kind", "language", "genre", "scene", "year"]; // short enough to show whole
+const facetNames = { sorts: "分类", kind: "内容", language: "语种", genre: "风格", scene: "场景", quality: "音质", year: "年代", artist: "歌手", album: "专辑", folder: "目录" };
+const SORTS = ["kind", "language", "genre", "scene", "quality", "year"]; // short enough to show whole
 
 const facetList = new VirtualList($("facet-list"), (entry, i, top) => {
   const active = state.filters[state.facet]?.has(entry.value); // no such filter while the short categories show
@@ -656,6 +657,9 @@ function renderPlayer() {
     $("player-cover").dataset.for = `${song.id}|${size}`;
     $("player-cover").src = cover;
   }
+  $("player-quality").hidden = !known.suffix;
+  $("player-quality").textContent = qualityText(known);
+  $("player-quality").classList.toggle("best", lossless(known));
   document.title = `${song.title} · ${song.artist}`;
   lyrics.track();
 }
@@ -889,8 +893,9 @@ async function loadLibrary({ force = false } = {}) {
     // Once a day everything is read again, for play counts from other devices.
     state.admin = Boolean(server?.admin);
     state.ai = Boolean(server?.ai);
+    showUpgrade(server?.newer);
     showTidy(server?.tidy);
-    const stamp = `4|${server?.tidy?.version || ""}|${status.count}|${status.lastScan}|${server?.tracks || 0}|${server?.hidden.length || 0}|${new Date().toDateString()}`;
+    const stamp = `5|${server?.tidy?.version || ""}|${status.count}|${status.lastScan}|${server?.tracks || 0}|${server?.hidden.length || 0}|${new Date().toDateString()}`;
     if (force || !library.songs.length || stamp !== library.stamp) {
       const songs = await downloadSongs(client, status.count, (loaded, total, firstPage) => {
         if (client !== state.client) return;
@@ -1030,11 +1035,29 @@ function showLogin(message = "") {
   if (!installed) askFirstTime();
 }
 
+// The Android app gets its newer versions from the NAS.
+const newerThan = (a, b) => a.split(".").map(Number).reduce((sum, part) => sum * 1000 + part, 0) > b.split(".").map(Number).reduce((sum, part) => sum * 1000 + part, 0);
+function showUpgrade(newest) {
+  const mine = phoneApp?.version?.() || "";
+  $("app-setting").hidden = !mine;
+  if (!mine) return;
+  const news = Boolean(newest) && newerThan(newest, mine);
+  $("app-version").textContent = `App 版本 ${mine}`;
+  $("app-state").textContent = news ? `有新版 ${newest}` : "已是最新";
+  $("app-upgrade").hidden = !news;
+  if (news && localStorage.getItem("qmp.told") !== newest) {
+    localStorage.setItem("qmp.told", newest);
+    toast(`App 有新版 ${newest}，到设置里点“升级”。`);
+  }
+}
+
 function showTidy(tidy) {
   state.tidy = tidy || null;
-  const { songs, named, nameless, doubles } = tidy?.report || {};
+  const { songs, named, nameless, doubles = 0, twins = 0, spare = 0, lossless: whole = 0 } = tidy?.report || {};
   $("tidy-status").hidden = !songs;
-  $("doubles-setting").hidden = !doubles;
+  $("doubles-setting").hidden = !doubles && !twins;
+  $("doubles-more").hidden = !doubles || !state.admin || Boolean(phoneApp);
+  $("doubles-text").textContent = `无损 ${number(whole)} 首；有无损又有有损的 ${number(twins)} 首；重复多余的 ${number(doubles)} 首，占 ${(spare / 1e9).toFixed(1)} GB。只是不列出，文件没有动。`;
   if (songs) {
     $("tidy-status").textContent =
       `曲库整理：从文件名认出 ${number(named)} 首的歌手，还有 ${number(nameless)} 首不知道歌手` + (doubles ? `，重复 ${number(doubles)} 首。` : "。");
@@ -1120,12 +1143,28 @@ function bindEdit() {
     if (changed.length) saveEdit({ ...Object.fromEntries(changed), ...(whole && { whole }) });
     else $("edit-dialog").close();
   });
-  library.hideDoubles = localStorage.getItem("qmp.doubles") !== "show";
-  $("hide-doubles").checked = library.hideDoubles;
-  $("hide-doubles").addEventListener("change", () => {
-    library.hideDoubles = $("hide-doubles").checked;
-    localStorage.setItem("qmp.doubles", library.hideDoubles ? "hide" : "show");
+  const kept = localStorage.getItem("qmp.doubles");
+  library.copies = { show: "all", hide: "two" }[kept] || kept || "two";
+  $("copies").value = library.copies;
+  $("copies").addEventListener("change", () => {
+    library.copies = $("copies").value;
+    localStorage.setItem("qmp.doubles", library.copies);
     refreshView();
+  });
+  $("doubles-list").addEventListener("click", async () => {
+    try {
+      const { list } = await state.client.admin("doubles");
+      const cell = (value) => `"${String(value).replace(/"/g, '""').replace(/^[=+@-]/, "'$&")}"`;
+      const rows = list.map((one) => [one.title, one.artist, one.file, `${one.rate}k`, (one.size / 1e6).toFixed(1), one.better, `${one.kept}k`]);
+      const text = [["歌名", "歌手", "多余的文件", "码率", "大小 MB", "留下的文件", "码率"], ...rows].map((row) => row.map(cell).join(",")).join("\r\n");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob(["\ufeff", text], { type: "text/csv" }));
+      link.download = "重复的歌.csv";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+    } catch (error) {
+      toast(errorMessage(error));
+    }
   });
 }
 
@@ -1398,6 +1437,58 @@ const center = createCenter({
   }
 });
 
+// --- equalizer
+
+const webEqualizer = phoneApp ? null : new WebEqualizer($("audio"));
+function bindEqualizer() {
+  let now = readEqualizer();
+  const signed = (gain) => (gain > 0 ? `+${gain}` : String(gain));
+  const send = () => {
+    if (phoneApp) return phoneApp.setEqualizer?.(now.on ? now.gains : []);
+    if (!webEqualizer.set(now)) {
+      now.on = false;
+      toast("这个浏览器不能调音效。");
+    }
+  };
+  const render = () => {
+    const name = Object.keys(PRESETS).find((key) => PRESETS[key].every((gain, i) => gain === now.gains[i]));
+    $("eq-on").checked = now.on;
+    $("eq-state").textContent = now.on ? `：${name || "自己调的"}` : "：关";
+    $("eq-presets").innerHTML = Object.keys(PRESETS).map((key) => `<button type="button" class="button" data-preset="${key}" aria-pressed="${key === name}">${key}</button>`).join("");
+    $("eq-bands").innerHTML = BANDS.map((band, i) =>
+      `<label><span>${band < 1000 ? band : `${band / 1000}k`}</span><input type="range" min="${-RANGE}" max="${RANGE}" step="1" value="${now.gains[i]}" data-band="${i}" aria-label="${band} 赫兹" /><output>${signed(now.gains[i])}</output></label>`
+    ).join("");
+  };
+  const change = (next) => {
+    now = { ...now, ...next };
+    send();
+    keepEqualizer(now);
+    $("eq-on").checked = now.on;
+  };
+  $("eq-on").addEventListener("change", () => (change({ on: $("eq-on").checked }), render()));
+  $("eq-presets").addEventListener("click", (event) => {
+    const key = event.target.closest("[data-preset]")?.dataset.preset;
+    if (key) (change({ on: true, gains: PRESETS[key] }), render());
+  });
+  $("eq-bands").addEventListener("input", (event) => {
+    const gains = [...now.gains];
+    gains[event.target.dataset.band] = Number(event.target.value);
+    event.target.nextElementSibling.textContent = signed(Number(event.target.value));
+    change({ on: true, gains });
+  });
+  $("eq-bands").addEventListener("change", render);
+  $("eq-open").addEventListener("click", () => {
+    $("menu").showModal();
+    document.querySelector('[data-tab="daily"]').click();
+    $("eq").open = true;
+    $("eq").scrollIntoView({ block: "start" });
+  });
+  render();
+  if (!now.on) return;
+  if (phoneApp) send();
+  else player.audio.addEventListener("play", send, { once: true }); // sound needs a tap first
+}
+
 function bindEink() {
   const render = () => {
     $("eink").value = eink.mode;
@@ -1418,6 +1509,21 @@ function bindEink() {
 }
 
 function bindMenu() {
+  $("app-upgrade").addEventListener("click", async () => {
+    $("app-upgrade").disabled = true;
+    $("app-state").textContent = "正在准备…";
+    try {
+      const { sum } = await state.client.app("android");
+      if (!sum) throw new Error("NAS 现在下载不到新版，过一会儿再试。");
+      phoneApp.upgrade(sum);
+    } catch (error) {
+      $("app-state").textContent = errorMessage(error);
+    }
+    $("app-upgrade").disabled = false;
+  });
+  player.addEventListener("upgrade", ({ detail }) => {
+    $("app-state").textContent = { loading: `已下载 ${detail.percent}%`, ready: "下载好了，请在弹出的窗口点安装", allow: "请先允许本 App 安装应用，再点一次升级", failed: "下载没有成功，请再试一次" }[detail.status];
+  });
   player.quality = localStorage.getItem(QUALITY_KEY) || "auto";
   $("quality").value = player.quality;
   $("endless").checked = localStorage.getItem(ENDLESS_KEY) !== "off";
@@ -1553,6 +1659,7 @@ bindList();
 bindFacets();
 bindMenu();
 bindEink();
+bindEqualizer();
 bindSaved();
 bindInstalled();
 bindKeys();

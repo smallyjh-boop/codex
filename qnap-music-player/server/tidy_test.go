@@ -79,7 +79,7 @@ func TestDoublesAndSpeed(t *testing.T) {
 		{ID: "d", Title: "海阔天空", Artist: "信乐团", Duration: 321, Suffix: "mp3"},
 	}
 	found, _ := tidyAll(songs, nil, learned{})
-	if !found["a"].Double || found["b"].Double || found["c"].Double || found["d"].Double {
+	if !found["a"].Twin || found["b"].Double || found["c"].Double || found["d"].Double {
 		t.Errorf("%+v", found)
 	}
 	var many []rawSong
@@ -91,5 +91,37 @@ func TestDoublesAndSpeed(t *testing.T) {
 	t.Logf("50,000 songs in %v: %+v", time.Since(start), result)
 	if result.Named < 49_000 {
 		t.Errorf("%+v", result)
+	}
+}
+
+func TestCopies(t *testing.T) {
+	copy := func(id, suffix string, rate int) rawSong {
+		return rawSong{ID: id, Title: "海阔天空", Artist: "Beyond", Suffix: suffix, BitRate: rate, Duration: 320, Size: 1000}
+	}
+	songs := []rawSong{copy("a", "mp3", 128), copy("b", "flac", 900), copy("c", "mp3", 320), copy("d", "ape", 800), copy("e", "m4a", 256)}
+	facts, report := tidyAll(songs, nil, learned{})
+	got := ""
+	for _, song := range songs {
+		one := facts[song.ID]
+		switch {
+		case one.Double:
+			got += song.ID + "=" + one.Better + " "
+		case one.Twin:
+			got += song.ID + "+ "
+		default:
+			got += song.ID + " "
+		}
+	}
+	if got != "a=c b c+ d=b e=c " || report.Spare != 3000 || report.Twins != 1 || report.Lossless != 2 {
+		t.Errorf("%s %+v", got, report)
+	}
+}
+
+func TestJunkInTitles(t *testing.T) {
+	for title, want := range map[string]string{"成都【无损音质】": "成都", "晴天 (官方完整版)": "晴天", "演员(Official Music Video)": "演员", "后来 (Live)": "后来 (Live)", "03. 小幸运 [320k]": "小幸运", "体面(DJ版)": "体面(DJ版)"} {
+		facts, _ := tidyAll([]rawSong{{ID: "x", Title: title, Artist: "某人", Duration: 200}}, nil, learned{})
+		if got := facts["x"].Title; got != want {
+			t.Errorf("%s: %s, want %s", title, got, want)
+		}
 	}
 }

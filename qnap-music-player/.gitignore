@@ -19,3 +19,4 @@ desktop/node_modules/
 desktop/dist/
 android-app/*/build/
 tools/node_modules/
+out/

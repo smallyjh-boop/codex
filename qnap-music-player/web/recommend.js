@@ -2,6 +2,8 @@
 // play counts, when a song was last played, and songs marked "不想听". It runs
 // on the device in a few milliseconds and sends nothing anywhere.
 
+import { lossless } from "./library.js";
+
 const DAY = 86_400_000;
 const HISTORY_KEY = "qmp.history";
 const HISTORY_SIZE = 1500;
@@ -215,6 +217,7 @@ export function shelves(taste, seed) {
     `你在 ${hour} 点前后爱听的`,
     pool.filter((song) => taste.hours.get(song.id)?.some(close)).slice(0, PER_LIST)
   );
+  add("lossless", "无损专区", "原汁原味，每天换一批", spread(draw(pool.filter(lossless), (song) => 0.3 + taste.fit(song), PER_LIST, random)));
   const recent = pool.filter((song) => daysSince(song.created, now) < 60);
   // A library that was all added at once has no "new" songs.
   if (recent.length < taste.songs.length * 0.5) {

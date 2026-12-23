@@ -37,7 +37,7 @@ const (
 	releaseMark = "qnap-music-v" // the tags of this program in the repository
 )
 
-var installers = map[string]string{"eink": "qnap-music-eink.apk", "android": "qnap-music-android.apk", "watch": "qnap-music-watch.apk"}
+var installers = map[string]string{"android": "qnap-music-android.apk", "watch": "qnap-music-watch.apk"}
 
 type release struct {
 	Version string            `json:"version"`
@@ -57,11 +57,20 @@ type updater struct {
 	checked time.Time
 	problem string
 	working sync.Mutex
+	apps    sync.Mutex
 }
 
 func newUpdater(data string) *updater {
-	return &updater{data: data, dir: filepath.Join(data, "qnap", "app"), api: "https://api.github.com", load: "https://github.com",
+	api, load := "https://api.github.com", "https://github.com"
+	mirror := strings.TrimRight(os.Getenv("UPDATE_URL"), "/") // where GitHub is out of reach
+	if mirror != "" {
+		api, load = mirror, mirror
+	}
+	return &updater{data: data, dir: filepath.Join(data, "qnap", "app"), api: api, load: load,
 		client: &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+			if mirror != "" && strings.HasPrefix(r.URL.String(), mirror+"/") {
+				return nil
+			}
 			if host := r.URL.Hostname(); len(via) > 5 || r.URL.Scheme != "https" || host != "github.com" && !strings.HasSuffix(host, ".githubusercontent.com") {
 				return errors.New("转到了别的网站")
 			}
@@ -89,7 +98,8 @@ func newer(a, b string) bool {
 type running struct {
 	Version string `json:"version"`
 	Tries   int    `json:"tries"`
-	Bad     string `json:"bad,omitempty"` // did not come up
+	Before  string `json:"before,omitempty"` // to go back to; empty is the one in the image
+	Bad     string `json:"bad,omitempty"`    // did not come up
 }
 
 func (u *updater) stateFile() string { return filepath.Join(u.dir, "current.json") }
@@ -112,8 +122,8 @@ func (u *updater) takeOver() {
 		return
 	}
 	if state.Tries >= 2 {
-		log.Printf("新版 %s 两次都没有启动成功，用回 %s", state.Version, version)
-		writeFile(u.stateFile(), running{Bad: state.Version})
+		log.Printf("新版 %s 两次都没有启动成功，用回 %s", state.Version, first(state.Before, version))
+		u.giveUp(state)
 		return
 	}
 	state.Tries++
@@ -125,7 +135,14 @@ func (u *updater) takeOver() {
 	program := filepath.Join(home, "qnap-music")
 	err := syscall.Exec(program, []string{program}, append(os.Environ(), "QNAP_STARTED="+version, "WEB_DIR="+filepath.Join(home, "web")))
 	log.Printf("新版 %s 启动不了：%v", state.Version, err)
-	writeFile(u.stateFile(), running{Bad: state.Version})
+	u.giveUp(state)
+}
+
+// giveUp goes back to the version that ran before.
+func (u *updater) giveUp(state running) {
+	if writeFile(u.stateFile(), running{Version: state.Before, Bad: state.Version}) == nil && state.Before != "" {
+		u.takeOver()
+	}
 }
 
 // settled is called when this version has been running well for a while.
@@ -134,7 +151,7 @@ func (u *updater) settled() {
 	if state.Version != version || state.Tries == 0 {
 		return
 	}
-	state.Tries = 0
+	state.Tries, state.Before = 0, ""
 	writeFile(u.stateFile(), state)
 	entries, _ := os.ReadDir(u.dir)
 	for _, entry := range entries {
@@ -252,7 +269,11 @@ func (u *updater) install(ctx context.Context) error {
 	if err := makeBackup(u.data, ""); err != nil {
 		return fmt.Errorf("升级前的备份没有做成，所以没有升级：%w", err)
 	}
-	if err := writeFile(u.stateFile(), running{Version: one.Version}); err != nil {
+	next := running{Version: one.Version}
+	if os.Getenv("QNAP_STARTED") != "" {
+		next.Before = version
+	}
+	if err := writeFile(u.stateFile(), next); err != nil {
 		return err
 	}
 	log.Printf("升级到 %s，重新启动", one.Version)
@@ -346,7 +367,7 @@ func (u *updater) summary(auto bool) map[string]any {
 	if !u.checked.IsZero() {
 		checked = u.checked.UTC().Format(time.RFC3339)
 	}
-	return map[string]any{"auto": auto, "next": next, "notes": u.latest.Notes, "checked": checked, "problem": u.problem, "bad": bad}
+	return map[string]any{"auto": auto, "next": next, "notes": u.latest.Notes, "checked": checked, "problem": u.problem, "bad": bad, "apps": len(u.latest.Files) > 0 && u.latest.Files[installers["android"]] != ""}
 }
 
 // --- installers for the phone, the watch and the e-reader
@@ -354,7 +375,48 @@ func (u *updater) summary(auto bool) map[string]any {
 func (u *updater) appVersion() string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if u.latest.Files[installers["android"]] == "" {
+		return ""
+	}
 	return u.latest.Version
+}
+
+// installer returns the signed app of the newest version, fetched when first asked for.
+func (u *updater) installer(ctx context.Context, name string) (path, number string, err error) {
+	u.mu.Lock()
+	one := u.latest
+	u.mu.Unlock()
+	if one.Files[name] == "" {
+		return "", "", nil
+	}
+	path = filepath.Join(u.dir, "installers", one.Version+"-"+name)
+	u.apps.Lock()
+	defer u.apps.Unlock()
+	if _, err := os.Stat(path); err == nil {
+		return path, one.Version, nil
+	}
+	raw, err := u.file(ctx, one, name)
+	if err != nil {
+		return "", "", err
+	}
+	key, err := loadKey(filepath.Join(u.data, "qnap", "app-key.pem"))
+	if err != nil {
+		return "", "", err
+	}
+	if raw, err = key.sign(raw); err != nil {
+		return "", "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", "", err
+	}
+	old, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "*-"+name))
+	for _, file := range old {
+		os.Remove(file)
+	}
+	if err := os.WriteFile(path+".new", raw, 0o644); err != nil {
+		return "", "", err
+	}
+	return path, one.Version, os.Rename(path+".new", path)
 }
 
 // app answers /rest/qnapApp: without "get" which version there is, else the file.
@@ -365,39 +427,23 @@ func (s *server) app(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	u := s.updates
-	u.mu.Lock()
-	one := u.latest
-	u.mu.Unlock()
+	path, number, err := s.updates.installer(r.Context(), name)
+	if err != nil {
+		log.Print("安装包：", err)
+	}
 	if r.Form.Get("get") == "" {
-		number := ""
-		if one.Files[name] != "" {
-			number = one.Version
+		sum := ""
+		if raw, err := os.ReadFile(path); err == nil && number != "" {
+			hash := sha256.Sum256(raw)
+			sum = hex.EncodeToString(hash[:])
 		}
 		answer(w, http.StatusOK, map[string]any{"subsonic-response": map[string]any{"status": "ok", "version": apiVersion,
-			"qnapApp": map[string]any{"version": number, "sum": one.Files[name], "notes": one.Notes}}})
+			"qnapApp": map[string]any{"version": number, "sum": sum}}})
 		return
 	}
-	path := filepath.Join(u.dir, "installers", one.Version+"-"+name)
-	if _, err := os.Stat(path); err != nil {
-		raw, err := u.file(r.Context(), one, name)
-		if err == nil {
-			err = os.MkdirAll(filepath.Dir(path), 0o755)
-		}
-		if err == nil {
-			old, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "*-"+name))
-			for _, file := range old {
-				os.Remove(file)
-			}
-			if err = os.WriteFile(path+".new", raw, 0o644); err == nil {
-				err = os.Rename(path+".new", path)
-			}
-		}
-		if err != nil {
-			log.Print("安装包：", err)
-			http.Error(w, "安装包下载不了", http.StatusBadGateway)
-			return
-		}
+	if err != nil || path == "" {
+		http.Error(w, "安装包现在下载不了", http.StatusBadGateway)
+		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)

@@ -119,6 +119,8 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     $("update-state").textContent = update.next
       ? `有新版 ${update.next}${update.next === update.bad ? "，上次没能启动，已退回" : ""}`
       : update.problem || (update.checked ? `已是最新，${when(update.checked)} 查过` : "还没查过");
+    $("app-links").hidden = !update.apps;
+    if (update.apps) for (const kind of ["android", "watch"]) $(`link-${kind}`).href = state.client.appUrl(kind);
     $("update-check").textContent = update.next ? "现在升级" : "检查新版";
   }
 

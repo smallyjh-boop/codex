@@ -11,7 +11,10 @@ const app = (host) => ({
   network: () => JSON.parse(host.network()),
   setAddresses: (home, away) => JSON.parse(host.setAddresses(home, away)),
   recheck: () => host.recheck(),
-  openTailscale: () => host.openTailscale()
+  openTailscale: () => host.openTailscale(),
+  version: () => host.version?.() || "",
+  upgrade: (sum) => host.upgrade(sum),
+  setEqualizer: (gains) => host.setEqualizer?.(JSON.stringify(gains))
 });
 
 export const phoneApp = bridge && app(bridge);
@@ -161,6 +164,8 @@ export class NativePlayer extends Player {
       this.saved?.receive(event);
     } else if (event.type === "watch") {
       this.saved?.emit("watch", event.status);
+    } else if (event.type === "upgrade") {
+      this.emit("upgrade", event);
     } else if (event.type === "network") {
       this.emit("network", event.network);
     }

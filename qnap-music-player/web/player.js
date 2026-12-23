@@ -37,6 +37,7 @@ export class Player extends EventTarget {
     audio.addEventListener("ended", () => this.next({ automatic: true }));
     audio.addEventListener("timeupdate", () => {
       if (!audio.paused) this.report();
+      if (!audio.paused && this.duration - this.position < 60) this.fetchAhead();
       this.emit("time");
     });
     audio.addEventListener("error", () => this.recover());
@@ -48,6 +49,7 @@ export class Player extends EventTarget {
   }
 
   reset() {
+    this.dropAhead();
     this.queue = [];
     this.original = []; // queue order before shuffling
     this.index = -1;
@@ -213,6 +215,31 @@ export class Player extends EventTarget {
     return !playable || (cap > 0 && (song.bitRate || Infinity) > cap);
   }
 
+  // Lossless files are large: the next one is fetched while the current one
+  // plays, so it starts at once and never stops to load.
+  async fetchAhead() {
+    const next = this.queue[this.index + 1] || (this.repeat === "all" ? this.queue[0] : null);
+    if (!next || this.ahead?.id === next.id || this.repeat === "one") return;
+    this.dropAhead();
+    const bytes = ((next.bitRate || 900) * 1000 * next.duration) / 8;
+    if (next.bitRate < 500 || bytes > 200e6 || this.needsTranscode(next) || this.saved?.has(next.id)) return;
+    const ahead = (this.ahead = { id: next.id, stop: new AbortController(), link: "" });
+    try {
+      const response = await fetch(this.client.streamUrl(next.id, {}), { signal: ahead.stop.signal });
+      if (!response.ok) return;
+      const file = await response.blob();
+      if (this.ahead === ahead) ahead.link = URL.createObjectURL(file);
+    } catch {
+      // it is streamed as usual then
+    }
+  }
+
+  dropAhead() {
+    this.ahead?.stop.abort();
+    if (this.ahead?.link) URL.revokeObjectURL(this.ahead.link);
+    this.ahead = null;
+  }
+
   source(timeOffset = 0) {
     const options = this.transcoding ? { format: "mp3", maxBitRate: this.cap() || 320, timeOffset } : {};
     return this.client.streamUrl(this.current.id, options);
@@ -227,7 +254,13 @@ export class Player extends EventTarget {
     this.reported = { started: false, counted: false };
     const link = this.local && this.saved.link(song.id);
     if (this.local && !link) this.loadSaved(song);
-    else this.audio.src = link || this.source();
+    else this.audio.src = link || (!this.transcoding && this.ahead?.id === song.id && this.ahead.link) || this.source();
+    if (this.used) URL.revokeObjectURL(this.used); // the file of the song before
+    this.used = null;
+    if (this.ahead?.id === song.id && this.ahead.link && this.audio.src === this.ahead.link) {
+      this.used = this.ahead.link; // kept until the next song
+      this.ahead = null;
+    } else this.dropAhead();
     if (autoplay) this.start();
     else this.audio.pause();
     this.saved?.prepare(song, this.queue[this.index + 1] || (this.repeat === "all" ? this.queue[0] : null));

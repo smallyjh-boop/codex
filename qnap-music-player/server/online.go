@@ -267,6 +267,7 @@ func (o *online) lookup(ctx context.Context, q question) (found, error) {
 	}
 	best := found{State: isNone}
 	var missed error
+	answered := false
 	for _, one := range sourceList {
 		if one.search == nil || !o.sources.enabled(one.Key) {
 			continue
@@ -282,6 +283,7 @@ func (o *online) lookup(ctx context.Context, q question) (found, error) {
 			}
 			continue
 		}
+		answered = true
 		got := judge(q, list)
 		if got.State == isSure {
 			return got, nil
@@ -290,6 +292,9 @@ func (o *online) lookup(ctx context.Context, q question) (found, error) {
 			got.Part = best.Part
 			best = got
 		}
+	}
+	if missed == nil && !answered {
+		missed = errors.New("一个来源都连不上")
 	}
 	return best, missed
 }

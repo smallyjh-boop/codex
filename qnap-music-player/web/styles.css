@@ -439,7 +439,7 @@ dialog form { display: grid; margin-top: 18px; }
 .eink .button.primary, .eink [aria-pressed="true"].button, .eink .tabs [aria-pressed="true"], .eink .views [aria-current], .eink .views [aria-pressed="true"], .eink #menu-tabs [aria-selected="true"], .eink .sorts [aria-pressed="true"] { color: #fff; background: #000; }
 .eink button:disabled { opacity: 1; text-decoration: line-through; }
 .eink .song { border-bottom: 1px solid #000; }
-.eink .song.playing .title b, .eink .song[aria-current] .title b { font-weight: 700; text-decoration: underline; }
+.eink .row.current .title b { font-weight: 700; text-decoration: underline; }
 .eink .scroll { scrollbar-width: none; }
 .eink #lyrics-lines { padding: 8px 0 60%; -webkit-mask-image: none; mask-image: none; }
 .eink #lyrics-lines [aria-current] { font-size: 18px; text-decoration: underline; }
@@ -448,3 +448,16 @@ dialog form { display: grid; margin-top: 18px; }
 .eink #seek { background: linear-gradient(#000, #000) center / 100% 2px no-repeat; }
 .eink #seek::-webkit-slider-runnable-track { height: 18px; background: linear-gradient(#000, #000) left center / var(--progress, 0%) 6px no-repeat; }
 .eink #seek::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin: 0; border: 0; border-radius: 50%; background: #000; }
+
+/* Sound */
+.mark { display: inline-block; margin-left: 6px; padding: 0 4px; border: 1px solid currentColor; border-radius: 4px; color: var(--accent); font: 500 10px/14px system-ui; vertical-align: 1px; }
+#player-quality { display: none; }
+.full #player-quality:not([hidden]) { order: 1; display: block; margin: 0; color: var(--muted); font-size: 12px; text-align: center; }
+.full #player-quality.best { color: var(--accent); }
+#eq-bands label { display: flex; align-items: center; gap: 10px; height: 34px; }
+#eq-bands span, #eq-bands output { flex: none; width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+#eq-bands input { flex: 1; min-width: 0; }
+#eq .chips { max-height: none; padding: 8px 0; }
+#eq .chips [aria-pressed="true"] { border-color: var(--accent); font-weight: 600; }
+.song .mark { float: right; margin: 3px 8px 0 6px; }
+@media (max-width: 760px) { .song .mark { margin-top: 10px; } }

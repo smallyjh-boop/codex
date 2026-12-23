@@ -79,7 +79,7 @@ var (
 	unknown = regexp.MustCompile(`(?i)^\W*(unknown( artist| album)?|未知(歌手|艺术家|艺人|专辑)?|佚名|various( artists)?|va|群星|华语群星|未知)\W*$`)
 	number  = regexp.MustCompile(`^\s*[(\[【]?\d{1,4}\s*[)\]】]?\s*[.、．_\-—\s)]\s*`)
 	copied  = regexp.MustCompile(`(_\d{1,2}|\s*\(\d{1,2}\)|\s*- ?副本)$`)
-	quality = regexp.MustCompile(`(?i)[\[【(（]\s*(flac|ape|wav|dsd\d*|hi-?res|sq|hq|无损|高音质|\d{3}k(bps)?|mqms\d?)\s*[\]】)）]|[_\-\s]+(mqms\d?|\[mqms\d?\])$`)
+	quality = regexp.MustCompile(`(?i)[\[【(（]\s*(flac|ape|wav|dsd\d*|hi-?res|sq|hq|无损(音乐|音质|版)?|[超]?高音质|高品质|高清(版|mv)?|超清|母带(版)?|官方(版|mv|完整版)?|完整版|原版|动态歌词|歌词版|mv|hd|4k|official\s*(music\s*)?(video|audio|mv)?|lyrics?(\s*video)?|\d{3}\s*k(bps)?|mqms\d?)\s*[\]】)）]|[_\-\s]+(mqms\d?|\[mqms\d?\])$`)
 	blind   = regexp.MustCompile(`(?i)^(track|音轨|曲目|audio ?track)\s*\d+$`)
 	spaces  = regexp.MustCompile(`\s+`)
 )
