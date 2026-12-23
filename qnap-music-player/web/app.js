@@ -43,6 +43,10 @@ const state = {
   descending: false,
   facet: "artist",
   view: [], // songs currently listed
+  picking: false, // choosing several songs; nothing is selected otherwise
+  facetPicking: false,
+  listPage: 0,
+  pageSize: Number(localStorage.getItem("qmp.page-size")) || 100,
   selected: new Set(), // song ids; survives filter changes
   anchor: -1, // last ticked row, for shift-click ranges
   loading: false
@@ -86,6 +90,7 @@ class VirtualList {
     this.element = element;
     this.renderRow = renderRow;
     this.items = [];
+    this.offset = 0; // number of the first item, when only one page is shown
     this.body = document.createElement("div");
     this.body.className = "rows";
     element.append(this.body);
@@ -93,8 +98,9 @@ class VirtualList {
     new ResizeObserver(() => this.draw(true)).observe(element);
   }
 
-  show(items, { keepScroll = false } = {}) {
+  show(items, { keepScroll = false, offset = 0 } = {}) {
     this.items = items;
+    this.offset = offset;
     if (!keepScroll) this.element.scrollTop = 0;
     this.draw(true);
   }
@@ -119,7 +125,7 @@ class VirtualList {
     const focusControl = active?.dataset.act;
     this.body.style.height = `${this.items.length * row}px`;
     let html = "";
-    for (let i = first; i < last; i += 1) html += this.renderRow(this.items[i], i, i * row);
+    for (let i = first; i < last; i += 1) html += this.renderRow(this.items[i], i + this.offset, i * row);
     this.body.innerHTML = html;
     if (focusRow !== undefined && focusControl) {
       this.body
@@ -143,6 +149,9 @@ const coverImage = (song) => {
 };
 const savedMark = '<svg class="saved" role="img" aria-label="已缓存"><use href="#i-saved" /></svg>';
 
+const tickMark = (on, label) =>
+  `<button type="button" class="tick" data-act="tick" role="checkbox" aria-checked="${on}" aria-label="${escapeHtml(label)}">${icon("check")}</button>`;
+
 const songList = new VirtualList($("song-list"), (song, i, top) => {
   const selected = state.selected.has(song.id);
   const current = player.current?.id === song.id;
@@ -151,7 +160,7 @@ const songList = new VirtualList($("song-list"), (song, i, top) => {
       ? `<button type="button" class="link" data-act="filter-${facet}" data-facet="${facet}" data-value="${escapeHtml(value)}">${escapeHtml(text)}</button>`
       : "";
   return `<div class="row song${selected ? " selected" : ""}${current ? " current" : ""}" data-i="${i}" style="top:${top}px">
-    <label class="tick"><input type="checkbox" data-act="tick" ${selected ? "checked" : ""} aria-label="选择 ${escapeHtml(song.title)}" /></label>
+    ${tickMark(selected, `选择 ${song.title}`)}
     ${coverImage(song)}<button type="button" class="title" data-act="play"><b>${saved.has(song.id) ? savedMark : ""}${escapeHtml(song.title)}</b><small>${escapeHtml([song.artist, song.album].filter(Boolean).join(" · "))}</small></button>
     <span class="wide">${link("artist", song.artists[0] || "", song.artist)}</span>
     <span class="wide">${link("album", song.albumId, song.album)}</span>
@@ -175,11 +184,31 @@ const queueList = new VirtualList($("queue-list"), (song, i, top) => {
 function refreshView({ keepScroll = false } = {}) {
   state.view = library.view(state.filters, state.sort, state.descending);
   state.anchor = -1;
-  songList.show(state.view, { keepScroll });
+  const last = Math.max(0, Math.ceil(state.view.length / state.pageSize) - 1);
+  state.listPage = keepScroll ? Math.min(state.listPage, last) : 0;
+  showListPage(state.listPage, { keepScroll });
   $("song-list").classList.toggle("empty", !state.view.length && !state.loading);
   renderToolbar();
   renderFilters();
   renderFacets();
+}
+
+function showListPage(page, { keepScroll = false } = {}) {
+  state.listPage = page;
+  const offset = page * state.pageSize;
+  songList.show(state.view.slice(offset, offset + state.pageSize), { keepScroll, offset });
+  const pages = Math.ceil(state.view.length / state.pageSize);
+  $("pager").hidden = state.view.length <= 50; // the smallest page
+  $("page-back").disabled = page === 0;
+  $("page-on").disabled = page >= pages - 1;
+  $("page-size").value = String(state.pageSize);
+  const near = [0, page - 1, page, page + 1, pages - 1].filter((n) => n >= 0 && n < pages);
+  $("page-numbers").innerHTML = [...new Set(near)]
+    .map((n, i, all) => {
+      const gap = i && n - all[i - 1] > 1 ? "<i>…</i>" : "";
+      return `${gap}<button type="button" data-page="${n}" aria-label="第 ${n + 1} 页"${n === page ? ' aria-current="page"' : ""}>${n + 1}</button>`;
+    })
+    .join("");
 }
 
 // What the big buttons act on: the ticked songs, or everything listed.
@@ -197,6 +226,9 @@ function targetSongs() {
 function renderToolbar() {
   const total = state.view.length;
   const picked = state.selected.size;
+  document.querySelector(".songs").classList.toggle("picking", state.picking);
+  $("select-mode").setAttribute("aria-pressed", String(state.picking));
+  $("select-mode").textContent = state.picking ? "取消" : "多选";
   let listed = 0;
   if (picked) for (const song of state.view) if (state.selected.has(song.id)) listed += 1;
   $("select-all").checked = total > 0 && listed === total;
@@ -230,6 +262,7 @@ function selectionSaved() {
 }
 
 function toggleAll() {
+  state.picking = true;
   const allListed = state.view.length && state.view.every((song) => state.selected.has(song.id));
   for (const song of state.view) {
     if (allListed) state.selected.delete(song.id);
@@ -240,6 +273,7 @@ function toggleAll() {
 }
 
 function clearSelection() {
+  state.picking = false;
   state.selected.clear();
   songList.draw(true);
   renderToolbar();
@@ -287,7 +321,7 @@ const facetNames = { artist: "歌手", genre: "类型", album: "专辑", year: "
 const facetList = new VirtualList($("facet-list"), (entry, i, top) => {
   const active = state.filters[state.facet].has(entry.value);
   return `<div class="row${active ? " selected" : ""}" data-i="${i}" style="top:${top}px">
-    <label class="tick"><input type="checkbox" data-act="tick" ${active ? "checked" : ""} aria-label="同时选择 ${escapeHtml(entry.label)}" /></label>
+    ${tickMark(active, `同时选择 ${entry.label}`)}
     <button type="button" class="title" data-act="only"><b>${escapeHtml(entry.label)}</b>${entry.detail ? `<small>${escapeHtml(entry.detail)}</small>` : ""}</button>
     <span class="number">${number(entry.count)}</span>
   </div>`;
@@ -800,7 +834,7 @@ async function loadLibrary({ force = false } = {}) {
     const [status, server] = await Promise.all([client.scanStatus(), client.serverStatus()]);
     showFolders(server);
     // Once a day everything is read again, for play counts from other devices.
-    const stamp = `${status.count}|${status.lastScan}|${server?.tracks || 0}|${server?.hidden.length || 0}|${new Date().toDateString()}`;
+    const stamp = `2|${status.count}|${status.lastScan}|${server?.tracks || 0}|${server?.hidden.length || 0}|${new Date().toDateString()}`;
     if (force || !library.songs.length || stamp !== library.stamp) {
       const songs = await downloadSongs(client, status.count, (loaded, total, firstPage) => {
         if (client !== state.client) return;
@@ -1099,6 +1133,7 @@ function leave() {
   state.client = player.client = null;
   state.filters = emptyFilters();
   state.selected.clear();
+  state.picking = false;
   $("search").value = "";
   library.setSongs([]);
   library.stamp = "";
@@ -1125,7 +1160,7 @@ function bindList() {
     const index = Number(event.target.closest("[data-i]")?.dataset.i);
     if (!control) return;
     const action = control.dataset.act;
-    if (action === "tick") tick(index, event.shiftKey);
+    if (action === "tick" || (state.picking && action !== "star")) tick(index, event.shiftKey);
     else if (action === "play") player.play(state.view, index);
     else if (action === "star") star([state.view[index]], !state.view[index].starred);
     else {
@@ -1136,6 +1171,26 @@ function bindList() {
   });
 
   $("select-all").addEventListener("change", toggleAll);
+  $("select-mode").addEventListener("click", () => {
+    if (state.picking) clearSelection();
+    else {
+      state.picking = true;
+      renderToolbar();
+    }
+  });
+  $("pager").addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    const { page } = button.dataset;
+    const step = button.id === "page-on" ? 1 : -1;
+    showListPage(page === undefined ? state.listPage + step : Number(page));
+  });
+  $("page-size").addEventListener("change", () => {
+    const first = state.listPage * state.pageSize;
+    state.pageSize = Number($("page-size").value);
+    localStorage.setItem("qmp.page-size", state.pageSize);
+    showListPage(Math.floor(first / state.pageSize));
+  });
   $("play-list").addEventListener("click", () => {
     player.shuffle = false;
     player.play(targetSongs());
@@ -1199,6 +1254,11 @@ function bindFacets() {
     refreshView();
   });
   $("facet-search").addEventListener("input", () => renderFacets({ keepScroll: false }));
+  $("facet-multi").addEventListener("click", () => {
+    state.facetPicking = !state.facetPicking;
+    $("facet-panel").classList.toggle("picking", state.facetPicking);
+    $("facet-multi").setAttribute("aria-pressed", String(state.facetPicking));
+  });
   $("facet-done").addEventListener("click", () => openPanel(false));
   $("scrim").addEventListener("click", () => openPanel(false));
   phone.addEventListener("change", () => openPanel(false));
@@ -1206,9 +1266,10 @@ function bindFacets() {
     const action = event.target.closest("[data-act]")?.dataset.act;
     const entry = facetList.items[event.target.closest("[data-i]")?.dataset.i];
     if (!action || !entry) return;
-    chooseFacet(state.facet, entry.value, { add: action === "tick" });
+    const add = state.facetPicking || event.ctrlKey || event.metaKey;
+    chooseFacet(state.facet, entry.value, { add });
     // One tap on a name is the whole job on a phone.
-    if (action === "only" && phone.matches) openPanel(false);
+    if (!add && phone.matches) openPanel(false);
   });
   $("active-filters").addEventListener("click", (event) => {
     const chip = event.target.closest("button");
@@ -1250,7 +1311,7 @@ function goBack() {
   else if (panelOpen()) openPanel(false);
   else if (!$("queue-panel").hidden) $("queue-panel").hidden = true;
   else if (playerOpen()) openPlayer(false);
-  else if (state.selected.size) clearSelection();
+  else if (state.picking) clearSelection();
   else if (state.filters.list) {
     const from = state.filters.list.playlist ? "lists" : "home";
     closeList();

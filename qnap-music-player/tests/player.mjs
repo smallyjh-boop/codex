@@ -27,6 +27,17 @@ async function group(name, port, { mock, ...contextOptions }, run) {
     context,
     page,
     text: (selector) => page.locator(selector).textContent(),
+    picking: async () => {
+      if (!(await page.locator(".songs.picking").count())) await page.click("#select-mode");
+    },
+    all: async () => {
+      await t.picking();
+      await page.click("#select-all");
+    },
+    pick: async (i) => {
+      await t.picking();
+      await page.locator("#song-list .tick").nth(i).click();
+    },
     titles: () => page.locator("#song-list .title b").allTextContents(),
     row: (title) => page.locator("#song-list .row").filter({ has: page.locator("b", { hasText: title }) }),
     count: (expected) =>
@@ -153,8 +164,8 @@ await Promise.all([
     check("登录后直接列出全部歌曲", (await t.titles()).length > 10);
     check("长列表只渲染可见的行", (await page.locator("#song-list .row").count()) < 60);
     await page.locator("#song-list").evaluate((list) => (list.scrollTop = list.scrollHeight));
-    await page.waitForFunction(() => document.querySelector('#song-list [data-i="3006"]'));
-    check("能滚动到最后一首", true);
+    await page.waitForFunction(() => document.querySelector('#song-list [data-i="99"]'));
+    check("能滚动到这一页的最后一首", true);
 
     const facet = (name) => page.locator("#facet-list .title").filter({ hasText: name });
     await page.fill("#facet-search", "Test Artist");
@@ -169,9 +180,11 @@ await Promise.all([
     await facet("Rock").click();
     await t.count("1 首");
     check("歌手和类型可以叠加", (await t.titles()).join() === "Sunrise");
-    await page.locator("#facet-list input").first().click();
+    await page.click("#facet-multi");
+    await page.locator("#facet-list .title").first().click();
     await t.count("3 首");
     check("同一分类可以多选", (await page.locator("#active-filters button").count()) === 4);
+    await page.click("#facet-multi");
     await page.click("[data-clear]");
     await t.ready();
     check("清除筛选后恢复全部", await page.locator("#active-filters").isHidden());
@@ -202,21 +215,41 @@ await Promise.all([
     const { page } = t;
     await t.login();
     await t.ready();
-    await page.click("#select-all");
+    const boxes = () => page.locator("#song-list .tick").evaluateAll((all) => all.filter((e) => getComputedStyle(e).visibility === "visible").length);
+    check("平时没有选择框", (await boxes()) === 0);
+    const left = (selector) => page.locator(selector).first().evaluate((e) => Math.round(e.getBoundingClientRect().left));
+    check(
+      "表头和内容对齐",
+      (await left('.columns [data-sort="artist"]')) === (await left("#song-list .song .wide")) &&
+        (await left('.columns [data-sort="title"]')) === (await left("#song-list .song .title"))
+    );
+    check("每页 100 首", (await t.text("#page-numbers")) === "12…31" && (await page.locator("#song-list .rows").evaluate((e) => e.offsetHeight / 44)) === 100);
+    const before = (await t.titles())[0];
+    await page.click("#page-on");
+    check("翻到第 2 页", (await t.titles())[0] !== before && (await t.text('#page-numbers [aria-current]')) === "2");
+    await page.click('[data-page="30"]');
+    check("最后一页只有剩下的歌", (await page.locator("#song-list .song").count()) === 7 && (await page.isDisabled("#page-on")));
+    const lastTitle = (await t.titles())[6];
+    await page.locator("#song-list .title").nth(6).click();
+    await t.playing(lastTitle);
+    check("翻页后点歌放的是这一首", true);
+    await page.click('[data-page="0"]');
+    await t.all();
     await t.count("已选 3,007 / 3,007 首");
     check("全选选中列表里的所有歌", (await t.text("#play-list")).trim() === "播放所选");
-    await page.click("#select-all");
+    await t.all();
     await t.ready();
     check("再点一次取消全选", true);
 
     await t.search("bulk", "3,000 首");
-    const box = (i) => page.locator("#song-list .tick input").nth(i);
+    const box = (i) => page.locator("#song-list .tick").nth(i);
+    await t.picking();
     await box(1).click();
     await box(5).click({ modifiers: ["Shift"] });
     await t.count("已选 5 / 3,000 首");
     check("Shift 点击连选", true);
     await t.search("night", "已选 5 / 2 首");
-    await page.click("#select-all");
+    await t.all();
     await t.count("已选 7 / 2 首");
     check("换筛选条件后保留已选", true);
     await page.click("#play-list");
@@ -234,13 +267,13 @@ await Promise.all([
     check("点一首歌播放并把列表作为队列", (await t.text("#queue-count")) === "2 首");
     await page.click("#queue-close");
     await t.search("sunrise", "1 首");
-    await box(0).click();
+    await t.pick(0);
     await page.click("#play-next");
     await page.click("#next");
     await t.playing("Sunrise");
     check("下一首播放插到当前歌曲之后", true);
     await t.search("lossless", "1 首");
-    await box(0).click();
+    await t.pick(0);
     await page.click("#add-queue");
     await page.click("#open-queue");
     const queue = await page.locator("#queue-list b").allTextContents();
@@ -249,7 +282,7 @@ await Promise.all([
     check("清空队列后关闭播放器", await page.locator("#player").isHidden());
 
     await t.search("night", "2 首");
-    await page.click("#select-all");
+    await t.all();
     await page.click("#star-selection");
     await page.fill("#search", "");
     await page.click("#only-starred");
@@ -337,9 +370,9 @@ await Promise.all([
       !streams("song-broken")[0].format && streams("song-broken").some((r) => r.format === "mp3")
     );
     await t.search("dead", "1 首");
-    await page.locator("#song-list .tick input").click();
+    await t.pick(0);
     await t.search("sunrise", "已选 1 / 1 首");
-    await page.locator("#song-list .tick input").click();
+    await t.pick(0);
     await page.click('.columns [data-sort="artist"]'); // Format Artist first, then Second
     await page.fill("#search", "");
     await t.count("已选 2 / 3,007 首");
@@ -358,7 +391,7 @@ await Promise.all([
     await page.locator("#facet-list .title").first().tap();
     await t.count("3 首");
     check("选歌手后面板自动收起并显示歌曲", !(await page.locator("#facet-panel.open").count()));
-    await page.locator("#select-all").tap();
+    await t.all();
     check("选择状态无横向滚动", await t.fits());
     await page.locator("#play-list").tap();
     await t.playing("Sunrise");
@@ -388,7 +421,7 @@ await Promise.all([
     await t.login();
     await t.ready();
     await t.search("format artist", "3 首");
-    await page.locator("#select-all").tap();
+    await t.all();
     check("选中后可以缓存，按钮不撑宽页面", (await page.locator("#save-selection").isVisible()) && (await t.fits()));
     await page.locator("#save-selection").tap();
     await toast("已缓存 2 首。1 首没有成功。");
@@ -397,7 +430,7 @@ await Promise.all([
       server.streamRequests.filter((r) => r.id === "song-ape").every((r) => r.format === "mp3" && r.maxBitRate === "320")
     );
     await t.search("night", "2 首");
-    await page.locator("#select-all").tap();
+    await t.all();
     await page.locator("#save-selection").tap();
     await toast("已缓存 2 首");
     await page.fill("#search", "");
@@ -438,7 +471,7 @@ await Promise.all([
     await page.locator("#offline").waitFor({ state: "hidden" });
 
     await t.search("lights", "1 首");
-    await page.locator("#select-all").tap();
+    await t.all();
     check("选中的都已缓存时按钮变成删除", (await t.text("#save-selection")) === "删除缓存");
     await page.locator("#save-selection").tap();
     await toast("已删除 1 首");
@@ -447,7 +480,7 @@ await Promise.all([
     // 3,000 songs without a known bitrate look like lossless files.
     server.streamDelay = 300;
     await t.search("bulk", "3,000 首");
-    await page.locator("#select-all").tap();
+    await t.all();
     await page.locator("#save-selection").tap();
     await page.locator("#saving").waitFor();
     check("缓存时显示进度", (await t.text("#saving-text")).includes("/ 3,000 首") && (await t.fits()));
@@ -459,7 +492,7 @@ await Promise.all([
     check("可以停止缓存", server.streamRequests.length === after);
 
     await t.search("bulk", "3,000 首");
-    await page.locator("#select-all").tap();
+    await t.all();
     await page.locator("#save-selection").tap();
     await page.locator("#saving").waitFor();
     await page.waitForTimeout(400);
@@ -557,7 +590,7 @@ await Promise.all([
     await t.count("6 首");
     await page.click("[data-clear]");
     await t.search("test artist", "3 首");
-    await page.click("#select-all");
+    await t.all();
     await page.click("#add-to-list");
     await page.fill("#list-name", "跑步");
     await page.press("#list-name", "Enter");
@@ -565,12 +598,12 @@ await Promise.all([
     const list = () => [...server.playlists.values()].find((item) => item.name !== "今日推荐");
     check("选中的歌可以新建歌单", list().name === "跑步" && list().ids.length === 3);
     await t.search("format", "3 首");
-    await page.locator("#song-list .tick input").first().click();
+    await t.pick(0);
     await page.click("#add-to-list");
     await page.locator("#pick-lists button").click();
     await t.toast("已加到“跑步” 1 首");
     await t.search("lights", "1 首");
-    await page.click("#select-all");
+    await t.all();
     await page.click("#add-to-list");
     await page.locator("#pick-lists button").click();
     await t.toast("里已经有了");
@@ -580,7 +613,7 @@ await Promise.all([
     check("歌单页列出名字和数量", /跑步.*4 首/.test((await page.locator(".list-row").allInnerTexts()).join().replace(/\s+/g, " ")));
     await page.locator(".list-row .title").click();
     await t.count("4 首");
-    await page.locator("#song-list .tick input").nth(1).click();
+    await t.pick(1);
     const gone = (await t.titles())[1];
     await page.click("#take-from-list");
     await t.count("3 首");
@@ -678,12 +711,12 @@ await Promise.all([
     check("关闭自动播放后只恢复不出声", !(await calls("play")).length);
 
     await t.search("night", "2 首");
-    await page.locator("#select-all").tap();
+    await t.all();
     await page.locator("#save-selection").tap();
     await page.waitForFunction(() => document.querySelector("#toast").textContent.includes("已缓存 2 首"));
     const [[songs, rate]] = await calls("save");
     check("App 里由手机下载缓存", JSON.parse(songs).length === 2 && rate === 320);
-    await page.locator("#select-all").tap();
+    await t.all();
     check("App 选中后按钮不撑宽页面", await t.fits());
     await page.locator("#save-on-watch").tap();
     await page.waitForFunction(() => document.querySelector("#toast").textContent.includes("已发给手表"));
@@ -703,6 +736,15 @@ await Promise.all([
     check("退出时手机也停止并清除账号", (await calls("logout")).length === 1 && (await calls("clearSaved")).length === 1);
   })
 ]);
+
+const { repair, known, genre } = await import("../web/text.js");
+check(
+  "乱码还原，正常的外文名不动",
+  repair("È«µ¯µçÒô2014-ÃÀÊ½ºäÕ¨Íê±¬ÒôÏì-DJ°¢ÌÍ") === "全弹电音2014-美式轰炸完爆音响-DJ阿掏" &&
+    repair("ÖÜ½ÜÂ×Ò") === "周杰伦" &&
+    ["Björk Guðmundsdóttir", "Sigur Rós – Ágætis byrjun", "Motörhead ÆØÅ", "Naïve Çà et là", "周深"].every((name) => repair(name) === name)
+);
+check("没有歌手、广告类型按未知处理", !known("[Unknown Artist]") && !genre("QQ:909780808") && !genre("www.yingwenge7.com") && genre("Pop") === "Pop");
 
 await browser.close();
 const failed = results.filter((r) => r.status === "FAIL");

@@ -111,7 +111,7 @@ function draw(songs, weight, count, random, perArtist = 3) {
   const picked = [];
   const rest = [];
   for (const [, song] of keyed) {
-    const name = song.artists[0] || "";
+    const name = song.artists[0] || song.id; // unknown ones are not one artist
     if ((used.get(name) || 0) >= perArtist) {
       rest.push(song);
       continue;

@@ -74,6 +74,7 @@ const check = (name, ok, detail = "") => {
       await page.evaluate(() => fetch("https://example.com/").then((r) => r.status === 403, () => true))
     );
 
+    await page.click("#select-mode");
     await page.click("#select-all");
     await page.click("#save-selection");
     await toast(page, "已缓存 2 首");
