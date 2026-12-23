@@ -457,7 +457,7 @@ dialog form { display: grid; margin-top: 18px; }
 #eq-bands label { display: flex; align-items: center; gap: 10px; height: 34px; }
 #eq-bands span, #eq-bands output { flex: none; width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
 #eq-bands input { flex: 1; min-width: 0; }
-#eq .chips { max-height: none; padding: 8px 0; }
+#eq .chips { flex-wrap: wrap; overflow: visible; max-height: none; padding: 8px 0; }
 #eq .chips [aria-pressed="true"] { border-color: var(--accent); font-weight: 600; }
 .song .mark { float: right; margin: 3px 8px 0 6px; }
 @media (max-width: 760px) { .song .mark { margin-top: 10px; } }

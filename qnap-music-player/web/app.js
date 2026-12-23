@@ -1478,7 +1478,7 @@ function bindEqualizer() {
   });
   $("eq-bands").addEventListener("change", render);
   $("eq-open").addEventListener("click", () => {
-    $("menu").showModal();
+    $("open-menu").click();
     document.querySelector('[data-tab="daily"]').click();
     $("eq").open = true;
     $("eq").scrollIntoView({ block: "start" });

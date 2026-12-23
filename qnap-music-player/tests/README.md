@@ -14,6 +14,15 @@ npm test
 Set `CHROMIUM_EXECUTABLE` to use a specific Chrome/Chromium binary, and
 `PLAYWRIGHT_PACKAGE` to load Playwright from a non-standard location.
 
+## Pages for old e-readers
+
+```sh
+(cd ../tools && npm ci && node old-web.mjs /tmp/old)
+WEB_ROOT=/tmp/old OLD_CHROME=path/to/chrome-61 node old-browser.mjs
+```
+
+Chrome 61 comes from the Chromium snapshots, `Linux_x64/488534`.
+
 ## Whole server
 
 `server.mjs` checks the container from `deploy/`: first account, folders, CUE albums,

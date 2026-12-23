@@ -387,6 +387,40 @@ await Promise.all([
     check("规则听不懂才问 AI", asked() === 1);
   }),
 
+  group("墨水屏", 4186, { viewport: { width: 800, height: 1067 }, screen: { width: 800, height: 1067 }, isMobile: true, hasTouch: true, userAgent: "Mozilla/5.0 (Linux; Android 8.1.0; MOAAN inkPad X) Chrome/143.0" }, async (t) => {
+    const { page } = t;
+    await t.login();
+    await t.ready();
+    check("认出电纸书就用墨水屏模式", await page.evaluate(() => document.documentElement.classList.contains("eink")));
+    check("整个界面放大", (await page.evaluate(() => innerWidth)) === 640, await page.evaluate(() => innerWidth));
+    const flick = (from, to, ms) => page.evaluate(async ([a, b, time]) => {
+      const list = document.querySelector("#song-list");
+      const row = list.querySelector(".title");
+      const send = (type, y) => {
+        const touch = new Touch({ identifier: 1, target: row, clientX: 200, clientY: y });
+        row.dispatchEvent(new TouchEvent(type, { touches: type === "touchend" ? [] : [touch], changedTouches: [touch], bubbles: true, cancelable: true }));
+      };
+      const before = list.scrollTop;
+      send("touchstart", a);
+      send("touchmove", (a + b) / 2);
+      await new Promise((r) => setTimeout(r, time));
+      send("touchmove", b);
+      send("touchend", b);
+      return [list.scrollTop - before, list.clientHeight];
+    }, [from, to, ms]);
+    const [page1, height] = await flick(700, 500, 60);
+    check("快速一划正好翻一页", Math.abs(page1 - height * 0.88) < 3, `${page1} / ${height}`);
+    const [slow] = await flick(700, 600, 700);
+    check("慢慢拖就跟着手指", Math.abs(slow - 100) < 3, slow);
+    await page.click("#wipe");
+    await page.locator(".wipe").waitFor();
+    await page.locator(".wipe").waitFor({ state: "detached" });
+    check("可以刷新屏幕", true);
+    await page.click("#open-menu");
+    await page.selectOption("#eink", "off");
+    check("可以关掉", !(await page.evaluate(() => document.documentElement.classList.contains("eink"))));
+  }),
+
   group("批量", 4177, {}, async (t) => {
     const { page } = t;
     await t.login();
