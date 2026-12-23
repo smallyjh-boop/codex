@@ -1,0 +1,46 @@
+# Replaces the nginx config inside the Feishin image: serves Feishin and proxies
+# Navidrome on the same origin, so one address works on LAN and via Tailscale.
+server {
+    listen 9180;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 256;
+    gzip_proxied any;
+    gzip_types text/css application/json application/javascript text/javascript image/svg+xml;
+
+    # Docker DNS; re-resolve so a recreated Navidrome container keeps working.
+    resolver 127.0.0.11 valid=30s ipv6=off;
+
+    # auth/api: Navidrome native API. rest: Subsonic API (streams, covers).
+    location ~ ^/(auth|api|rest)/ {
+        set $navidrome_upstream http://navidrome:4533;
+        proxy_pass $navidrome_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+        client_max_body_size 20m;
+    }
+
+    # SERVER_URL=same-origin becomes the address the browser is using.
+    location = /settings.js {
+        alias /etc/nginx/conf.d/settings.js;
+        add_header Cache-Control "no-store";
+        sub_filter_types application/javascript text/javascript;
+        sub_filter '"same-origin"' 'window.location.origin';
+    }
+
+    location /assets/ {
+        try_files $uri =404;
+    }
+
+    location / {
+        add_header Cache-Control "no-cache";
+        try_files $uri /index.html;
+    }
+}

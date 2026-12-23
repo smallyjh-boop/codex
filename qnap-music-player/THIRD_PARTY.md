@@ -25,3 +25,9 @@ reimplementing a music server.
 The Android project declares its package dependencies in `android/pubspec.yaml`.
 Their licenses must be reviewed by `flutter pub deps` and the package's
 `LICENSES` output before release.
+
+## Feishin
+
+- Project: https://github.com/jeffvli/feishin
+- License: GPL-3.0. Used as the unmodified upstream container image; only an
+  nginx config file is mounted into it.

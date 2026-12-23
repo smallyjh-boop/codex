@@ -10,7 +10,7 @@ services:
       ND_DATAFOLDER: /data
       ND_LOGLEVEL: info
       ND_SCANSCHEDULE: 1h
-      ND_SESSIONTIMEOUT: 24h
+      ND_SESSIONTIMEOUT: 168h
       ND_ENABLEGRAVATAR: "false"
     ports:
       - "${NAVIDROME_PORT:-4533}:4533"
@@ -18,6 +18,25 @@ services:
       - "${MUSIC_DIR:-/share/Music}:/music:ro"
       - "${DATA_DIR:-./data/navidrome}:/data"
 
+  # Main player. Image pinned; see feishin/default.conf.template.
+  feishin:
+    image: ${FEISHIN_IMAGE:-ghcr.io/jeffvli/feishin:1.17.0}
+    restart: unless-stopped
+    depends_on:
+      - navidrome
+    environment:
+      SERVER_NAME: ${SERVER_NAME:-QNAP Music}
+      SERVER_TYPE: navidrome
+      SERVER_URL: same-origin
+      SERVER_LOCK: "true"
+      ANALYTICS_DISABLED: "true"
+      FS_GENERAL_LANGUAGE: zh-Hans
+    ports:
+      - "${FEISHIN_PORT:-18091}:9180"
+    volumes:
+      - ./feishin/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+
+  # Previous self-made player, kept for comparison.
   web:
     build:
       context: ../web

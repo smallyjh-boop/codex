@@ -34,6 +34,14 @@ Last result:
 {"result":"E2E_OK","albums":2,"playback":"Lights","search":"Sunrise","pwa":"controlled"}
 ```
 
+## Feishin test
+
+Runs against a live deployment and an album you choose:
+
+```sh
+FEISHIN_URL=http://NAS-IP:18091 NAV_USER=... NAV_PASS=... ALBUM="album name" node feishin.mjs
+```
+
 ## Large-library test (`scale/`)
 
 Generates a synthetic library (default 52,000 songs), then measures scan time,
