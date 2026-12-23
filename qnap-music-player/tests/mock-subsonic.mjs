@@ -63,7 +63,7 @@ const PASSWORD = "demo";
 const md5 = (value) => crypto.createHash("md5").update(value).digest("hex");
 
 // extraSongs: pad the library to exercise paging and long lists.
-export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1 } = {}) {
+export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, tidy = false } = {}) {
   const songs = baseSongs.concat(
     Array.from({ length: extraSongs }, (_, i) =>
       song(`bulk-${i}`, `Bulk ${i}`, `Bulk Artist ${i % 50}`, `Bulk Album ${i % 200}`, {
@@ -71,6 +71,17 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1 } =
       })
     )
   );
+  // What our own server adds to the songs (server/catalog.go).
+  const report = { version: 1, busy: false, styles: ["流行", "民谣"], languages: ["华语", "英语"], kinds: ["歌曲", "有声书", "串烧"] };
+  if (tidy) {
+    const add = (id, title, artist, qnap, extra) =>
+      songs.push(song(id, title, artist, "整理", { qnap: { kind: "歌曲", language: "华语", double: false, ...qnap }, ...extra }));
+    add("t-1", "晴天", "周杰伦", {}, { genres: [{ name: "流行" }] });
+    add("t-2", "晴天", "周杰伦", { double: true }, { genres: [{ name: "流行" }] });
+    add("t-3", "成都", "赵雷", {}, { genres: [{ name: "民谣" }] });
+    add("t-4", "第一集", "单田芳", { kind: "有声书" });
+    add("t-5", "无名", "", {});
+  }
   const starred = new Set();
   const playlists = new Map(); // id -> { name, comment, changed, ids }
   let changes = 0;
@@ -131,6 +142,17 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1 } =
         list.ids = list.ids.filter((_, i) => !gone.has(i)).concat(all("songIdToAdd"));
         for (const key of ["name", "comment"]) if (one(key) !== null) list[key] = one(key);
         list.changed = String(changes);
+        return subsonic(res, {});
+      }
+      if (tidy && method === "qnapStatus") {
+        return subsonic(res, { qnapStatus: { admin: true, folders: [], tracks: 0, hidden: [], tidy: { ...report, report: { songs: songs.length, named: 3, nameless: 1, doubles: 1 } } } });
+      }
+      if (tidy && method === "qnapEdit") {
+        for (const entry of songs.filter((item) => all("id").includes(item.id))) {
+          if (one("artist")) Object.assign(entry, { artist: one("artist"), artists: [{ name: one("artist") }] });
+          if (one("style")) entry.genres = [{ name: one("style") }];
+        }
+        report.version += 1;
         return subsonic(res, {});
       }
       if (method === "scrobble") return subsonic(res, {});

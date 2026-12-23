@@ -46,6 +46,7 @@ for (let i = 0, same = 0; i < 25 && same < 3; i += 1) {
 }
 console.log("曲库", count, "|", await page.textContent("#folders-status"));
 
+check("曲库整理完成", !(await page.locator("#tidy-status").getAttribute("hidden").then((v) => v !== null)), await page.textContent("#tidy-status"));
 for (const path of ["/app/", "/api/user", "/auth/login"]) {
   const inside = await page.request.get(server + path);
   check(`内核的 ${path} 不对外`, inside.status() === 404, inside.status());
@@ -62,6 +63,8 @@ const familySongs = (await (await as("family", "family-pass")).json())["subsonic
 check("给家人加账号，所有目录都能听", familySongs >= Number.parseInt(count, 10), `家人 ${familySongs} 首，管理员 ${count}`);
 check("家人不是管理员，看不到账号", (await (await as("family", "family-pass", "server/users")).json()).users.length === 0);
 const sneaky = await page.request.post(`${server}/server/users?u=family&p=family-pass&v=1.16.1&c=test`, { data: { action: "remove", username: "tester" } });
+const change = await (await as("family", "family-pass", "rest/qnapEdit?id=x&style=民谣&")).json();
+check("家人不能改歌曲信息", change["subsonic-response"].status === "failed", JSON.stringify(change["subsonic-response"].error));
 check("家人不能管理别人", sneaky.status() === 403, sneaky.status());
 await page.click('[data-reset="family"]');
 await page.fill("#account-list input", "family-new");

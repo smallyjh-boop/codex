@@ -5,9 +5,14 @@ import { genre, known, repair } from "./text.js";
 
 const PAGE = 1000;
 const PARALLEL = 4;
-export const FACETS = ["artist", "genre", "album", "year", "folder"];
+export const FACETS = ["kind", "language", "genre", "year", "artist", "album", "folder"];
+const SONG = "歌曲"; // the usual kind; audiobooks, long mixes and backing tracks are apart
 
 const collator = new Intl.Collator("zh-Hans-CN", { numeric: true, sensitivity: "base" });
+
+// The first character of each letter in the pinyin order of the browser.
+const pinyin = new Intl.Collator("zh-Hans-CN-u-co-pinyin");
+const BOUNDS = [..."A阿B八C嚓D哒E妸F发G旮H哈J讥K咔L垃M痳N拏O噢P妑Q七R呥S扨T它W穵X夕Y丫Z帀".matchAll(/([A-Z])(.)/gu)].map((m) => [m[1], m[2]]);
 
 export function compact(song, folder) {
   const names = (list, fallback, clean) => {
@@ -34,12 +39,17 @@ export function compact(song, folder) {
     plays: song.playCount || 0,
     played: song.played || "",
     rating: song.userRating || 0,
-    folder: typeof folder === "string" ? folder : ""
+    folder: typeof folder === "string" ? folder : "",
+    kind: song.qnap?.kind || SONG,
+    language: song.qnap?.language || "",
+    double: Boolean(song.qnap?.double) // a better copy is in the library
   };
 }
 
 // Values a song has in each category; "" collects songs without a tag.
 const facetValues = {
+  kind: (song) => [song.kind],
+  language: (song) => [song.language],
   artist: (song) => (song.artists.length ? song.artists : [""]),
   genre: (song) => (song.genres.length ? song.genres : [""]),
   album: (song) => [song.albumId],
@@ -48,6 +58,8 @@ const facetValues = {
 };
 
 const facetLabel = {
+  kind: (value) => value,
+  language: (value) => value || "未分类",
   artist: (value) => value || "未知歌手",
   genre: (value) => value || "未分类",
   album: (value, song) => song.album || "未知专辑",
@@ -57,15 +69,18 @@ const facetLabel = {
 
 export class Library {
   constructor() {
+    this.hideDoubles = true;
     this.setSongs([]);
   }
 
   setSongs(songs) {
     this.songs = songs;
+    this.music = songs.filter((song) => song.kind === SONG && !song.double); // for suggestions
     this.byId = new Map(songs.map((song) => [song.id, song]));
     this.orders = new Map();
     this.haystacks = null;
     this.labels = new Map();
+    this.letters = new Map();
   }
 
   // Sorted copies are built on first use and reused by every filter.
@@ -114,7 +129,13 @@ export class Library {
         this.songs.map((song) => [song, `${song.title}\n${song.artist}\n${song.album}`.toLowerCase()])
       );
     }
+    // Everything the listener picked or searched for is shown, whatever its kind.
+    const picked = Boolean(filters.list || filters.starred || filters.saved);
+    const usual = skip !== "kind" && !filters.kind.size && !words.length && !picked;
+    const single = this.hideDoubles && !picked;
     return (song) => {
+      if (usual && song.kind !== SONG) return false;
+      if (single && song.double && !song.starred) return false;
       if (filters.starred && !song.starred) return false;
       if (filters.list && !filters.list.ids.has(song.id)) return false;
       if (filters.saved && !filters.saved.has(song.id)) return false;
@@ -160,8 +181,23 @@ export class Library {
       }
     }
     const list = [...found.values()];
+    if (name === "kind") return list.sort((a, b) => (b.value === SONG) - (a.value === SONG) || b.count - a.count);
     if (name === "year") return list.sort((a, b) => b.value.localeCompare(a.value));
     return list.sort((a, b) => b.count - a.count || collator.compare(a.label, b.label));
+  }
+
+  // First letter in pinyin, for jumping in a long list of names.
+  letter(label) {
+    if (!this.letters.has(label)) {
+      const char = [...label.replace(/^[^\p{L}\p{N}]+/u, "")][0] || "#";
+      let letter = "#";
+      if (/[a-z]/i.test(char)) letter = char.toUpperCase();
+      else if (/[\u4e00-\u9fff]/.test(char)) {
+        for (let i = 0; i < BOUNDS.length && pinyin.compare(BOUNDS[i][1], char) <= 0; i += 1) letter = BOUNDS[i][0];
+      }
+      this.letters.set(label, letter);
+    }
+    return this.letters.get(label);
   }
 
   labelFor(name, value) {

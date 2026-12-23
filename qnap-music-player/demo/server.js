@@ -26,6 +26,7 @@ ARTISTS.forEach(([artist, genre, titles, album, year], a) =>
       album,
       albumId: `album-${a}`,
       genres: [{ name: genre }],
+      qnap: { kind: "歌曲", language: /[\u4e00-\u9fff]/.test(artist) ? "华语" : "英语" },
       year,
       track: t + 1,
       duration: 24 + ((seed * 7) % 16),

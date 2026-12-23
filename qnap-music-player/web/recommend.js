@@ -314,7 +314,7 @@ export function fromWords(taste, text) {
 
   // Longest names first, so "周杰伦" wins over "周杰".
   const names = (field) => {
-    const all = new Set(taste.songs.flatMap((song) => song[field]));
+    const all = new Set(taste.songs.flatMap((song) => song[field] || []));
     const found = [];
     for (const name of [...all].sort((a, b) => b.length - a.length)) {
       if (name.length < 2 && !/[\u4e00-\u9fff]/.test(name)) continue;
@@ -327,6 +327,7 @@ export function fromWords(taste, text) {
   };
   const artists = names("artists");
   const genres = names("genres");
+  const languages = names("language");
   const like = /类似|像|相似|差不多/.test(rest);
   rest = rest.replace(/类似|相似|差不多|像|来点|来些|我?想听|播放|放点|放些|听点|给我|适合|歌曲|音乐|的歌|的|歌|些|点|和|与|、|，|,|\s/g, " ");
   const unknown = rest.split(/\s+/).filter((word) => word.length > 1);
@@ -335,6 +336,10 @@ export function fromWords(taste, text) {
   if (genres.length) {
     tests.push((song) => song.genres.some((name) => genres.includes(name)));
     said.push(genres.join("、"));
+  }
+  if (languages.length) {
+    tests.push((song) => languages.includes(song.language));
+    said.push(languages.join("、"));
   }
   if (artists.length && !like) tests.push((song) => song.artists.some((name) => artists.includes(name)));
   if (artists.length) said.push(like ? `像${artists.join("、")}` : artists.join("、"));

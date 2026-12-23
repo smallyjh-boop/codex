@@ -172,6 +172,20 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 .toolbar select { margin-left: auto; }
 .toolbar .count { min-width: 76px; }
 
+.sorting .facet-head input { visibility: hidden; }
+.sorts { flex: 1; min-height: 0; padding: 0 12px 16px; overflow-y: auto; }
+.sorts h3 { margin: 14px 0 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.sorts h3:first-child { margin-top: 0; }
+.sorts div { display: flex; flex-wrap: wrap; gap: 6px; }
+.sorts button { height: 32px; padding: 0 11px; border: 1px solid var(--line); border-radius: 16px; }
+.sorts button small { margin-left: 5px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.sorts button:hover { background: var(--hover); }
+.sorts button[aria-pressed="true"] { border-color: var(--accent); background: var(--picked); font-weight: 600; }
+.sorts .link { border: 0; color: var(--accent); }
+.letters { display: flex; flex-wrap: wrap; padding: 0 8px 6px; }
+.letters button { min-width: 23px; height: 26px; border-radius: 13px; color: var(--muted); font-size: 12px; text-align: center; }
+.letters button[aria-pressed="true"] { background: var(--picked); color: var(--accent); font-weight: 700; }
+
 /* Rows */
 .scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; --row: 44px; }
 .rows { position: relative; }
@@ -323,6 +337,8 @@ dialog form { display: grid; margin-top: 18px; }
   .facet-head input { height: 42px; font-size: 16px; }
   #facet-done { display: inline-flex; height: 42px; }
   .facets .scroll { --row: 50px; }
+  .sorts button { height: 40px; padding: 0 14px; border-radius: 20px; }
+  .letters button { min-width: 34px; height: 36px; font-size: 14px; }
   .scrim { position: fixed; z-index: 5; top: 0; right: 0; bottom: 0; left: 0; }
 
   .toolbar { gap: 8px; padding: 6px 12px 8px 13px; }

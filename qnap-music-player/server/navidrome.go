@@ -96,6 +96,8 @@ func startNavidrome(data string, folders []folder) (*navidrome, error) {
 	n.command.Env = append(os.Environ(),
 		"ND_ADDRESS=127.0.0.1", "ND_PORT="+port, "ND_DATAFOLDER="+data, "ND_MUSICFOLDER="+main,
 		"ND_EXTAUTH_TRUSTEDSOURCES=127.0.0.1/32", "ND_EXTAUTH_USERHEADER="+n.header,
+		// Its shortcut for pages past 50,000 songs fails when sorting by id.
+		"ND_DEVOFFSETOPTIMIZE=1000000000",
 	)
 	if err := n.command.Start(); err != nil {
 		return nil, err

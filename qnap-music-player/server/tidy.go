@@ -1,0 +1,553 @@
+package main
+
+import (
+	"math"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// tidy works out clean information for every song from its tags, its file name
+// and the other songs in the library. The files are never changed.
+
+type rawSong struct {
+	ID          string  `json:"id"`
+	Title       string  `json:"title"`
+	Artist      string  `json:"artist"`
+	Album       string  `json:"album"`
+	Genre       string  `json:"genre"`
+	Path        string  `json:"path"`
+	LibraryPath string  `json:"libraryPath"`
+	Suffix      string  `json:"suffix"`
+	Year        int     `json:"year"`
+	Duration    float64 `json:"duration"`
+	BitRate     int     `json:"bitRate"`
+}
+
+type facts struct {
+	Title    string   `json:"title"`
+	Artists  []string `json:"artists,omitempty"`
+	Album    string   `json:"album,omitempty"`
+	Style    string   `json:"style,omitempty"`
+	Language string   `json:"language,omitempty"`
+	Kind     string   `json:"kind,omitempty"` // empty for songs
+	Year     int      `json:"year,omitempty"`
+	Double   bool     `json:"double,omitempty"` // a better copy is in the library
+}
+
+// edit holds what the owner set by hand; it always wins.
+type edit struct {
+	Title    string `json:"title,omitempty"`
+	Artist   string `json:"artist,omitempty"`
+	Album    string `json:"album,omitempty"`
+	Style    string `json:"style,omitempty"`
+	Language string `json:"language,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+}
+
+type report struct {
+	Songs    int `json:"songs"`
+	Named    int `json:"named"`    // artist found in the file name
+	Repaired int `json:"repaired"` // garbled or with advertisements
+	Nameless int `json:"nameless"` // songs still without an artist
+	Styled   int `json:"styled"`
+	Doubles  int `json:"doubles"`
+}
+
+var (
+	styles    = []string{"流行", "民谣", "摇滚", "电子舞曲", "说唱", "爵士蓝调", "古典轻音乐", "民歌草原", "戏曲", "国风", "影视", "儿歌"}
+	languages = []string{"华语", "粤语", "闽南语", "英语", "日语", "韩语", "纯音乐", "其他"}
+	kinds     = []string{"歌曲", "有声书", "串烧", "伴奏"}
+)
+
+type rule struct {
+	words *regexp.Regexp
+	value string
+}
+
+func rules(list ...string) []rule {
+	var made []rule
+	for i := 0; i < len(list); i += 2 {
+		made = append(made, rule{regexp.MustCompile(`(?i)` + list[i]), list[i+1]})
+	}
+	return made
+}
+
+func match(list []rule, text string) string {
+	if text != "" {
+		for _, item := range list {
+			if item.words.MatchString(text) {
+				return item.value
+			}
+		}
+	}
+	return ""
+}
+
+var (
+	// Used for genres; more particular ones first.
+	genreRules = rules(
+		`儿歌|儿童|童谣|children|kids|nursery`, "儿歌",
+		`戏曲|京剧|越剧|豫剧|黄梅戏|昆曲|粤剧|评剧|秦腔|opera, chinese`, "戏曲",
+		`影视|原声|soundtrack|\bost\b|score|musical|主题曲`, "影视",
+		`国风|古风|中国风`, "国风",
+		`草原|民歌|民族|红歌|革命|军旅|world|ethnic|celtic|藏族|蒙古`, "民歌草原",
+		`hip.?hop|\brap\b|说唱|嘻哈|trap`, "说唱",
+		`jazz|blues|爵士|蓝调|r&b|rnb|soul|funk|bossa|swing`, "爵士蓝调",
+		`民谣|folk|country|acoustic|singer.?songwriter|乡村|校园`, "民谣",
+		`rock|metal|punk|摇滚|grunge|朋克|金属|britpop`, "摇滚",
+		`dance|electro|techno|house|trance|disco|dubstep|edm|\bdj\b|remix|舞曲|电子|电音|嗨曲|迪高|的士高|慢摇|酒吧|工体`, "电子舞曲",
+		`classical|古典|new ?age|instrumental|轻音乐|纯音乐|钢琴|古筝|古琴|二胡|萨克斯|吉他|easy listening|ambient|orchestra|交响|piano|chamber|baroque|器乐|民乐`, "古典轻音乐",
+		`pop|流行|ballad|情歌|经典老歌|成名曲|金曲`, "流行")
+	titleRules = rules(
+		`\bdj\b|dj版|dj[\p{Han}]|remix|舞曲|慢摇|电音`, "电子舞曲",
+		`(电视剧|电影|影视|动画|动漫).{0,14}(曲|歌)|\bost\b|原声`, "影视")
+	folderRules = append(rules(`车载|汽车`, ""), genreRules...)
+	bookRule    = regexp.MustCompile(`(?i)有声|听书|评书|小说|广播剧|相声|讲座|audiobook|speech|第\s*[0-9一二三四五六七八九十百]+\s*[集回章]`)
+	backRule    = regexp.MustCompile(`(?i)伴奏|karaoke|\binstrumental\b.*(version|ver)|卡拉ok`)
+	mixRule     = regexp.MustCompile(`(?i)串烧|连续|慢摇|medley|megamix|nonstop|non-stop|dj`)
+	playRule    = regexp.MustCompile(`(?i)钢琴|古筝|古琴|二胡|萨克斯|笛|葫芦丝|纯音乐|轻音乐|交响|协奏|奏鸣|伴奏|instrumental`)
+	yueRule     = regexp.MustCompile(`粤语|粤曲|广东歌|cantonese|cantopop|[嘅唔佢咗啲嘢喺冇哋嚟]`)
+	minRule     = regexp.MustCompile(`(?i)闽南|台语|taiwanese`)
+	extras      = regexp.MustCompile(`[(（\[【].*?[)）\]】]`)
+)
+
+type draft struct {
+	song   rawSong
+	fact   facts
+	stem   string
+	parts  []string // of the name, where the artist is still open
+	dir    string
+	good   bool // the artist comes from the tag
+	reason bool // something was cleaned
+}
+
+type side struct{ left, right int }
+
+func (s side) pick(least int, share float64) int {
+	total := float64(s.left + s.right)
+	if s.left+s.right < least {
+		return -1
+	}
+	if float64(s.left) >= total*share {
+		return 0
+	}
+	if float64(s.right) >= total*share {
+		return 1
+	}
+	return -1
+}
+
+func tidyAll(songs []rawSong, edits map[string]edit) (map[string]facts, report) {
+	drafts := make([]draft, len(songs))
+	known := map[string]int{} // artists, by how many songs name them
+	spelling := map[string]map[string]int{}
+	note := func(names []string) {
+		for _, name := range names {
+			key := keyOf(name)
+			known[key]++
+			if spelling[key] == nil {
+				spelling[key] = map[string]int{}
+			}
+			spelling[key][name]++
+		}
+	}
+	for i, song := range songs {
+		drafts[i] = begin(song)
+		if drafts[i].good {
+			note(drafts[i].fact.Artists)
+		}
+	}
+	sure := func(text string) bool {
+		for _, name := range persons(text) {
+			key := keyOf(name)
+			if _, famous := singers[key]; famous || known[key] >= 2 {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Which side holds the artist? Names known from elsewhere show the habit of
+	// each folder and of the whole library.
+	dirs := map[string]*side{}
+	all := side{}
+	uses := map[string]map[string]bool{} // part -> the other parts next to it
+	leftOf, rightOf, sizes := map[string]map[string]bool{}, map[string]map[string]bool{}, map[string]int{}
+	add := func(list map[string]map[string]bool, key, value string) {
+		if list[key] == nil {
+			list[key] = map[string]bool{}
+		}
+		list[key][value] = true
+	}
+	for i := range drafts {
+		d := &drafts[i]
+		if len(d.parts) != 2 {
+			continue
+		}
+		if dirs[d.dir] == nil {
+			dirs[d.dir] = &side{}
+		}
+		left, right := keyOf(d.parts[0]), keyOf(d.parts[1])
+		add(uses, left, right)
+		add(uses, right, left)
+		add(leftOf, d.dir, left)
+		add(rightOf, d.dir, right)
+		sizes[d.dir]++
+		if a, b := sure(d.parts[0]), sure(d.parts[1]); a != b {
+			if a {
+				dirs[d.dir].left++
+				all.left++
+			} else {
+				dirs[d.dir].right++
+				all.right++
+			}
+		}
+	}
+	decide := func(d *draft) int {
+		a, b := sure(d.parts[0]), sure(d.parts[1])
+		if a != b {
+			if a {
+				return 0
+			}
+			return 1
+		}
+		if at := dirs[d.dir].pick(2, 0.8); at >= 0 {
+			return at
+		}
+		if n := sizes[d.dir]; n >= 5 { // an artist comes back, a title does not
+			l, r := len(leftOf[d.dir]), len(rightOf[d.dir])
+			if float64(r) <= 0.6*float64(l) {
+				return 1
+			}
+			if float64(l) <= 0.6*float64(r) {
+				return 0
+			}
+		}
+		l, r := len(uses[keyOf(d.parts[0])]), len(uses[keyOf(d.parts[1])])
+		if l >= 3 && l >= 3*r {
+			return 0
+		}
+		if r >= 3 && r >= 3*l {
+			return 1
+		}
+		return all.pick(20, 0.85)
+	}
+	result := report{Songs: len(songs)}
+	for i := range drafts {
+		d := &drafts[i]
+		at := -1
+		switch {
+		case len(d.parts) == 2:
+			if at = decide(d); at >= 0 {
+				d.fact.Title = d.parts[1-at]
+			}
+		case len(d.parts) > 2: // artist, album and title, or a title with dashes
+			last := len(d.parts) - 1
+			first, end := sure(d.parts[0]), sure(d.parts[last])
+			if first && !end {
+				at = 0
+				d.fact.Title = d.parts[last]
+				if len(d.parts) == 3 && d.fact.Album == "" {
+					d.fact.Album = d.parts[1]
+				}
+			} else if end && !first {
+				at = last
+				d.fact.Title = strings.Join(d.parts[:last], " - ")
+			}
+		case len(d.parts) == 1: // "周杰伦 晴天"
+			words := strings.Fields(d.parts[0])
+			if n := len(words); n >= 2 && hasHan(d.parts[0]) {
+				if first, end := sure(words[0]), sure(words[n-1]); first && !end {
+					d.fact.Title, d.fact.Artists = strings.Join(words[1:], " "), persons(words[0])
+				} else if end && !first {
+					d.fact.Title, d.fact.Artists = strings.Join(words[:n-1], " "), persons(words[n-1])
+				}
+			}
+		}
+		if at >= 0 && utf8.RuneCountInString(d.parts[at]) <= 40 {
+			d.fact.Artists = persons(d.parts[at])
+		}
+		if len(d.fact.Artists) > 0 && !d.good {
+			result.Named++
+			note(d.fact.Artists)
+		}
+	}
+
+	best := map[string]string{} // one spelling for each artist
+	for key, names := range spelling {
+		if famous, ok := singers[key]; ok {
+			best[key] = famous.name
+			continue
+		}
+		for name, count := range names {
+			if old := best[key]; old == "" || count > names[old] || count == names[old] && name < old {
+				best[key] = name
+			}
+		}
+	}
+	habit := map[string]map[string]int{} // artist -> styles in their genre tags
+	for i := range drafts {
+		d := &drafts[i]
+		seen := map[string]bool{}
+		var list []string
+		for _, name := range d.fact.Artists {
+			if one := best[keyOf(name)]; one != "" {
+				name = one
+			}
+			if !seen[name] {
+				list = append(list, name)
+			}
+			seen[name] = true
+		}
+		d.fact.Artists = list
+		d.fact.Style = match(genreRules, d.fact.Style)
+		if d.fact.Style != "" {
+			for _, name := range list {
+				if habit[name] == nil {
+					habit[name] = map[string]int{}
+				}
+				habit[name][d.fact.Style]++
+			}
+		}
+	}
+
+	found := make(map[string]facts, len(songs))
+	for i := range drafts {
+		d := &drafts[i]
+		change := edits[d.song.ID]
+		applyNames(&d.fact, change)
+		classify(d, habit)
+		if change.Style != "" {
+			d.fact.Style = change.Style
+		}
+		if change.Language != "" {
+			d.fact.Language = change.Language
+		}
+		if change.Kind != "" {
+			d.fact.Kind = change.Kind
+		}
+		if d.fact.Kind == "歌曲" {
+			d.fact.Kind = ""
+		}
+	}
+	markDoubles(drafts)
+	for i := range drafts {
+		d := &drafts[i]
+		if d.reason {
+			result.Repaired++
+		}
+		if len(d.fact.Artists) == 0 && d.fact.Kind == "" {
+			result.Nameless++
+		}
+		if d.fact.Style != "" {
+			result.Styled++
+		}
+		if d.fact.Double {
+			result.Doubles++
+		}
+		found[d.song.ID] = d.fact
+	}
+	return found, result
+}
+
+// begin cleans the tags and notes the parts of the name if the artist is missing.
+func begin(song rawSong) draft {
+	file := song.Path
+	if strings.HasSuffix(file, standIn) { // stand-ins for rare formats have two endings
+		file = strings.TrimSuffix(file, standIn)
+		if has(rareTypes, file) {
+			file = strings.TrimSuffix(file, filepath.Ext(file))
+		}
+	} else {
+		file = strings.TrimSuffix(file, filepath.Ext(file))
+	}
+	d := draft{song: song, dir: filepath.Join(song.LibraryPath, filepath.Dir(song.Path)), stem: tidyName(filepath.Base(file))}
+	title := tidyText(song.Title)
+	if fromFile := song.Title == filepath.Base(file); fromFile || title == "" || blind.MatchString(title) {
+		title = d.stem
+	} else if hasHan(title) {
+		title = tidyName(title)
+	}
+	if title == "" {
+		title = strings.TrimSpace(song.Title)
+	}
+	artist, album := tidyText(song.Artist), tidyText(song.Album)
+	if unknown.MatchString(album) {
+		album = ""
+	}
+	d.fact = facts{Title: title, Album: album, Style: tidyText(song.Genre)}
+	if song.Year > 1900 && song.Year <= time.Now().Year()+1 {
+		d.fact.Year = song.Year
+	}
+	d.reason = repair(song.Title) != song.Title || repair(song.Artist) != song.Artist || repair(song.Album) != song.Album ||
+		advert.MatchString(song.Title+" "+song.Artist+" "+song.Album)
+	if artist != "" && !unknown.MatchString(artist) && strings.IndexFunc(artist, unicode.IsLetter) >= 0 {
+		d.good = true
+		d.fact.Artists = persons(artist)
+		// "周杰伦 - 晴天" with the artist also in its own tag.
+		if parts := split(title); len(parts) == 2 {
+			for at := range parts {
+				if key := keyOf(parts[at]); key != "" && key == keyOf(artist) {
+					d.fact.Title = parts[1-at]
+				}
+			}
+		}
+		return d
+	}
+	d.parts = split(title)
+	if len(d.parts) < 2 {
+		if other := split(d.stem); len(other) > 1 {
+			d.parts = other
+		}
+	}
+	return d
+}
+
+func applyNames(fact *facts, change edit) {
+	if change.Title != "" {
+		fact.Title = change.Title
+	}
+	if change.Album != "" {
+		fact.Album = change.Album
+	}
+	if change.Artist != "" {
+		fact.Artists = persons(change.Artist)
+	}
+}
+
+func classify(d *draft, habit map[string]map[string]int) {
+	fact := &d.fact
+	folder := filepath.ToSlash(d.song.Path)
+	folder = folder[:max(0, strings.LastIndex(folder, "/"))]
+	genre := repair(d.song.Genre)
+	around := folder + " " + fact.Album + " " + genre
+	var star singer
+	for _, name := range fact.Artists {
+		if one, ok := singers[keyOf(name)]; ok {
+			star = one
+			break
+		}
+	}
+
+	switch minutes := d.song.Duration / 60; {
+	case bookRule.MatchString(around) || bookRule.MatchString(fact.Title) && star.name == "":
+		fact.Kind = "有声书"
+	case backRule.MatchString(fact.Title) || backRule.MatchString(around):
+		fact.Kind = "伴奏"
+	case minutes >= 20 && fact.Style != "古典轻音乐" && star.style != "古典轻音乐",
+		minutes >= 10 && mixRule.MatchString(fact.Title+" "+around):
+		fact.Kind = "串烧"
+	}
+	if fact.Kind == "有声书" {
+		fact.Style = ""
+		fact.Language = "其他"
+		if hasHan(fact.Title + around) {
+			fact.Language = "华语"
+		}
+		return
+	}
+
+	if fact.Style == "" {
+		fact.Style = match(titleRules, fact.Title)
+	}
+	if fact.Style == "" {
+		top, total := "", 0
+		for _, name := range fact.Artists {
+			for style, count := range habit[name] {
+				total += count
+				if count > habit[name][top] || count == habit[name][top] && style < top {
+					top = style
+				}
+			}
+			if total >= 3 && float64(habit[name][top]) >= 0.6*float64(total) {
+				fact.Style = top
+			}
+			break
+		}
+	}
+	if fact.Style == "" {
+		fact.Style = star.style
+	}
+	if fact.Style == "" {
+		fact.Style = match(folderRules, fact.Album)
+	}
+	// The nearest folder says most; a folder named after its use says nothing.
+	for parts := strings.Split(folder, "/"); fact.Style == "" && len(parts) > 0; parts = parts[:len(parts)-1] {
+		fact.Style = match(folderRules, repair(parts[len(parts)-1]))
+	}
+	fact.Language = languageOf(fact, star, around)
+}
+
+func languageOf(fact *facts, star singer, around string) string {
+	names := strings.Join(fact.Artists, " ")
+	text := extras.ReplaceAllString(fact.Title, "")
+	if strings.TrimSpace(text) == "" {
+		text = fact.Title
+	}
+	in := func(table *unicode.RangeTable, s string) bool {
+		return strings.IndexFunc(s, func(r rune) bool { return unicode.Is(table, r) }) >= 0
+	}
+	switch {
+	case star.language == "纯音乐", star.name == "" && (playRule.MatchString(fact.Title) || fact.Style == "古典轻音乐"):
+		return "纯音乐"
+	case in(unicode.Hangul, text+names):
+		return "韩语"
+	case in(unicode.Hiragana, text+names), in(unicode.Katakana, text+names):
+		return "日语"
+	case yueRule.MatchString(strings.ToLower(fact.Title + " " + around)):
+		return "粤语"
+	case minRule.MatchString(fact.Title + " " + around):
+		return "闽南语"
+	case star.language != "":
+		return star.language
+	case hasHan(text), hasHan(names):
+		return "华语"
+	case strings.IndexFunc(text, func(r rune) bool { return unicode.Is(unicode.Latin, r) }) >= 0:
+		return "英语"
+	}
+	return "其他"
+}
+
+const lossless = " flac ape wav wv tta tak alac aiff aif dsf dff "
+
+// markDoubles keeps the best copy of each song: same title, artist and length.
+func markDoubles(drafts []draft) {
+	groups := map[string][]*draft{}
+	for i := range drafts {
+		d := &drafts[i]
+		if len(d.fact.Artists) == 0 || d.song.Duration < 30 || keyOf(d.fact.Title) == "" {
+			continue
+		}
+		names := append([]string{}, d.fact.Artists...)
+		sort.Strings(names)
+		key := strings.ToLower(spaces.ReplaceAllString(simple.Replace(d.fact.Title), "")) + "|" + keyOf(strings.Join(names, "")) + "|" + d.fact.Kind
+		groups[key] = append(groups[key], d)
+	}
+	value := func(d *draft) int {
+		if strings.Contains(lossless, " "+strings.ToLower(d.song.Suffix)+" ") {
+			return 100_000 + d.song.BitRate
+		}
+		return d.song.BitRate
+	}
+	for _, group := range groups {
+		sort.SliceStable(group, func(a, b int) bool {
+			if x, y := value(group[a]), value(group[b]); x != y {
+				return x > y
+			}
+			return group[a].song.ID < group[b].song.ID
+		})
+		for i, d := range group {
+			for _, better := range group[:i] {
+				if !better.fact.Double && math.Abs(better.song.Duration-d.song.Duration) <= 3 {
+					d.fact.Double = true
+					break
+				}
+			}
+		}
+	}
+}

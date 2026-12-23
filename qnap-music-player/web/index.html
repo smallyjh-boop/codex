@@ -108,10 +108,9 @@
       </section>
 
       <nav id="facet-tabs" class="tabs" aria-label="按分类筛选">
+        <button type="button" data-facet="sorts">分类</button>
         <button type="button" data-facet="artist">歌手</button>
-        <button type="button" data-facet="genre">类型</button>
         <button type="button" data-facet="album">专辑</button>
-        <button type="button" data-facet="year">年代</button>
         <button type="button" data-facet="folder" hidden>目录</button>
         <button type="button" id="only-starred" aria-pressed="false">收藏</button>
         <button type="button" id="only-saved" aria-pressed="false" aria-label="只看已缓存">缓存</button>
@@ -123,7 +122,9 @@
           <button id="facet-multi" class="button" type="button" aria-pressed="false">多选</button>
           <button id="facet-done" class="button primary" type="button">完成</button>
         </div>
+        <div id="letters" class="letters" aria-label="按首字母" hidden></div>
         <div id="facet-list" class="scroll"></div>
+        <div id="sorts" class="sorts" hidden></div>
       </aside>
       <div id="scrim" class="scrim" hidden></div>
 
@@ -146,6 +147,7 @@
             <button id="add-to-list" class="button" type="button" data-selection hidden>加到歌单</button>
             <button id="take-from-list" class="button" type="button" hidden>移出歌单</button>
             <button id="save-as-list" class="button" type="button" hidden>存成歌单</button>
+            <button id="edit-selection" class="button" type="button" hidden>改信息</button>
             <button id="save-selection" class="button" type="button" data-selection hidden>缓存</button>
             <button id="save-on-watch" class="button" type="button" hidden>发到手表</button>
           </div>
@@ -155,7 +157,7 @@
             <option value="title">歌名</option>
             <option value="artist">歌手</option>
             <option value="album">专辑</option>
-            <option value="genre">类型</option>
+            <option value="genre">风格</option>
             <option value="year">年份</option>
             <option value="duration">时长</option>
           </select>
@@ -166,7 +168,7 @@
           <button type="button" data-sort="title">歌名</button>
           <button type="button" data-sort="artist">歌手</button>
           <button type="button" data-sort="album">专辑</button>
-          <button type="button" data-sort="genre">类型</button>
+          <button type="button" data-sort="genre">风格</button>
           <button type="button" data-sort="year">年份</button>
           <button type="button" data-sort="duration">时长</button>
           <span></span>
@@ -263,6 +265,8 @@
         </form>
       </section>
       <small id="folders-status" hidden></small>
+      <div id="doubles-setting" class="setting" hidden><label for="hide-doubles">重复的歌只列音质最好的</label><input id="hide-doubles" type="checkbox" /></div>
+      <small id="tidy-status" hidden></small>
       <div class="setting"><span id="library-status"></span><button id="refresh" class="button" type="button">更新曲库</button></div>
       <details id="accounts" class="accounts" hidden>
         <summary>账号管理</summary>
@@ -280,6 +284,24 @@
       </details>
       <div class="setting"><span id="account"></span><button id="logout" class="button" type="button">退出登录</button></div>
       <form method="dialog"><button class="button primary">关闭</button></form>
+    </dialog>
+
+    <dialog id="edit-dialog" aria-labelledby="edit-title">
+      <h2 id="edit-title">改歌曲信息</h2>
+      <form id="edit-form" class="route-form">
+        <label id="edit-name">歌名<input id="edit-song" type="text" maxlength="200" autocomplete="off" /></label>
+        <label>歌手（几个人用 & 隔开）<input id="edit-artist" type="text" maxlength="200" autocomplete="off" /></label>
+        <label>专辑<input id="edit-album" type="text" maxlength="200" autocomplete="off" /></label>
+        <label>风格<select id="edit-style"></select></label>
+        <label>语种<select id="edit-language"></select></label>
+        <label>内容<select id="edit-kind"></select></label>
+        <small>空着的不改。只改播放器里显示的，歌曲文件不变。</small>
+        <div class="dialog-actions">
+          <button id="edit-reset" class="button" type="button">恢复自动整理</button>
+          <button id="edit-cancel" class="button" type="button">取消</button>
+          <button id="edit-save" class="button primary" type="submit">保存</button>
+        </div>
+      </form>
     </dialog>
 
     <dialog id="name-dialog" aria-labelledby="name-title">
