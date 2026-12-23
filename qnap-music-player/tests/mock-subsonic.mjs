@@ -108,8 +108,11 @@ function centre() {
       case "update-check":
         view.update.next = "0.9.1";
         break;
-      case "folder-add":
-        view.folders.push({ id: 2, name: path, host: `/share/${path}`, path: `/host/${path}`, off: false, fixed: false, songs: 4 });
+      case "folder-add": {
+        const name = path.replace(/^\/share\//, ""); // the server also takes other ways to write it
+        if (name.startsWith("/")) return { error: "找不到这个文件夹。" };
+        view.folders.push({ id: view.folders.length + 1, name, host: `/share/${name}`, path: `/host/${name}`, off: false, fixed: false, songs: 4 });
+      }
         break;
       case "folder-rename":
         folder.name = form.get("name");

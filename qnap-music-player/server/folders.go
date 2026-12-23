@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -83,6 +84,28 @@ func (n *navidrome) settingsFile() string { return filepath.Join(n.data, "qnap",
 func hostRoot() string { return env("HOST_DIR", "/host") }
 func hostName() string { return strings.TrimRight(os.Getenv("SHARE_DIR"), "/") }
 
+// typed reads an address the way people write it: /share/Music as the NAS says it,
+// /Music as File Station shows it, \\nas\Music or smb://nas/Music as computers do.
+// Addresses without a slash in front are already below the shared folder.
+func typed(address string) string {
+	address = strings.TrimSpace(address)
+	if len(address) > 2 && address[0] == '"' && address[len(address)-1] == '"' && strings.ContainsRune(`/\`, rune(address[1])) {
+		address = address[1 : len(address)-1] // "copy as path" on Windows
+	}
+	if rest, ok := strings.CutPrefix(address, `\\`); ok { // the first part is the NAS
+		_, address, _ = strings.Cut(strings.ReplaceAll(rest, `\`, "/"), "/")
+	} else if scheme, rest, ok := strings.Cut(address, "://"); ok && !strings.Contains(scheme, "/") {
+		_, address, _ = strings.Cut(rest, "/")
+	}
+	if below, ok := strings.CutPrefix(filepath.Clean(address)+"/", hostName()+"/"); ok {
+		address = below
+	}
+	return strings.Trim(address, "/")
+}
+
+// The disks themselves, which QTS lists next to the folders on them.
+var volume = regexp.MustCompile(`^(CACHEDEV\d+|H[DM][A-Z]|MD\d+)_DATA$`)
+
 // inside turns an address below the shared folder into a real path, following
 // links such as /share/Music -> CACHEDEV1_DATA/Music but never out of it.
 func inside(relative string) (string, error) {
@@ -90,7 +113,7 @@ func inside(relative string) (string, error) {
 		return "", errors.New("还没有把 NAS 的文件夹交给播放器。")
 	}
 	root := hostRoot()
-	path := filepath.Join(root, filepath.Clean("/"+relative))
+	path := filepath.Join(root, filepath.Clean("/"+typed(relative)))
 	for range 20 {
 		link, at := "", root
 		parts := strings.Split(strings.Trim(strings.TrimPrefix(path, root), "/"), "/")
@@ -150,22 +173,29 @@ func browse(relative string) (map[string]any, error) {
 	if err != nil {
 		return nil, errors.New("播放器的账号没有权限看这个文件夹（.env 里的 PUID、PGID）。")
 	}
-	names := []string{}
+	names, volumes := []string{}, []string{}
+	links := 0
 	music := 0
 	for _, entry := range entries {
 		name := entry.Name()
 		if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "@") {
 			continue
 		}
-		if entry.IsDir() {
+		if entry.IsDir() && path == hostRoot() && volume.MatchString(name) {
+			volumes = append(volumes, name)
+		} else if entry.IsDir() {
 			names = append(names, name)
 		} else if entry.Type()&fs.ModeSymlink != 0 {
 			if _, err := inside(filepath.Join(relativeTo(path), name)); err == nil {
 				names = append(names, name)
+				links++
 			}
 		} else if has(wholeType+rareTypes+" .ogg .opus .wma .aac .mpc ", name) {
 			music++
 		}
+	}
+	if links == 0 { // nothing else leads to what is on them
+		names = append(names, volumes...)
 	}
 	sort.Strings(names)
 	here := relativeTo(path)
