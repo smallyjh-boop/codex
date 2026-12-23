@@ -1,5 +1,20 @@
 # Project status
 
+## Current direction (December 2026)
+
+Navidrome stays as the server. **Feishin 1.17.0** (unmodified upstream image,
+GPL-3.0) is the main player on port 18091; Tempus is recommended on Android.
+The self-made `web/` player stays on 18090 for comparison; the unbuilt Android
+sources are on hold.
+
+`tests/feishin.mjs` passes 18/18 (desktop and phone viewports) against real
+Navidrome 0.65.0 with 52,994 songs: login, FLAC / ALAC / MP3 / WMA playback,
+seeking in a transcoded song, `.lrc` lyrics. Play counts, favourites and staying
+signed in after reload were checked separately. Not tested: a real QNAP, real
+phones, APE/DSD files, Tempus.
+
+The sections below describe the self-made player.
+
 ## Delivered
 
 ### Documentation

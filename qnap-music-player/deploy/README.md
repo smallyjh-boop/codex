@@ -56,17 +56,18 @@ vi .env
 |---|---|
 | `MUSIC_DIR` | 音乐共享目录的绝对路径，如 `/share/Music` |
 | `DATA_DIR` | Navidrome 数据库目录，如 `/share/Container/qnap-music/data` |
-| `WEB_PORT` | Web 播放器端口，默认 `18090`。**不要用 8080**：QTS 管理界面默认占用 8080。启动前先检查是否被占用（见下） |
+| `FEISHIN_PORT` | **主播放器 Feishin** 的端口，默认 `18091` |
+| `WEB_PORT` | 旧版自研播放器（保留作对比）端口，默认 `18090`。**不要用 8080**：QTS 管理界面默认占用 8080。启动前先检查是否被占用（见下） |
 | `NAVIDROME_PORT` | Navidrome 原生界面与 Subsonic API，默认 `4533` |
 | `PUID` / `PGID` | 第 2 步查到的 uid/gid |
 
 检查端口是否空闲（没有输出就是空闲）：
 
 ```sh
-netstat -tln | grep -E ':(18090|4533) '
+netstat -tln | grep -E ':(18090|18091|4533) '
 ```
 
-被占用就在 `.env` 换一个，例如 `WEB_PORT=18091`；4533 被占用则改 `NAVIDROME_PORT`。
+被占用就在 `.env` 换一个，例如 `FEISHIN_PORT=18191`；4533 被占用则改 `NAVIDROME_PORT`。
 
 ## 4. 启动
 
@@ -79,32 +80,31 @@ docker compose logs -f navidrome    # 观察首次扫描，Ctrl+C 退出
 ## 5. 首次初始化（必须先做）
 
 1. 浏览器打开 **`http://NAS-IP:4533`**（Navidrome 原生界面），创建管理员账号。
-   自研 Web 播放器不能创建管理员，所以这一步必须在 4533 完成。
+   播放器不能创建管理员，所以这一步必须在 4533 完成。
 2. 等待首次扫描结束（大曲库可能要几十分钟，日志会显示进度）。
 3. 建议在 Navidrome 的“用户”里另建一个普通账号给手机使用。
 
 ## 6. 测试
 
-打开 Web 播放器：
+打开主播放器 Feishin（电脑、手机浏览器都可以）：
 
 ```text
-http://NAS-IP:18090
+http://NAS-IP:18091
 ```
 
-“服务地址”保持默认的同源地址，输入第 5 步的账号登录。验收清单：
+用第 5 步的账号登录，不用填服务器地址。首次登录会弹出更新日志，点“忽略”即可。
 
-- [ ] 首页显示最近添加的专辑和封面，向下滚动自动加载更多，可切换排序
-- [ ] “艺术家”页能列出、筛选艺术家，进入后“播放全部”
-- [ ] 刷新页面后仍保持登录；“断开”后需要重新登录
-- [ ] “设置”页显示歌曲总数，管理员可点“扫描新歌曲”
-- [ ] 听过一首歌后，“最常播放/最近播放”排序里能看到它
-- [ ] 进入专辑，点击“播放整张专辑”能出声
-- [ ] 拖动进度条能跳转
-- [ ] 搜索歌曲 / 专辑 / 中文标题能命中
-- [ ] 一首结束后自动播放下一首
-- [ ] 手机浏览器竖屏布局正常，锁屏媒体控制可用
+- [ ] 界面为中文，“专辑 / 曲目 / 艺术家 / 文件夹”能浏览
+- [ ] 双击歌曲能播放，拖动进度条能跳转
+- [ ] APE、DSD、WMA 等格式能播放（自动转码）
+- [ ] 点歌词按钮能看到滚动歌词（同名 `.lrc` 放在歌曲旁边，或内嵌歌词）
+- [ ] 收藏、新建播放列表后刷新仍在
+- [ ] 手机上点左下角封面能打开全屏播放页
 
-页面通过 `/rest/*` 同源代理到 Navidrome，不依赖 CORS。
+旧版播放器仍在 `http://NAS-IP:18090`。确定不用后执行 `docker compose stop web`。
+
+Feishin 与 Navidrome 走同一个地址（见 `feishin/default.conf.template`），所以换 IP
+或改用 Tailscale 域名都不用改配置；每个地址第一次使用时各需登录一次。
 
 ## 大曲库（5 万首以上）
 
@@ -119,19 +119,20 @@ http://NAS-IP:18090
 
 ## 7. Android 端点
 
-Android 客户端可直连 `http://NAS-IP:4533`，也可连 Web 端口（同样转发 Subsonic）。
+安装 [Tempus](https://github.com/eddyizm/tempus/releases)（开源，有中文；选 `app-tempus`
+的 64 位 release APK），服务器地址填 `http://NAS-IP:4533`，账号同上。
+在外网时手机开启 Tailscale，地址改为 `http://<NAS 的 Tailscale IP>:4533`。
 
 ## 8. 远程访问：Tailscale Serve
 
 确认局域网正常后，在 NAS 上：
 
 ```sh
-tailscale serve --bg 18090
+tailscale serve --bg 18091
 tailscale serve status
 ```
 
-用生成的 `https://nas-name.tailnet-name.ts.net` 从外网手机访问。HTTPS 下 PWA 离线外壳才会启用。
-不要把 QNAP 管理界面或 4533 端口直接映射到公网。
+用生成的 `https://nas-name.tailnet-name.ts.net` 从外网手机访问。不要把 QNAP 管理界面或 4533 端口直接映射到公网。
 
 ## 故障排查
 
