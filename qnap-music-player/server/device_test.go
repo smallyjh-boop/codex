@@ -14,7 +14,9 @@ import (
 // The apps sort songs on the device by themselves, with web/tidy.js. It needs the
 // same list of singers: "UPDATE=1 go test -run DeviceSingers ." writes it.
 func TestDeviceSingers(t *testing.T) {
-	quote := func(text string) string { return strings.NewReplacer("\\", "\\\\", "`", "\\`", "$", "\\$").Replace(text) }
+	quote := func(text string) string {
+		return strings.NewReplacer("\\", "\\\\", "`", "\\`", "$", "\\$").Replace(text)
+	}
 	want := "// Made from server/artists.txt and names.go by server/device_test.go.\n" +
 		"export const SIMPLE = [..." + fmt.Sprintf("%q", strings.Join(simplePairs, "")) + "];\n" +
 		"export const SINGERS = `" + quote(strings.TrimSpace(artistList)) + "\n`;\n"

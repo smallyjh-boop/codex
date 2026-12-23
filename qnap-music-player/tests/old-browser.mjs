@@ -72,6 +72,8 @@ try {
   await run('document.querySelector("#song-list").scrollTop = 0; document.querySelector("#search").value = "lights"; document.querySelector("#search").dispatchEvent(new Event("input", { bubbles: true }))');
   await wait(500);
   await run('document.querySelector("#song-list .title").click()');
+  const bar = await run('(() => { const at = (one) => document.querySelector(one).getBoundingClientRect(); return [at(".now").left, innerWidth - at(".extras").right, at(".controls").left - at(".now").right]; })()');
+  check("播放条铺满，不挤在中间", bar[0] < 30 && bar[1] < 30 && bar[2] >= 0, bar.join());
   check("能开始播放", await until('document.querySelector("#player-title").textContent === "Lights"'), await run('document.querySelector("#player-title").textContent'));
   await run('document.querySelector("#player-open").click()');
   await wait(300);

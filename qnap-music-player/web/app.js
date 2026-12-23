@@ -153,10 +153,9 @@ class VirtualList {
 
 const coverImage = (song) => {
   const url = state.client?.coverUrl(song.coverArt, 96);
-  return `<span class="thumb">${url ? `<img src="${escapeHtml(url)}" alt="" />` : ""}</span>`;
+  return `<span class="thumb"><img src="${escapeHtml(url || "icon.svg")}" alt="" /></span>`;
 };
 const savedMark = '<svg class="saved" role="img" aria-label="在本机"><use href="#i-saved" /></svg>';
-
 
 const tickMark = (on, label) =>
   `<button type="button" class="tick" data-act="tick" role="checkbox" aria-checked="${on}" aria-label="${escapeHtml(label)}">${icon("check")}</button>`;
@@ -481,7 +480,7 @@ const home = createHome({
     number,
     toast,
     errorMessage,
-    cover: (song, size) => state.client.coverUrl(song.coverArt, size),
+    cover: (song, size) => state.client.coverUrl(song.coverArt, size) || "icon.svg",
     open: openList,
     play: ({ songs }) => {
       player.shuffle = false;
@@ -1135,6 +1134,7 @@ function enter(client) {
   $("login-view").hidden = true;
   $("app-view").hidden = false;
   $("password").value = "";
+  $("route").hidden = Boolean(client.alone) || !$("route").textContent;
   showView(localStorage.getItem(VIEW_KEY) || "home");
   playlists.open(client).then(loadLibrary);
   if (phoneApp) player.resume({ autoplay: localStorage.getItem(AUTOPLAY_KEY) !== "off" });
@@ -1718,7 +1718,7 @@ function bindInstalled() {
       !address ? "没有填" : `${network.active === name ? "使用中 · " : ""}${ms >= 0 ? `${ms} 毫秒` : ms === undefined ? "检测中" : "连不上"}`;
     $("route-home").textContent = text(network.home, network.homeMs, "home");
     $("route-away").textContent = text(network.away, network.awayMs, "away");
-    $("route").hidden = false;
+    $("route").hidden = Boolean(state.client?.alone);
     $("route").textContent = { home: "在家", away: "Tailscale", none: "未连接" }[network.active];
   };
   const network = installed.network();

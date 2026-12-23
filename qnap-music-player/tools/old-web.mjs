@@ -74,7 +74,7 @@ function rule(selector, body) {
         kept.push(["position", "relative"], ["height", "0"], ["padding-bottom", "100%"]);
         extra.push(`${selector} > * { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }`);
       } else if (/img$/.test(selector)) kept.push(["height", "42vh"], ["max-height", "420px"], ["object-fit", "contain"]);
-    } else if (name === "display" && value === "grid" && /icon|\.play|#player-|tick/.test(selector)) {
+    } else if (name === "display" && value === "grid" && /icon|\.play(?!er)|#player-|tick/.test(selector)) {
       kept.push([name, "flex"], ["align-items", "center"], ["justify-content", "center"]); // buttons cannot be grids yet
     } else kept.push([name, value]);
   }
@@ -119,7 +119,9 @@ function sheet(text) {
 }
 
 const plain = readFileSync(join(web, "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const styles = (await transform(sheet(plain), { loader: "css", target: "chrome61", charset: "utf8" })).code;
+// :focus-visible is not known there, and a touch would leave a frame behind.
+const touch = "@media (hover: none) { :focus { outline: 0; } }\n";
+const styles = (await transform(sheet(plain) + touch, { loader: "css", target: "chrome61", charset: "utf8" })).code;
 const left = styles.match(/[^-]\b(min|max|env|clamp)\([^)]*\)|aspect-ratio[^;]*|\binset:/g);
 if (left) throw new Error(`Chrome 61 does not know: ${left.join("  ")}`);
 writeFileSync(join(out, "styles.css"), styles);

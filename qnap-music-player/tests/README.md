@@ -3,7 +3,7 @@
 `player.mjs` drives the player in a browser against a mock Subsonic server, so it
 needs no NAS or music files. It covers login, the song list and filters, bulk
 selection, queue, playback and transcoding, phone layout, offline start, saved songs,
-suggestions, playlists, music folders, and the
+suggestions, playlists, music folders, music of the device without a NAS, and the
 page's side of the Android app (`fake-phone.js` stands in for the phone).
 
 ```sh

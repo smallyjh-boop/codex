@@ -14,6 +14,8 @@ const ARTISTS = [
   ["老街乐队", "摇滚", ["街口", "十字路", "铁皮屋", "热浪", "末班地铁"], "热浪", 1995]
 ];
 
+const SCENES = [["开车"], ["安静", "睡前"], ["安静"], ["开车", "运动"], ["怀旧"], ["睡前", "安静"], ["运动", "聚会"], ["怀旧", "开车"]];
+
 const songs = [];
 ARTISTS.forEach(([artist, genre, titles, album, year], a) =>
   titles.forEach((title, t) => {
@@ -26,11 +28,13 @@ ARTISTS.forEach(([artist, genre, titles, album, year], a) =>
       album,
       albumId: `album-${a}`,
       genres: [{ name: genre }],
-      qnap: { kind: "歌曲", language: /[\u4e00-\u9fff]/.test(artist) ? "华语" : "英语" },
+      qnap: { kind: "歌曲", language: /[\u4e00-\u9fff]/.test(artist) ? "华语" : "英语", scenes: SCENES[a] },
       year,
       track: t + 1,
       duration: 24 + ((seed * 7) % 16),
-      contentType: "audio/wav",
+      ...(a === 2 || a === 5 ? { contentType: "audio/wav" } : { contentType: "audio/mpeg", suffix: "mp3" }),
+      ...(a === 5 && { suffix: "flac", bitDepth: 24, samplingRate: 96000 }),
+      ...(a === 2 && { suffix: "flac", bitDepth: 16, samplingRate: 44100 }),
       bitRate: 96, // below every quality limit, so nothing is converted
       coverArt: `cover-${a}`,
       created: `2026-12-${String(20 - a).padStart(2, "0")}T00:00:00Z`,
@@ -160,6 +164,12 @@ const answers = {
     list.ids = list.ids.filter((_, i) => !gone.has(i)).concat(query.getAll("songIdToAdd"));
     for (const key of ["name", "comment"]) if (query.has(key)) list[key] = query.get(key);
     list.changed = String(changes);
+  },
+  getLyricsBySongId: (query) => {
+    const { title, artist, duration } = byId.get(query.get("id"));
+    const lines = [title, `演唱：${artist}`, "这是演示用的歌词", "放到哪里，哪一行就变亮", "点一句，就从那句开始", "快了慢了都能调", "断网也能看"];
+    const line = lines.map((value, i) => ({ start: Math.round((i * duration * 1000) / lines.length), value }));
+    return { lyricsList: { structuredLyrics: [{ lang: "zho", synced: true, line }] } };
   },
   ping: () => ({}),
   getScanStatus: () => ({ scanStatus: { scanning: false, count: songs.length, lastScan: "demo" } }),
