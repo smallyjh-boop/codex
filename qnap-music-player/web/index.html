@@ -228,62 +228,105 @@
       <audio id="audio" preload="metadata"></audio>
     </div>
 
-    <dialog id="menu" aria-labelledby="menu-title">
-      <h2 id="menu-title">设置</h2>
-      <div class="setting"><label for="endless">放完后自动接着推荐</label><input id="endless" type="checkbox" /></div>
-      <label class="setting">播放音质
-        <select id="quality">
-          <option value="auto">自动（外网限 192k）</option>
-          <option value="0">原始文件</option>
-          <option value="320">320k</option>
-          <option value="192">192k</option>
-          <option value="128">128k</option>
-        </select>
-      </label>
-      <label class="setting">缓存音质
-        <select id="save-quality">
-          <option value="0">原始文件（最占空间）</option>
-          <option value="320">320k</option>
-          <option value="192">192k（省空间）</option>
-          <option value="128">128k</option>
-        </select>
-      </label>
-      <div class="setting"><span id="saved-status"></span><button id="saved-clear" class="button" type="button">全部删除</button></div>
-      <div id="autoplay-setting" class="setting" hidden><label for="autoplay">打开 App 自动接着播放</label><input id="autoplay" type="checkbox" /></div>
-      <section id="network-setting" hidden>
-        <div class="route"><span>在家</span><span id="route-home"></span></div>
-        <div class="route"><span>在外面</span><span id="route-away"></span></div>
-        <div class="route-actions">
-          <button id="route-check" class="button" type="button">重新检测</button>
-          <button id="route-tailscale" class="button" type="button">打开 Tailscale</button>
-          <button id="route-edit" class="button" type="button">改地址</button>
-        </div>
-        <form id="route-form" class="route-form" hidden>
-          <label>在家的 NAS 地址<input id="edit-home" type="text" inputmode="url" autocapitalize="none" /></label>
-          <label>在外面的 NAS 地址（Tailscale）<input id="edit-away" type="text" inputmode="url" autocapitalize="none" /></label>
-          <button class="button" type="submit">保存地址</button>
-        </form>
+    <dialog id="menu" class="center" aria-labelledby="menu-title">
+      <header>
+        <h2 id="menu-title">设置</h2>
+        <form method="dialog"><button class="button primary">关闭</button></form>
+      </header>
+      <nav id="menu-tabs" role="tablist" aria-label="设置分组">
+        <button type="button" role="tab" data-tab="daily" aria-selected="true">常用</button>
+        <button type="button" role="tab" data-tab="offline" aria-selected="false">缓存</button>
+        <button type="button" role="tab" data-tab="library" aria-selected="false" hidden>曲库</button>
+        <button type="button" role="tab" data-tab="people" aria-selected="false" hidden>账号</button>
+        <button type="button" role="tab" data-tab="system" aria-selected="false" hidden>系统</button>
+      </nav>
+      <section data-panel="daily">
+        <div class="setting"><label for="endless">放完后自动接着推荐</label><input id="endless" type="checkbox" /></div>
+        <label class="setting">播放音质
+          <select id="quality">
+            <option value="auto">自动（外网限 192k）</option>
+            <option value="0">原始文件</option>
+            <option value="320">320k</option>
+            <option value="192">192k</option>
+            <option value="128">128k</option>
+          </select>
+        </label>
+        <div id="autoplay-setting" class="setting" hidden><label for="autoplay">打开 App 自动接着播放</label><input id="autoplay" type="checkbox" /></div>
+        <div class="setting"><span id="library-status"></span><button id="refresh" class="button" type="button">更新曲库</button></div>
+        <div id="disliked-setting" class="setting" hidden><span id="disliked"></span><button id="disliked-show" class="button" type="button">查看</button></div>
+        <div class="setting"><span id="account"></span><button id="logout" class="button" type="button">退出登录</button></div>
+        <details id="own" hidden>
+          <summary>改我的密码</summary>
+          <form id="own-password" class="route-form">
+            <label>现在的密码<input id="current-password" type="password" autocomplete="current-password" required /></label>
+            <input id="next-password" type="password" autocomplete="new-password" placeholder="新密码，至少 6 位" aria-label="新密码" minlength="6" required />
+            <button class="button" type="submit">改密码</button>
+          </form>
+        </details>
       </section>
-      <small id="folders-status" hidden></small>
-      <div id="doubles-setting" class="setting" hidden><label for="hide-doubles">重复的歌只列音质最好的</label><input id="hide-doubles" type="checkbox" /></div>
-      <small id="tidy-status" hidden></small>
-      <div class="setting"><span id="library-status"></span><button id="refresh" class="button" type="button">更新曲库</button></div>
-      <details id="accounts" class="accounts" hidden>
-        <summary>账号管理</summary>
+      <section data-panel="offline" hidden>
+        <label class="setting">缓存音质
+          <select id="save-quality">
+            <option value="0">原始文件（最占空间）</option>
+            <option value="320">320k</option>
+            <option value="192">192k（省空间）</option>
+            <option value="128">128k</option>
+          </select>
+        </label>
+        <div class="setting"><span id="saved-status"></span><button id="saved-clear" class="button" type="button">全部删除</button></div>
+        <section id="network-setting" hidden>
+          <div class="route"><span>在家</span><span id="route-home"></span></div>
+          <div class="route"><span>在外面</span><span id="route-away"></span></div>
+          <div class="route-actions">
+            <button id="route-check" class="button" type="button">重新检测</button>
+            <button id="route-tailscale" class="button" type="button">打开 Tailscale</button>
+            <button id="route-edit" class="button" type="button">改地址</button>
+          </div>
+          <form id="route-form" class="route-form" hidden>
+            <label>在家的 NAS 地址<input id="edit-home" type="text" inputmode="url" autocapitalize="none" /></label>
+            <label>在外面的 NAS 地址（Tailscale）<input id="edit-away" type="text" inputmode="url" autocapitalize="none" /></label>
+            <button class="button" type="submit">保存地址</button>
+          </form>
+        </section>
+      </section>
+      <section data-panel="library" hidden>
+        <div id="folders-setting" hidden>
+          <h3>音乐目录</h3>
+          <div id="folder-list"></div>
+          <button id="folder-add" class="button" type="button">添加目录</button>
+          <div id="folder-browser" hidden></div>
+          <label class="setting">自动找新歌
+            <select id="scan-hours">
+              <option value="1">每小时</option>
+              <option value="6">每 6 小时</option>
+              <option value="24">每天</option>
+              <option value="0">只手动更新</option>
+            </select>
+          </label>
+          <h3>曲库整理</h3>
+        </div>
+        <small id="tidy-status" hidden></small>
+        <div id="doubles-setting" class="setting" hidden><label for="hide-doubles">重复的歌只列音质最好的</label><input id="hide-doubles" type="checkbox" /></div>
+      </section>
+      <section data-panel="people" hidden>
         <div id="account-list"></div>
-        <form id="account-add" class="route-form" hidden>
+        <form id="account-add" class="route-form">
           <label>给家人加账号<input id="new-user" type="text" autocapitalize="none" autocomplete="off" placeholder="用户名" required /></label>
           <input id="new-user-password" type="password" autocomplete="new-password" placeholder="密码，至少 6 位" aria-label="新账号的密码" minlength="6" required />
           <button class="button" type="submit">添加</button>
         </form>
-        <form id="own-password" class="route-form">
-          <label>改我的密码<input id="current-password" type="password" autocomplete="current-password" placeholder="现在的密码" required /></label>
-          <input id="next-password" type="password" autocomplete="new-password" placeholder="新密码，至少 6 位" aria-label="新密码" minlength="6" required />
-          <button class="button" type="submit">改密码</button>
-        </form>
-      </details>
-      <div class="setting"><span id="account"></span><button id="logout" class="button" type="button">退出登录</button></div>
-      <form method="dialog"><button class="button primary">关闭</button></form>
+      </section>
+      <section data-panel="system" hidden>
+        <h3>备份</h3>
+        <p class="hint">账号、收藏、歌单、播放次数和改过的歌曲信息，每天自动备份一次，留最近 10 份。不含歌曲文件。</p>
+        <button id="backup-now" class="button" type="button">现在备份</button>
+        <div id="backup-list"></div>
+        <h3>运行状态</h3>
+        <div id="system-state"></div>
+        <h3>登录过的设备</h3>
+        <div id="device-list"></div>
+        <details><summary>最近的记录</summary><pre id="messages"></pre></details>
+      </section>
     </dialog>
 
     <dialog id="edit-dialog" aria-labelledby="edit-title">

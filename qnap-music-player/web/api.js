@@ -140,8 +140,12 @@ export class SubsonicClient {
     return url;
   }
 
-  async request(method, params = {}) {
-    const response = await fetch(this.endpoint(method, params), {
+  async request(method, params = {}, inBody = false) {
+    const address = this.endpoint(method, params);
+    const body = inBody ? new URLSearchParams(address.search) : undefined;
+    if (inBody) address.search = "";
+    const response = await fetch(address, {
+      ...(inBody && { method: "POST", body }),
       credentials: "omit",
       headers: { Accept: "application/json" }
     });
@@ -156,23 +160,23 @@ export class SubsonicClient {
       throw new SubsonicError("服务器未返回有效的 Subsonic JSON 响应");
     }
 
-    const body = payload["subsonic-response"];
-    if (!body) {
+    const answer = payload["subsonic-response"];
+    if (!answer) {
       if (!response.ok) {
         throw new SubsonicError(`服务器返回 HTTP ${response.status}`, response.status);
       }
       throw new SubsonicError("响应不是 Subsonic 格式");
     }
-    if (body.status === "failed") {
+    if (answer.status === "failed") {
       throw new SubsonicError(
-        body.error?.message || "Subsonic 请求失败",
-        body.error?.code
+        answer.error?.message || "Subsonic 请求失败",
+        answer.error?.code
       );
     }
     if (!response.ok) {
       throw new SubsonicError(`服务器返回 HTTP ${response.status}`, response.status);
     }
-    return body;
+    return answer;
   }
 
   async ping() {
@@ -214,7 +218,7 @@ export class SubsonicClient {
   }
 
   // Only our own server knows this; a plain Navidrome does not.
-  // { folders: [{ name, host, songs }], tracks, hidden: [song id] }
+  // { admin, tracks, hidden: [song id], tidy }
   async serverStatus() {
     try {
       return (await this.request("qnapStatus")).qnapStatus || null;
@@ -232,19 +236,10 @@ export class SubsonicClient {
     }
   }
 
-  // Accounts: { admin, users }; order: { action, username, current, password }.
-  async accounts(order) {
-    const url = this.endpoint("ping");
-    url.pathname = url.pathname.replace(/rest\/[^/]*$/, "server/users");
-    const response = await fetch(url, {
-      method: order ? "POST" : "GET",
-      headers: order ? { "Content-Type": "application/json" } : {},
-      body: order && JSON.stringify(order),
-      credentials: "omit"
-    });
-    const answer = await response.json();
-    if (!response.ok) throw new Error(answer.error);
-    return answer;
+  // The settings of our own server: do is "" to look, or what to change. Sent in
+  // the body because it can hold a password.
+  async admin(order = "", params = {}) {
+    return (await this.request("qnapAdmin", { do: order, ...params }, true)).qnapAdmin;
   }
 
   // --- playlists

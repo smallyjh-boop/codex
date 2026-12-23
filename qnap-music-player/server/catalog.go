@@ -98,9 +98,29 @@ func (c *catalog) update(ctx context.Context) error {
 	return c.compute()
 }
 
+// again works everything out with changed settings.
+func (c *catalog) again() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.compute()
+}
+
 // compute needs the lock.
 func (c *catalog) compute() error {
 	found, result := tidyAll(c.raw, c.edits)
+	var off []string
+	for _, item := range c.nav.folderList() {
+		if item.Off {
+			off = append(off, item.Path+"/", filepath.Join(c.nav.data, "tracks", item.key())+"/")
+		}
+	}
+	for _, song := range c.raw {
+		if slices.ContainsFunc(off, func(place string) bool { return strings.HasPrefix(song.full(), place) }) {
+			fact := found[song.ID]
+			fact.Off = true
+			found[song.ID] = fact
+		}
+	}
 	raw, _ := json.Marshal(found) // keys come sorted, so equal content gives an equal sum
 	sum := fnv.New64a()
 	sum.Write(raw)
@@ -227,7 +247,10 @@ func (c *catalog) serve(w http.ResponseWriter, r *http.Request, next http.Handle
 			c.mu.Lock()
 			found := c.found // replaced as a whole, never changed
 			c.mu.Unlock()
-			improve(value, found)
+			// The player needs full pages and leaves out songs of switched-off
+			// folders itself; a playlist keeps its order for changes.
+			ours := r.URL.Query().Get("c") == "QnapMusicWeb" || strings.Contains(r.URL.Path, "Playlist")
+			value = improve(value, found, !ours)
 			if better, err := json.Marshal(value); err == nil {
 				body = better
 			}
@@ -251,23 +274,31 @@ func (c *catalog) serve(w http.ResponseWriter, r *http.Request, next http.Handle
 	w.Write(body)
 }
 
-func improve(value any, found map[string]facts) {
+func improve(value any, found map[string]facts, drop bool) any {
 	switch item := value.(type) {
 	case []any:
+		kept := item[:0]
 		for _, one := range item {
-			improve(one, found)
+			if song, ok := one.(map[string]any); ok && drop {
+				if id, ok := song["id"].(string); ok && found[id].Off {
+					continue
+				}
+			}
+			kept = append(kept, improve(one, found, drop))
 		}
+		return kept
 	case map[string]any:
 		if id, ok := item["id"].(string); ok {
 			if fact, ok := found[id]; ok {
 				put(item, fact)
-				return
+				return item
 			}
 		}
-		for _, one := range item {
-			improve(one, found)
+		for key, one := range item {
+			item[key] = improve(one, found, drop)
 		}
 	}
+	return value
 }
 
 func put(song map[string]any, fact facts) {
@@ -307,7 +338,7 @@ func put(song map[string]any, fact facts) {
 	if fact.Year > 0 {
 		song["year"] = fact.Year
 	}
-	song["qnap"] = map[string]any{"language": fact.Language, "kind": first(fact.Kind, "歌曲"), "double": fact.Double}
+	song["qnap"] = map[string]any{"language": fact.Language, "kind": first(fact.Kind, "歌曲"), "double": fact.Double, "off": fact.Off}
 }
 
 // --- the short list of styles in place of Navidrome's genres, for the watch and
@@ -321,7 +352,7 @@ func (s *server) genres(w http.ResponseWriter, r *http.Request) bool {
 	}
 	counts := map[string]int{}
 	for _, fact := range found {
-		if fact.Kind == "" && !fact.Double {
+		if fact.Kind == "" && !fact.Double && !fact.Off {
 			counts[fact.Style]++
 		}
 	}
@@ -352,7 +383,7 @@ func (s *server) songsByStyle(w http.ResponseWriter, r *http.Request) bool {
 	count, offset := min(number("count", 10), 500), number("offset", 0)
 	var ids []string
 	for _, song := range order {
-		if fact := found[song.ID]; fact.Style == style && fact.Kind == "" && !fact.Double {
+		if fact := found[song.ID]; fact.Style == style && fact.Kind == "" && !fact.Double && !fact.Off {
 			ids = append(ids, song.ID)
 		}
 	}

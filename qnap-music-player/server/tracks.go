@@ -51,7 +51,6 @@ type cut struct {
 
 type tracks struct {
 	dir, file string
-	folders   []folder
 	nav       *navidrome
 
 	mu      sync.Mutex
@@ -61,9 +60,9 @@ type tracks struct {
 	songs   map[string]string // song id -> stand-in, or "" for any other song
 }
 
-func newTracks(data string, folders []folder, nav *navidrome) *tracks {
+func newTracks(data string, nav *navidrome) *tracks {
 	t := &tracks{dir: filepath.Join(data, "tracks"), file: filepath.Join(data, "qnap", "tracks.json"),
-		folders: folders, nav: nav, sources: map[string]source{}, songs: map[string]string{}, hidden: []string{}}
+		nav: nav, sources: map[string]source{}, songs: map[string]string{}, hidden: []string{}}
 	if raw, err := os.ReadFile(t.file); err == nil {
 		json.Unmarshal(raw, &t.sources)
 	}
@@ -110,7 +109,7 @@ func (t *tracks) update(ctx context.Context) error {
 	t.mu.Unlock()
 	now := map[string]source{}
 	changed := false
-	for _, root := range t.folders {
+	for _, root := range t.nav.folderList() {
 		names, err := os.ReadDir(root.Path)
 		if err != nil || len(names) == 0 { // perhaps a disk that is not there: keep what is known
 			for key, item := range old {
@@ -299,7 +298,7 @@ func first(values ...string) string {
 // place is the folder for the stand-ins of one source, like the real one.
 func (t *tracks) place(root folder, path string) string {
 	relative, _ := filepath.Rel(root.Path, path)
-	return filepath.Join(filepath.Base(root.Path), relative)
+	return filepath.Join(root.key(), relative)
 }
 
 func (t *tracks) divide(ctx context.Context, root folder, cue, audio, stamp string, sheet cueSheet) source {

@@ -3,6 +3,7 @@ import { FACETS, Library, cache, downloadSongs } from "./library.js";
 import { Player } from "./player.js";
 import { NativePlayer, SavedOnPhone, pcApp, phoneApp } from "./native.js";
 import { createHome } from "./home.js";
+import { createCenter } from "./center.js";
 import { Playlists } from "./playlists.js";
 import { history, more, similar } from "./recommend.js";
 import { SavedInBrowser, estimateBytes } from "./saved.js";
@@ -871,7 +872,7 @@ async function loadLibrary({ force = false } = {}) {
     }
 
     const [status, server] = await Promise.all([client.scanStatus(), client.serverStatus()]);
-    showFolders(server);
+    center.know(server);
     // Once a day everything is read again, for play counts from other devices.
     state.admin = Boolean(server?.admin);
     showTidy(server?.tidy);
@@ -1015,78 +1016,6 @@ function showLogin(message = "") {
   if (!installed) askFirstTime();
 }
 
-// --- accounts, on our own server and in the browser only
-
-function renderAccounts({ admin, users }) {
-  $("accounts").hidden = false;
-  $("account-add").hidden = !admin;
-  $("account-list").innerHTML = users
-    .map(({ userName, isAdmin }) => {
-      const name = escapeHtml(userName);
-      const self = userName === state.client.username;
-      const note = isAdmin ? "管理员" : "";
-      return `<div class="setting"><span>${name} <small>${note}</small></span>${
-        self ? "" : `<span><button type="button" class="button" data-reset="${name}">改密码</button> <button type="button" class="button" data-remove="${name}">删除</button></span>`
-      }</div>`;
-    })
-    .join("");
-}
-
-async function changeAccounts(order, done) {
-  try {
-    renderAccounts(await state.client.accounts(order));
-    if (done) toast(done);
-    return true;
-  } catch (error) {
-    toast(errorMessage(error));
-    return false;
-  }
-}
-
-function bindAccounts() {
-  $("open-menu").addEventListener("click", () => {
-    $("accounts").hidden = true;
-    if (!installed) state.client.accounts().then(renderAccounts, () => {});
-  });
-  $("account-list").addEventListener("click", async (event) => {
-    const button = event.target.closest("[data-reset], [data-remove]");
-    if (!button) return;
-    const { reset, remove } = button.dataset;
-    if (remove && button.textContent === "删除") button.textContent = "确定删除";
-    else if (remove) await changeAccounts({ action: "remove", username: remove }, `已删除账号 ${remove}`);
-    else {
-      const row = button.closest(".setting");
-      row.innerHTML = `<form class="route-form"><label>${escapeHtml(reset)} 的新密码<input type="password" autocomplete="new-password" minlength="6" required /></label><button class="button" type="submit">保存</button></form>`;
-      const form = row.firstElementChild;
-      form.querySelector("input").focus();
-      form.addEventListener("submit", (submit) => {
-        submit.preventDefault();
-        changeAccounts({ action: "password", username: reset, password: form.querySelector("input").value }, `${reset} 的密码已改`);
-      });
-    }
-  });
-  $("account-add").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const username = $("new-user").value.trim();
-    if (await changeAccounts({ action: "add", username, password: $("new-user-password").value }, `已添加账号 ${username}`)) event.target.reset();
-  });
-  $("own-password").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const { username, baseUrl } = state.client;
-    const password = $("next-password").value;
-    if (!(await changeAccounts({ action: "password", username, current: $("current-password").value, password }))) return;
-    event.target.reset();
-    // The old token no longer works.
-    const session = new SubsonicClient({ baseUrl: baseUrl.origin, username, password }).persistentToken();
-    Object.assign(state.client, session);
-    if (localStorage.getItem(SESSION_KEY)) {
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ server: baseUrl.origin, username, ...session }));
-    }
-    toast("密码已改，其他设备要重新登录。");
-  });
-}
-
-// The folders are set on the NAS, in the .env file.
 function showTidy(tidy) {
   state.tidy = tidy || null;
   const { songs, named, nameless, doubles } = tidy?.report || {};
@@ -1164,13 +1093,6 @@ function bindEdit() {
     localStorage.setItem("qmp.doubles", library.hideDoubles ? "hide" : "show");
     refreshView();
   });
-}
-
-function showFolders(server) {
-  $("folders-status").hidden = !server?.folders.length;
-  if (!server?.folders.length) return;
-  const names = server.folders.map((folder) => `${folder.host}（${number(folder.songs)} 首）`);
-  $("folders-status").textContent = `音乐目录：${names.join("、")}`;
 }
 
 // A new server has no account yet; the login page then creates it.
@@ -1423,6 +1345,25 @@ function bindFacets() {
   });
 }
 
+const center = createCenter({
+  $,
+  state,
+  toast,
+  number,
+  escapeHtml,
+  errorMessage,
+  reload: () => loadLibrary({ force: true }),
+  // The old token no longer works after a change of the own password.
+  newPassword(password) {
+    const { username, baseUrl } = state.client;
+    const session = new SubsonicClient({ baseUrl: baseUrl.origin, username, password }).persistentToken();
+    Object.assign(state.client, session);
+    if (localStorage.getItem(SESSION_KEY)) {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ server: baseUrl.origin, username, ...session }));
+    }
+  }
+});
+
 function bindMenu() {
   player.quality = localStorage.getItem(QUALITY_KEY) || "auto";
   $("quality").value = player.quality;
@@ -1437,9 +1378,17 @@ function bindMenu() {
     $("library-status").textContent = `共 ${number(library.songs.length)} 首歌曲`;
     $("account").textContent = state.client.username;
     renderSaved();
+    const disliked = library.songs.filter((song) => song.rating === 1).length;
+    $("disliked-setting").hidden = !disliked;
+    $("disliked").textContent = `不想听的歌 ${number(disliked)} 首`;
+    center.open();
     $("menu").showModal();
   });
   $("refresh").addEventListener("click", refreshLibrary);
+  $("disliked-show").addEventListener("click", () => {
+    $("menu").close();
+    openList({ name: "不想听的歌", songs: library.songs.filter((song) => song.rating === 1) });
+  });
   $("logout").addEventListener("click", logout);
 }
 
@@ -1546,7 +1495,6 @@ $("username").value = localStorage.getItem("qmp.username") || "";
 $("login-form").addEventListener("submit", login);
 bindPages();
 bindEdit();
-bindAccounts();
 bindPlayer();
 bindList();
 bindFacets();

@@ -28,6 +28,14 @@ type rawSong struct {
 	BitRate     int     `json:"bitRate"`
 }
 
+// full is where the file is.
+func (s rawSong) full() string {
+	if strings.HasPrefix(s.Path, s.LibraryPath+"/") {
+		return s.Path
+	}
+	return filepath.Join(s.LibraryPath, s.Path)
+}
+
 type facts struct {
 	Title    string   `json:"title"`
 	Artists  []string `json:"artists,omitempty"`
@@ -37,6 +45,7 @@ type facts struct {
 	Kind     string   `json:"kind,omitempty"` // empty for songs
 	Year     int      `json:"year,omitempty"`
 	Double   bool     `json:"double,omitempty"` // a better copy is in the library
+	Off      bool     `json:"off,omitempty"`    // its folder is switched off
 }
 
 // edit holds what the owner set by hand; it always wins.

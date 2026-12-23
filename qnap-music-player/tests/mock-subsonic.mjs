@@ -63,6 +63,49 @@ const PASSWORD = "demo";
 const md5 = (value) => crypto.createHash("md5").update(value).digest("hex");
 
 // extraSongs: pad the library to exercise paging and long lists.
+// The settings centre of our own server, in short.
+function centre() {
+  const view = {
+    admin: true,
+    me: "demo",
+    share: "/share",
+    scanHours: 1,
+    folders: [{ id: 1, name: "Music", host: "/share/Music", path: "/music", off: false, fixed: true, songs: 3012 }],
+    users: [{ name: "demo", admin: true }, { name: "mama", admin: false }],
+    backups: [{ name: "2026-01-02_030405", size: 12_000_000 }],
+    devices: [{ name: "x", client: "QnapMusicWeb", userName: "demo", lastSeen: "2026-01-02T03:04:05Z" }],
+    system: { version: "0.6.0", free: 5e11, total: 2e12, started: "2026-01-02T03:04:05Z", messages: ["一条记录"] }
+  };
+  return (form) => {
+    const path = form.get("path");
+    const folder = view.folders.find((item) => item.path === path);
+    const user = view.users.find((item) => item.name === form.get("name"));
+    switch (form.get("do")) {
+      case "browse":
+        return { path, host: `/share/${path}`, top: !path, parent: "", folders: path ? [] : ["Books", "Download"], music: path ? 4 : 0 };
+      case "folder-add":
+        view.folders.push({ id: 2, name: path, host: `/share/${path}`, path: `/host/${path}`, off: false, fixed: false, songs: 4 });
+        break;
+      case "folder-rename":
+        folder.name = form.get("name");
+        break;
+      case "folder-off":
+      case "folder-on":
+        folder.off = form.get("do") === "folder-off";
+        break;
+      case "folder-remove":
+        view.folders = view.folders.filter((item) => item !== folder);
+        break;
+      case "user-folders":
+        user.folders = form.get("all") ? undefined : form.getAll("library").map(Number);
+        break;
+      case "backup":
+        view.backups.unshift({ name: "2026-01-03_030405", size: 12_000_000 });
+    }
+    return view;
+  };
+}
+
 export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, tidy = false } = {}) {
   const songs = baseSongs.concat(
     Array.from({ length: extraSongs }, (_, i) =>
@@ -91,8 +134,14 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
     return { id, ...rest, songCount: ids.length, ...(full ? { entry: ids.map((x) => songs.find((s) => s.id === x)) } : {}) };
   };
   const scanStatus = { scanning: false, count: songs.length, lastScan: "2026-12-01T00:00:00Z" };
+  const settings = centre();
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://127.0.0.1:${port}`);
+    if (req.method === "POST") {
+      let body = "";
+      for await (const part of req) body += part;
+      for (const [key, value] of new URLSearchParams(body)) url.searchParams.append(key, value);
+    }
     if (url.pathname.startsWith("/rest/")) {
       const salt = url.searchParams.get("s") || "";
       if (
@@ -146,6 +195,9 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
       }
       if (tidy && method === "qnapStatus") {
         return subsonic(res, { qnapStatus: { admin: true, folders: [], tracks: 0, hidden: [], tidy: { ...report, report: { songs: songs.length, named: 3, nameless: 1, doubles: 1 } } } });
+      }
+      if (tidy && method === "qnapAdmin") {
+        return subsonic(res, { qnapAdmin: settings(url.searchParams) });
       }
       if (tidy && method === "qnapEdit") {
         for (const entry of songs.filter((item) => all("id").includes(item.id))) {

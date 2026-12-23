@@ -11,7 +11,6 @@ services:
     environment:
       TZ: ${TZ:-Asia/Shanghai}
       ND_LOGLEVEL: warn
-      ND_SCANSCHEDULE: 1h
       ND_SESSIONTIMEOUT: 168h
       ND_ENABLEGRAVATAR: "false"
       ND_ENABLEEXTERNALSERVICES: "false" # artist names stay at home
@@ -24,6 +23,7 @@ services:
       FOLDER6: ${MUSIC_DIR_6:-}
       FOLDER7: ${MUSIC_DIR_7:-}
       FOLDER8: ${MUSIC_DIR_8:-}
+      SHARE_DIR: ${SHARE_DIR:-}
     ports:
       - "${WEB_PORT:-18090}:8080"
     volumes:
@@ -37,6 +37,8 @@ services:
       - "${MUSIC_DIR_6:-./data/empty}:/music6:ro"
       - "${MUSIC_DIR_7:-./data/empty}:/music7:ro"
       - "${MUSIC_DIR_8:-./data/empty}:/music8:ro"
+      # Folders below this one can be added in the player's settings.
+      - "${SHARE_DIR:-./data/empty}:/host:ro"
 
   # Optional album-oriented player, off by default:
   #   docker compose --profile feishin up -d

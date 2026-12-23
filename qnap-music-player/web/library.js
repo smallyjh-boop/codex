@@ -42,7 +42,8 @@ export function compact(song, folder) {
     folder: typeof folder === "string" ? folder : "",
     kind: song.qnap?.kind || SONG,
     language: song.qnap?.language || "",
-    double: Boolean(song.qnap?.double) // a better copy is in the library
+    double: Boolean(song.qnap?.double), // a better copy is in the library
+    ...(song.qnap?.off && { off: true })
   };
 }
 
@@ -210,7 +211,12 @@ export class Library {
   }
 }
 
+// Songs of folders that are switched off stay out.
 export async function downloadSongs(client, total, onProgress) {
+  return (await downloadAll(client, total, onProgress)).filter((song) => !song.off);
+}
+
+async function downloadAll(client, total, onProgress) {
   const folders = await client.folders();
   if (folders.length < 2) return downloadFrom(client, total, onProgress);
   // Folder by folder, so every song knows where it belongs.
