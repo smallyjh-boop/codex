@@ -584,8 +584,15 @@ function renderSaved() {
   $("offline-saved").hidden = !saved.size && !local.size;
   $("saved-status").textContent = saved.size ? `已缓存 ${number(saved.size)} 首 · ${formatSize(saved.bytes)}` : "还没有缓存歌曲";
   $("saved-clear").hidden = !saved.size;
-  $("saved-clear").textContent = "全部删除";
+  $("saved-clear").textContent = clearing ? "确定删除" : "全部删除";
   $("logout").textContent = state.client?.alone ? "连接 NAS" : saved.size ? "退出并删除缓存" : "退出登录";
+}
+
+let clearing = 0; // timer; a second tap until then deletes, also while songs are still being saved
+function askClearing(on) {
+  clearTimeout(clearing);
+  clearing = on ? setTimeout(() => askClearing(false), 5000) : 0;
+  renderSaved();
 }
 
 function bindSaved() {
@@ -607,12 +614,9 @@ function bindSaved() {
   );
   $("saving-stop").addEventListener("click", () => saved.stop());
   $("saved-clear").addEventListener("click", async () => {
-    if ($("saved-clear").textContent === "全部删除") {
-      $("saved-clear").textContent = "确定删除";
-      return;
-    }
+    if (!clearing) return askClearing(true);
     await saved.clear();
-    renderSaved();
+    askClearing(false);
     toast("本机缓存已删除，NAS 上的歌还在。");
   });
   const onlySaved = (on) => {

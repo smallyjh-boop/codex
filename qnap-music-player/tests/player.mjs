@@ -14,9 +14,15 @@ const results = [];
 const check = (name, ok, detail = "") =>
   results.push({ name, status: ok ? "PASS" : "FAIL", ...(ok ? {} : { detail: String(detail) }) });
 
-// Each group has its own server and browser context, so groups run in parallel.
+// Each group has its own server and browser context, so groups run in parallel,
+// but only a few at a time: the pages also play music, which needs its moment.
+let running = 0;
+const waiting = [];
 async function group(name, port, { mock, ...contextOptions }, run) {
-  const server = startMockSubsonic(port, { extraSongs: EXTRA, ...mock });
+  if (running >= 5) await new Promise((resolve) => waiting.push(resolve));
+  else running += 1;
+  // Songs long enough not to end while a check is still looking; see t.finish.
+  const server = startMockSubsonic(port, { extraSongs: EXTRA, seconds: 20, ...mock });
   const context = await browser.newContext({ viewport: { width: 1366, height: 800 }, ...contextOptions });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
@@ -64,6 +70,10 @@ async function group(name, port, { mock, ...contextOptions }, run) {
       }
     },
     view: (name) => page.click(`[data-view="${name}"]`),
+    finish: () => page.evaluate(() => {
+      const audio = document.querySelector("#audio");
+      audio.currentTime = audio.duration - 0.3;
+    }),
     toast: (value) =>
       page.waitForFunction((text) => document.querySelector("#toast").textContent.includes(text), value),
     ready: () => t.count("3,007 首"),
@@ -78,6 +88,8 @@ async function group(name, port, { mock, ...contextOptions }, run) {
   check(`${name}：没有脚本错误`, !errors.length, errors.join("\n"));
   await context.close();
   server.close();
+  if (waiting.length) waiting.shift()();
+  else running -= 1;
 }
 
 // A quiet WAV file of 40 seconds, with names in it.
@@ -519,6 +531,24 @@ await Promise.all([
     check("快速一划正好翻一页", Math.abs(page1 - height * 0.88) < 3, `${page1} / ${height}`);
     const [slow] = await flick(700, 600, 700);
     check("慢慢拖就跟着手指", Math.abs(slow - 100) < 3, slow);
+    // The list draws its rows anew on the way, also the one under the finger.
+    const long = await page.evaluate(async () => {
+      const list = document.querySelector("#song-list");
+      const row = [...list.querySelectorAll(".title")].find((one) => one.getBoundingClientRect().top > list.getBoundingClientRect().top);
+      const send = (type, y) => {
+        const touch = new Touch({ identifier: 1, target: row, clientX: 200, clientY: y });
+        row.dispatchEvent(new TouchEvent(type, { touches: type === "touchend" ? [] : [touch], changedTouches: [touch], bubbles: true, cancelable: true }));
+      };
+      const before = list.scrollTop;
+      send("touchstart", 800);
+      for (let y = 780; y >= 200; y -= 20) {
+        send("touchmove", y);
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      send("touchend", 200);
+      return [list.scrollTop - before, row.isConnected];
+    });
+    check("拖很远也不断", Math.abs(long[0] - 600) < 3, long);
     await page.click("#wipe");
     await page.locator(".wipe").waitFor();
     await page.locator(".wipe").waitFor({ state: "detached" });
@@ -631,6 +661,7 @@ await Promise.all([
     await t.search("night", "2 首");
     await page.click("#play-list");
     await t.playing("Lights");
+    await t.finish();
     await t.playing("Road");
     check("播完自动放下一首", true);
     const streams = (id) => server.streamRequests.filter((r) => r.id === id);
@@ -640,6 +671,7 @@ await Promise.all([
         streams("song-2").every((r) => !r.format),
       JSON.stringify(server.streamRequests)
     );
+    await t.finish();
     await page.waitForFunction(() => document.querySelector("#play").getAttribute("aria-label") === "播放");
     check("队列放完后停止", (await t.text("#player-title")) === "Road");
     const plays = server.requests.filter((r) => r.method === "scrobble" && r.id === "song-1");
@@ -649,6 +681,8 @@ await Promise.all([
     );
     await page.click("#repeat");
     await page.click("#play");
+    await t.playing("Road");
+    await t.finish();
     await t.playing("Lights");
     check("列表循环回到第一首", true);
 
@@ -732,7 +766,7 @@ await Promise.all([
     check("恢复网络后重试即可", true);
   }),
 
-  group("缓存", 4181, { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }, async (t) => {
+  group("缓存", 4181, { mock: { seconds: 4 }, viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }, async (t) => {
     const { page, server } = t;
     const toast = (text) =>
       page.waitForFunction((value) => document.querySelector("#toast").textContent.includes(value), text);
@@ -761,6 +795,7 @@ await Promise.all([
     server.streamRequests.length = 0;
     await page.locator("#play-list").tap();
     await t.playing("Lights");
+    await t.finish();
     await t.playing("Road");
     check("已缓存的歌从本机播放，不再下载", server.streamRequests.length === 0, JSON.stringify(server.streamRequests));
     await page.fill("#search", "");
@@ -823,6 +858,8 @@ await Promise.all([
     await page.click('[data-tab="offline"]');
     check("设置里显示缓存了多少", /已缓存 \d+ 首 · \d+ MB/.test(await t.text("#saved-status")), await t.text("#saved-status"));
     await page.locator("#saved-clear").tap();
+    await page.waitForTimeout(600); // songs are still being saved meanwhile
+    check("一边缓存一边删除，确认不会自己取消", (await t.text("#saved-clear")) === "确定删除");
     await page.locator("#saved-clear").tap();
     await toast("本机缓存已删除");
     await page.locator("#menu [method=dialog] .primary").tap();
@@ -894,7 +931,9 @@ await Promise.all([
     check("播放页可展开", await page.locator("#dislike").isVisible());
     await page.click("#dislike");
     await page.waitForFunction(() => document.querySelector("#player-title").textContent !== "推荐歌 13");
-    check("“不想听”记到 NAS 并跳过", server.songs.find((s) => s.title === "推荐歌 13").userRating === 1);
+    const rated = () => server.songs.find((s) => s.title === "推荐歌 13").userRating === 1;
+    for (let i = 0; i < 40 && !rated(); i += 1) await page.waitForTimeout(50); // sent after the next song has started
+    check("“不想听”记到 NAS 并跳过", rated());
     const now = await t.text("#player-title");
     await page.click("#similar");
     check("相似歌曲", (await t.text("#active-filters")).includes(now) && !(await t.titles()).includes("推荐歌 13"));

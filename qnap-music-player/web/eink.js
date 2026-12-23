@@ -69,6 +69,8 @@ export function turnPage(element, direction) {
   element.scrollTop += direction * element.clientHeight * (1 - OVERLAP);
 }
 
+// The list draws its rows anew while it moves. A touch keeps reporting to the row
+// it began on, even when that is gone, so that row is listened to.
 let touch = null;
 document.addEventListener(
   "touchstart",
@@ -77,31 +79,40 @@ document.addEventListener(
     if (!eink.on || event.touches.length !== 1 || event.target.closest("input[type=range]")) return;
     const box = scrollerAt(event.target);
     const { clientX: x, clientY: y } = event.touches[0];
-    if (box) touch = { box, x, y, top: box.scrollTop, at: event.timeStamp, moving: false };
+    if (!box) return;
+    touch = { box, x, y, top: box.scrollTop, at: event.timeStamp, moving: false };
+    const { target } = event;
+    const stop = (last) => {
+      target.removeEventListener("touchmove", drag);
+      target.removeEventListener("touchend", stop);
+      target.removeEventListener("touchcancel", stop);
+      if (last.type === "touchend") release(last);
+      else touch = null;
+    };
+    target.addEventListener("touchmove", drag, { passive: false });
+    target.addEventListener("touchend", stop);
+    target.addEventListener("touchcancel", stop);
   },
   { passive: true }
 );
-document.addEventListener(
-  "touchmove",
-  (event) => {
-    if (!touch) return;
-    const { clientX: x, clientY: y } = event.touches[0];
-    if (!touch.moving) {
-      if (Math.abs(x - touch.x) > Math.abs(y - touch.y) || event.touches.length > 1) return void (touch = null); // sideways
-      if (Math.abs(y - touch.y) < 8) return;
-      touch.moving = true;
-    }
-    event.preventDefault(); // the browser would let the list glide on
-    touch.last = y;
-    // Follows the finger in few steps: each one is a refresh.
-    if (event.timeStamp - (touch.drawn || touch.at) > 180) {
-      touch.drawn = event.timeStamp;
-      touch.box.scrollTop = touch.top - (y - touch.y);
-    }
-  },
-  { passive: false }
-);
-document.addEventListener("touchend", (event) => {
+function drag(event) {
+  if (!touch) return;
+  const { clientX: x, clientY: y } = event.touches[0];
+  if (!touch.moving) {
+    if (Math.abs(x - touch.x) > Math.abs(y - touch.y) || event.touches.length > 1) return void (touch = null); // sideways
+    if (Math.abs(y - touch.y) < 8) return;
+    touch.moving = true;
+  }
+  event.preventDefault(); // the browser would let the list glide on
+  touch.last = y;
+  // Follows the finger in few steps: each one is a refresh.
+  if (event.timeStamp - (touch.drawn || touch.at) > 180) {
+    touch.drawn = event.timeStamp;
+    touch.box.scrollTop = touch.top - (y - touch.y);
+  }
+}
+
+function release(event) {
   if (!touch?.moving) return;
   const { box, top, y, last, at } = touch;
   touch = null;
@@ -110,7 +121,7 @@ document.addEventListener("touchend", (event) => {
   box.scrollTop = top;
   if (quick) turnPage(box, moved > 0 ? -1 : 1);
   else box.scrollTop = top - moved;
-});
+}
 
 // Page keys of e-readers and keyboards.
 document.addEventListener("keydown", (event) => {

@@ -36,9 +36,9 @@ function subsonic(res, body) {
   res.end(JSON.stringify({ "subsonic-response": { status: "ok", version: "1.16.1", ...body } }));
 }
 
-function wav() {
-  const sampleRate = 8000;
-  const samples = sampleRate;
+function wav(seconds) {
+  const sampleRate = 4000;
+  const samples = sampleRate * seconds;
   const dataSize = samples * 2;
   const buffer = Buffer.alloc(44 + dataSize);
   buffer.write("RIFF", 0);
@@ -131,8 +131,8 @@ function centre() {
   };
 }
 
-export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, tidy = false } = {}) {
-  const songs = baseSongs.concat(
+export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, tidy = false, seconds = 1 } = {}) {
+  const songs = baseSongs.map((one) => ({ ...one })).concat(
     Array.from({ length: extraSongs }, (_, i) =>
       song(`bulk-${i}`, `Bulk ${i}`, `Bulk Artist ${i % 50}`, `Bulk Album ${i % 200}`, {
         created: "2025-01-01T00:00:00Z"
@@ -150,6 +150,7 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
     add("t-4", "第一集", "单田芳", { kind: "有声书" });
     add("t-5", "无名", "", {});
   }
+  for (const one of songs) if (one.duration === 1) one.duration = seconds;
   const starred = new Set();
   const playlists = new Map(); // id -> { name, comment, changed, ids }
   let changes = 0;
@@ -272,14 +273,17 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
           res.writeHead(200, { "Content-Type": "audio/mpeg" });
           return res.end(Buffer.alloc(512, 7));
         }
-        const audio = wav();
+        const audio = wav(seconds);
         if (server.streamDelay) await new Promise((resolve) => setTimeout(resolve, server.streamDelay));
-        res.writeHead(200, {
+        const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "") || [];
+        const part = from ? audio.subarray(Number(from), to ? Number(to) + 1 : undefined) : audio;
+        res.writeHead(from ? 206 : 200, {
           "Content-Type": "audio/wav",
-          "Content-Length": audio.length,
-          "Accept-Ranges": "bytes"
+          "Content-Length": part.length,
+          "Accept-Ranges": "bytes",
+          ...(from && { "Content-Range": `bytes ${from}-${Number(from) + part.length - 1}/${audio.length}` })
         });
-        return res.end(audio);
+        return res.end(part);
       }
       if (method === "getCoverArt") {
         res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "no-store" });

@@ -40,7 +40,7 @@ and a second folder were also checked against real Navidrome 0.65.0.
 
 Version 0.9.0 adds online lookups, lyrics, AI sorting, an equalizer, best copies of
 each song, an e-ink mode and upgrades that install themselves, see
-[09-核对歌词与升级.md](09-核对歌词与升级.md). `tests/player.mjs` passes 201/201;
+[09-核对歌词与升级.md](09-核对歌词与升级.md). `tests/player.mjs` passes 203/203;
 `tests/old-browser.mjs` runs the pages for e-readers in Chrome 61. Music that is on the
 phone, the PC or in the browser plays too, with or without a NAS, see
 [10-本机音乐.md](10-本机音乐.md); the Android side was run in an emulator (Android 10):
