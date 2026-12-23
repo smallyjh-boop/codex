@@ -80,6 +80,23 @@ async function group(name, port, { mock, ...contextOptions }, run) {
   server.close();
 }
 
+// A quiet WAV file of 40 seconds, with names in it.
+function sound(name, names = {}) {
+  const chunk = (id, body) => {
+    const head = Buffer.alloc(8);
+    head.write(id, 0, "latin1");
+    head.writeUInt32LE(body.length, 4);
+    return Buffer.concat([head, body, Buffer.alloc(body.length % 2)]);
+  };
+  const format = Buffer.alloc(16);
+  [1, 1].forEach((value, i) => format.writeUInt16LE(value, i * 2));
+  [8000, 8000].forEach((value, i) => format.writeUInt32LE(value, 4 + i * 4));
+  [1, 8].forEach((value, i) => format.writeUInt16LE(value, 12 + i * 2));
+  const list = Buffer.concat([Buffer.from("INFO"), ...Object.entries(names).map(([key, value]) => chunk(key, Buffer.from(`${value}\0`)))]);
+  const body = Buffer.concat([Buffer.from("WAVE"), chunk("fmt ", format), chunk("LIST", list), chunk("data", Buffer.alloc(320000, 128))]);
+  return { name, mimeType: "audio/wav", buffer: chunk("RIFF", body) };
+}
+
 const account = (t) => t.page.evaluate(() => JSON.parse(localStorage.getItem("qmp.session")));
 
 await Promise.all([
@@ -385,6 +402,96 @@ await Promise.all([
     await page.press("#ask", "Enter");
     await page.waitForTimeout(400);
     check("规则听不懂才问 AI", asked() === 1);
+  }),
+
+  group("本机音乐", 4187, {}, async (t) => {
+    const { page } = t;
+    const add = (...files) => page.setInputFiles("#local-input", files);
+    const close = () => page.click("#menu [method=dialog] .primary");
+    // No NAS at all: the login page leads straight to the music of this device.
+    t.server.closeAllConnections();
+    await page.click("#login-alone");
+    await page.locator("#local-files").waitFor();
+    check("不登录也能用，先请你加歌", (await t.text("#local-hint")).includes("自动认歌手"));
+    await add(
+      sound("海阔天空-BEYOND.wav"),
+      sound("012.喜欢你-BEYOND.wav"),
+      sound("a.wav", { INAM: "晴天", IART: "周杰伦", IPRD: "叶惠美", IGNR: "Pop", ICRD: "2003" }),
+      sound("DJ舞曲 串烧_www.abc.com.wav"),
+      { name: "a.lrc", mimeType: "text/plain", buffer: Buffer.from("[00:00.10]故事的小黄花\n[00:20.00]从出生那年就飘着") },
+      { name: "b.ape", mimeType: "", buffer: Buffer.from("MAC ") }
+    );
+    await t.toast("加进来 4 首");
+    check("说明放不了的格式", (await t.text("#toast")).includes("1 首 APE"));
+    await close();
+    await t.view("songs");
+    await t.count("4 首");
+    const facts = await page.evaluate(() => new Promise((resolve) => {
+      indexedDB.open("qmp-local").onsuccess = ({ target }) => {
+        target.result.transaction("songs").objectStore("songs").getAll().onsuccess = (event) => resolve(event.target.result.length);
+      };
+    }));
+    check("本机歌曲存下来了", facts === 4, facts);
+    check("从文件名认出歌名", (await t.titles()).sort().join() === ["DJ舞曲 串烧", "喜欢你", "晴天", "海阔天空"].sort().join(), await t.titles());
+    const sorts = await t.text("#sorts");
+    check("自动分类", sorts.includes("粤语2") && sorts.includes("摇滚2") && sorts.includes("流行1") && sorts.includes("电子舞曲1"), sorts);
+    await t.row("晴天").locator(".title").click();
+    await t.playing("晴天");
+    await page.click("#player-open");
+    await page.click("#lyrics-open");
+    await page.locator("#lyrics-lines", { hasText: "故事的小黄花" }).waitFor();
+    check("歌曲旁边的歌词文件能用", true);
+    await page.click("#player-close");
+    await t.row("晴天").locator(".star").click();
+    await t.pick(0);
+    await t.pick(1);
+    await page.click("#add-to-list");
+    await page.fill("#list-name", "车上听");
+    await page.keyboard.press("Enter");
+    await t.toast("已存成歌单");
+    await t.search("喜欢你", "1 首");
+    await t.pick(0);
+    await page.click("#edit-selection");
+    await page.selectOption("#edit-style", "民谣");
+    await page.click("#edit-form [type=submit]");
+    await t.toast("已改好");
+    await page.context().setOffline(true); // nothing may need the network from here on
+    await page.context().setOffline(false);
+    await page.reload();
+    await t.count("4 首");
+    check("重新打开还在，不用登录", await page.locator("#login-view").isHidden());
+    check("改过的和收藏都留着", (await t.text("#sorts")).includes("民谣1") && (await t.row("晴天").locator(".star").getAttribute("aria-pressed")) === "true");
+    await t.view("lists");
+    check("本机歌单留着", (await t.text("#lists")).includes("车上听") && (await t.text("#lists")).includes("2 首"), await t.text("#lists"));
+    await t.view("home");
+    check("本机的歌也有推荐", await page.locator("#today").isVisible());
+
+    // Signing in later puts both together.
+    await page.click("#open-menu");
+    check("没有 NAS 时说清楚", (await t.text("#account")).includes("只听本机") && (await t.text("#logout")) === "连接 NAS");
+    await page.click("#logout");
+    await t.login();
+    await t.count("3,011 首");
+    check("登录后和 NAS 的歌合在一起", (await t.text("#sorts")) !== "");
+    await page.click("#only-saved");
+    await t.count("4 首");
+    check("能只看本机的", true);
+    await page.click("#only-saved");
+    await t.search("lights", "1 首");
+    await t.pick(0);
+    await page.click("#add-to-list");
+    await page.locator("#pick-lists button", { hasText: "车上听" }).click();
+    await t.toast("已加到“车上听” 1 首");
+    check("一个歌单能放两边的歌", true);
+    await t.search("海阔天空", "1 首");
+    await t.pick(0);
+    await page.click("#save-selection");
+    await t.toast("已删除浏览器里的 1 首");
+    await page.fill("#search", "");
+    await t.count("3,010 首");
+    check("能从本机移除", true);
+    const asked = t.server.requests.filter((r) => JSON.stringify(r).includes("local:"));
+    check("本机的歌不会发给 NAS", !asked.length, JSON.stringify(asked.slice(0, 2)));
   }),
 
   group("墨水屏", 4186, { viewport: { width: 800, height: 1067 }, screen: { width: 800, height: 1067 }, isMobile: true, hasTouch: true, userAgent: "Mozilla/5.0 (Linux; Android 8.1.0; MOAAN inkPad X) Chrome/143.0" }, async (t) => {

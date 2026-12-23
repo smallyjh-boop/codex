@@ -1,6 +1,8 @@
 // Play queue and audio element. Emits: "track", "queue", "state", "time",
 // "blocked" and "failed".
 
+import { isLocal } from "./local.js";
+
 const REPEAT = ["off", "all", "one"];
 
 function shuffled(list) {
@@ -208,9 +210,15 @@ export class Player extends EventTarget {
     return away ? 192 : 0;
   }
 
+  // Plays without the NAS: a file of this device or a saved copy.
+  here(id) {
+    return isLocal(id) || Boolean(this.saved?.has(id));
+  }
+
   // Browsers cannot decode APE, DSD, WMA and often ALAC; the server converts
   // those, and anything above the chosen bitrate.
-  needsTranscode(song, cap = this.cap()) {
+  needsTranscode(song, cap = isLocal(song.id) ? 0 : this.cap()) {
+    if (isLocal(song.id)) return false; // nobody here can convert it
     const playable = !song.contentType || this.audio.canPlayType(song.contentType) !== "";
     return !playable || (cap > 0 && (song.bitRate || Infinity) > cap);
   }
@@ -222,7 +230,7 @@ export class Player extends EventTarget {
     if (!next || this.ahead?.id === next.id || this.repeat === "one") return;
     this.dropAhead();
     const bytes = ((next.bitRate || 900) * 1000 * next.duration) / 8;
-    if (next.bitRate < 500 || bytes > 200e6 || this.needsTranscode(next) || this.saved?.has(next.id)) return;
+    if (next.bitRate < 500 || bytes > 200e6 || this.needsTranscode(next) || this.here(next.id)) return;
     const ahead = (this.ahead = { id: next.id, stop: new AbortController(), link: "" });
     try {
       const response = await fetch(this.client.streamUrl(next.id, {}), { signal: ahead.stop.signal });
@@ -292,9 +300,10 @@ export class Player extends EventTarget {
   recover() {
     const song = this.current;
     if (!song || !this.audio.hasAttribute("src")) return;
+    if (isLocal(song.id)) return this.giveUp(song);
     if (this.local) return this.load({ fromNas: true });
     if (!this.transcoding) return this.load({ forceTranscode: true });
-    if (this.saved?.size) return this.skipToSaved(song);
+    if (this.saved?.size || this.queue.some((item) => isLocal(item.id))) return this.skipToSaved(song);
     this.giveUp(song);
   }
 
@@ -306,8 +315,8 @@ export class Player extends EventTarget {
     );
     if (this.current !== song) return;
     if (reachable) return this.giveUp(song);
-    const ahead = this.queue.findIndex((item, i) => i > this.index && this.saved.has(item.id));
-    const next = ahead < 0 && this.repeat === "all" ? this.queue.findIndex((item) => this.saved.has(item.id)) : ahead;
+    const ahead = this.queue.findIndex((item, i) => i > this.index && this.here(item.id));
+    const next = ahead < 0 && this.repeat === "all" ? this.queue.findIndex((item) => this.here(item.id)) : ahead;
     this.emit("unreachable", { skip: next >= 0 });
     if (next >= 0) this.jump(next);
     else this.emit("state");

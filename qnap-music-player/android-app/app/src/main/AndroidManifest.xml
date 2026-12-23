@@ -8,6 +8,10 @@
     <!-- Newer versions of this app come from the NAS. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Music that is on the phone; asked for when the listener wants it. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+
     <!-- Cleartext: a NAS on the home network, or inside the Tailscale tunnel, is plain http. -->
     <application
         android:name=".MusicApp"

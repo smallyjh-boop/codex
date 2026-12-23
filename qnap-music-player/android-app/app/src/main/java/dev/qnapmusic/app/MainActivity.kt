@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.graphics.Color
 import android.os.Bundle
 import android.view.ViewGroup
@@ -16,6 +17,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -31,6 +33,33 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private var controller: ListenableFuture<MediaController>? = null
     private val app get() = application as MusicApp
+
+    private val askAudio = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        picked { if (allowed) app.local.addPhone(); allowed }
+    }
+    private val askFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree: Uri? ->
+        picked { tree?.let(app.local::addFolder) != null }
+    }
+    private val askFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files: List<Uri> ->
+        picked { app.local.addFiles(files); files.isNotEmpty() }
+    }
+
+    fun pickMusic(kind: String) {
+        // Some e-readers come without the system's file picker.
+        runCatching {
+            when (kind) {
+                "phone" -> askAudio.launch(app.local.permission)
+                "folder" -> askFolder.launch(null)
+                else -> askFiles.launch(arrayOf("audio/*", "application/ogg", "application/octet-stream"))
+            }
+        }.onFailure { picked { false } }
+    }
+
+    // Copying files takes a while.
+    private fun picked(action: () -> Boolean) = Thread {
+        val done = runCatching(action).getOrDefault(false)
+        send(JSONObject().put("type", "local").put("picked", done))
+    }.start()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -147,6 +176,7 @@ class MainActivity : ComponentActivity() {
             val url = request.url
             if (!url.toString().startsWith("$ORIGIN/")) return null
             val path = url.path.orEmpty()
+            if (path.startsWith("/local/")) return fromPhone(url)
             return if (path.startsWith("/rest/")) fromNas("$path?${url.encodedQuery}") else fromApp(path)
         }
     }
@@ -167,6 +197,20 @@ class MainActivity : ComponentActivity() {
         WebResourceResponse(type, "utf-8", answer.responseCode, answer.responseMessage.orEmpty().ifEmpty { "OK" }, headers, body)
     } catch (_: IOException) {
         failure(504, "NAS unreachable")
+    }
+
+    // Lists of songs and the parts of files that hold their names.
+    private fun fromPhone(url: Uri): WebResourceResponse = try {
+        if (url.path == "/local/list") {
+            WebResourceResponse("application/json", "utf-8", app.local.list().toString().byteInputStream())
+        } else {
+            val from = url.getQueryParameter("from")?.toLongOrNull() ?: 0
+            val length = url.getQueryParameter("length")?.toLongOrNull() ?: Long.MAX_VALUE
+            val part = app.local.open(url.getQueryParameter("id").orEmpty(), from, length) ?: throw IOException("not listed")
+            WebResourceResponse("application/octet-stream", null, part)
+        }
+    } catch (_: Exception) {
+        failure(404, "Not Found")
     }
 
     private fun failure(code: Int, reason: String) =

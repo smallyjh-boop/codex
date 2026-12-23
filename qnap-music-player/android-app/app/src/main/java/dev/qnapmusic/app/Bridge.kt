@@ -91,6 +91,18 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
         activity.send(JSONObject().put("type", "watch").put("status", status))
     }
 
+    // --- music that is on the phone anyway
+
+    @JavascriptInterface
+    fun localRoots(): String = app.local.roots().toString()
+
+    /** "phone", "folder" or "files". Answers with a "local" event when that is done. */
+    @JavascriptInterface
+    fun localPick(kind: String) = onMain { activity.pickMusic(kind) }
+
+    @JavascriptInterface
+    fun localDrop(id: String) = app.local.drop(id)
+
     // --- playback
 
     @JavascriptInterface

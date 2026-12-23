@@ -64,7 +64,8 @@ export class Playlists extends EventTarget {
     this.save();
   }
 
-  read({ id, name, comment, changed, readonly, entry }) {
+  read({ id, name, comment, changed, readonly, entry, device, songs }) {
+    if (device) return { id, name, comment, changed, readonly: false, device, songs }; // kept here, see local.js
     return { id, name, comment: comment || "", changed, readonly: Boolean(readonly), songs: (entry || []).map((song) => compact(song)) };
   }
 

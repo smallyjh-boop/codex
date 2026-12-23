@@ -16,6 +16,10 @@
     <link rel="modulepreload" href="library.js" />
     <link rel="modulepreload" href="player.js" />
     <link rel="modulepreload" href="native.js" />
+    <link rel="modulepreload" href="local.js" />
+    <link rel="modulepreload" href="tags.js" />
+    <link rel="modulepreload" href="tidy.js" />
+    <link rel="modulepreload" href="artists.js" />
     <link rel="modulepreload" href="saved.js" />
     <link rel="modulepreload" href="recommend.js" />
     <link rel="modulepreload" href="playlists.js" />
@@ -51,7 +55,7 @@
         <p id="first-time" hidden>第一次使用：定一个用户名和密码，以后每台设备都用它登录。</p>
         <label>用户名<input id="username" type="text" autocomplete="username" autocapitalize="none" required /></label>
         <label>密码<input id="password" type="password" autocomplete="current-password" required /></label>
-        <label class="check"><input id="remember-login" type="checkbox" checked />在此设备上保持登录</label>
+        <label class="check"><input id="remember-login" type="checkbox" checked /><span>在此设备上保持登录</span></label>
         <div id="nas-addresses" hidden>
           <label>在家的 NAS 地址<input id="address-home" type="text" inputmode="url" autocapitalize="none" placeholder="192.168.1.10" /></label>
           <label>在外面的 NAS 地址（Tailscale）<input id="address-away" type="text" inputmode="url" autocapitalize="none" placeholder="100.x.x.x" /></label>
@@ -64,6 +68,7 @@
         </details>
         <p id="login-error" class="error" role="alert" hidden></p>
         <button id="login-submit" class="button primary" type="submit">登录</button>
+        <button id="login-alone" class="button" type="button">不连 NAS，只听本机的歌</button>
       </form>
     </main>
 
@@ -86,7 +91,7 @@
       <div id="offline" class="offline" role="alert" hidden>
         <span id="offline-text"></span>
         <button id="offline-tailscale" class="button" type="button" hidden>打开 Tailscale</button>
-        <button id="offline-saved" class="button" type="button" hidden>只看已缓存</button>
+        <button id="offline-saved" class="button" type="button" hidden>只看本机的</button>
         <button id="offline-retry" class="button" type="button">重试</button>
       </div>
 
@@ -105,7 +110,7 @@
           <h1>歌单</h1>
           <button id="new-list" class="button" type="button">新建歌单</button>
         </div>
-        <p id="lists-empty" class="hint">还没有歌单。在“歌曲”里勾选几首，点“加到歌单”就能建一个；歌单存在 NAS 上，每台设备都看得到。</p>
+        <p id="lists-empty" class="hint">还没有歌单。在“歌曲”里勾选几首，点“加到歌单”就能建一个；歌单存在 NAS 上，每台设备都看得到；有本机歌曲的歌单只在这台设备上。</p>
         <div id="lists"></div>
       </section>
 
@@ -115,7 +120,7 @@
         <button type="button" data-facet="album">专辑</button>
         <button type="button" data-facet="folder" hidden>目录</button>
         <button type="button" id="only-starred" aria-pressed="false">收藏</button>
-        <button type="button" id="only-saved" aria-pressed="false" aria-label="只看已缓存">缓存</button>
+        <button type="button" id="only-saved" aria-pressed="false" aria-label="只看本机的：已缓存的和本机音乐">本机</button>
       </nav>
 
       <aside id="facet-panel" class="facets" aria-label="筛选">
@@ -244,7 +249,7 @@
       </header>
       <nav id="menu-tabs" role="tablist" aria-label="设置分组">
         <button type="button" role="tab" data-tab="daily" aria-selected="true">常用</button>
-        <button type="button" role="tab" data-tab="offline" aria-selected="false">缓存</button>
+        <button type="button" role="tab" data-tab="offline" aria-selected="false">本机</button>
         <button type="button" role="tab" data-tab="library" aria-selected="false" hidden>曲库</button>
         <button type="button" role="tab" data-tab="online" aria-selected="false" hidden>核对</button>
         <button type="button" role="tab" data-tab="people" aria-selected="false" hidden>账号</button>
@@ -289,7 +294,19 @@
         </details>
       </section>
       <section data-panel="offline" hidden>
-        <label class="setting">缓存音质
+        <h3>本机音乐</h3>
+        <p id="local-hint" class="hint"></p>
+        <div id="local-roots"></div>
+        <div class="route-actions">
+          <button id="local-phone" class="button" type="button" hidden>找手机里的音乐</button>
+          <button id="local-folder" class="button" type="button">添加文件夹</button>
+          <button id="local-files" class="button" type="button">添加歌曲</button>
+          <button id="local-scan" class="button" type="button" hidden>重新找一遍</button>
+        </div>
+        <input id="local-input" type="file" multiple hidden />
+        <p id="local-status" class="hint" role="status"></p>
+        <h3 id="saved-title">缓存的 NAS 歌曲</h3>
+        <label id="save-quality-setting" class="setting">缓存音质
           <select id="save-quality">
             <option value="0">原始文件（最占空间）</option>
             <option value="320">320k</option>
@@ -297,7 +314,7 @@
             <option value="128">128k</option>
           </select>
         </label>
-        <div class="setting"><span id="saved-status"></span><button id="saved-clear" class="button" type="button">全部删除</button></div>
+        <div id="saved-setting" class="setting"><span id="saved-status"></span><button id="saved-clear" class="button" type="button">全部删除</button></div>
         <section id="network-setting" hidden>
           <div class="route"><span>在家</span><span id="route-home"></span></div>
           <div class="route"><span>在外面</span><span id="route-away"></span></div>

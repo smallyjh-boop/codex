@@ -42,6 +42,11 @@ android {
         }
     }
 
+    lint {
+        // Play services bring an old Fragment library along, but no screen here uses fragments.
+        disable += "InvalidFragmentVersionForActivityResult"
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

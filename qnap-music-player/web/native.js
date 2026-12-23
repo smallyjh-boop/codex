@@ -1,6 +1,7 @@
 // Inside the Android app the phone plays the music (it keeps going with the
 // screen off); the page shows it and sends commands. See android-app/.
 
+import { isLocal } from "./local.js";
 import { Player } from "./player.js";
 import { Saved } from "./saved.js";
 
@@ -26,9 +27,48 @@ export const pcApp = window.QnapDesktop && {
   onNetwork: (listener) => window.QnapDesktop.onNetwork((network) => listener(JSON.parse(network)))
 };
 
+// The music files of the phone or PC, for local.js. Both apps answer under
+// /local/, so the files never pass through the page as a whole.
+const place = (id, part = "") => `/local/file?id=${encodeURIComponent(id)}${part}`;
+const files = (host) => ({
+  scan: async () => {
+    const answer = await fetch("/local/list");
+    if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+    return answer.json();
+  },
+  read: async (id, start, length) => {
+    if (length <= 0) return new Uint8Array(0);
+    const answer = await fetch(place(id, `&from=${start}&length=${length}`));
+    if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+    return new Uint8Array(await answer.arrayBuffer());
+  },
+  url: (id) => place(id),
+  ...host
+});
+let picked = null;
+export const deviceFiles = bridge?.localRoots
+  ? files({
+      phone: true,
+      roots: async () => JSON.parse(bridge.localRoots()),
+      pick: (kind) => new Promise((resolve) => {
+        picked = resolve;
+        bridge.localPick(kind);
+      }),
+      drop: async (id) => bridge.localDrop(id)
+    })
+  : window.QnapDesktop?.localRoots
+    ? files({
+        roots: () => window.QnapDesktop.localRoots(),
+        pick: (kind) => window.QnapDesktop.localPick(kind),
+        drop: (id) => window.QnapDesktop.localDrop(id),
+        dropped: (list) => window.QnapDesktop.localDropped(list)
+      })
+    : null;
+
 // Same order as Song.kt.
 const toNative = (song) => [
-  song.id, song.title, song.artist, song.album, song.coverArt, song.duration, song.contentType, song.bitRate
+  song.id, song.title, song.artist, song.album, isLocal(song.id) ? "" : song.coverArt, // the phone finds it in the file
+  song.duration, song.contentType, song.bitRate
 ];
 const fromNative = ([id, title, artist, album, coverArt, duration, contentType, bitRate]) => ({
   id, title, artist, album, coverArt, duration, contentType, bitRate
@@ -124,7 +164,7 @@ export class NativePlayer extends Player {
 
   // Connects after sign-in; picks up whatever the phone is already playing.
   resume({ autoplay }) {
-    bridge.setAuth(this.client.username, this.client.token, this.client.salt);
+    if (!this.client.alone) bridge.setAuth(this.client.username, this.client.token, this.client.salt);
     this.autoplay = autoplay;
     this.adopting = true;
     bridge.sync();
@@ -162,6 +202,8 @@ export class NativePlayer extends Player {
       this.emit("unreachable", { skip: event.skip });
     } else if (event.type === "saved") {
       this.saved?.receive(event);
+    } else if (event.type === "local") {
+      picked?.(event.picked);
     } else if (event.type === "watch") {
       this.saved?.emit("watch", event.status);
     } else if (event.type === "upgrade") {

@@ -243,7 +243,7 @@ class Engine(
         autoplay: Boolean, startMs: Long = 0, force: Boolean = false, sameSong: Boolean = false, fromNas: Boolean = force
     ) {
         val song = current ?: return
-        val file = if (fromNas) null else saved.uri(song)
+        val file = fileOf(song, fromNas)
         transcoding = file == null && (force || song.needsTranscode(cap()))
         offset = if (transcoding) (startMs / 1000).toInt() else 0
         if (!sameSong) {
@@ -259,6 +259,10 @@ class Engine(
         sendState()
     }
 
+    /** The song on this phone: its own file or a saved copy. */
+    private fun fileOf(song: Song, fromNas: Boolean = false): Uri? =
+        LocalMusic.uri(song.id) ?: if (fromNas) null else saved.uri(song)
+
     // Queue the following song behind the current one so it starts without a gap.
     private fun prepareNext() {
         if (exo.mediaItemCount == 0) return
@@ -269,7 +273,7 @@ class Engine(
             repeat == "all" -> queue.firstOrNull()
             else -> null
         } ?: return
-        val file = saved.uri(song)
+        val file = fileOf(song)
         exo.addMediaItem(item(song, file, file == null && song.needsTranscode(cap())))
     }
 
@@ -307,6 +311,8 @@ class Engine(
             error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
             error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
         when {
+            // Gone or not playable, and the NAS does not have it.
+            LocalMusic.isLocal(song.id) -> skipBroken(song)
             // The saved copy is damaged or was deleted: use the NAS.
             playingFile -> load(exo.playWhenReady, positionMs, sameSong = true, fromNas = true)
             networkError && retries >= 2 && network.active == null && nextSaved() >= 0 -> {
@@ -321,25 +327,29 @@ class Engine(
                 sendState()
             }
             !transcoding -> load(exo.playWhenReady, positionMs, force = true, sameSong = true)
-            else -> {
-                failures += 1
-                val skip = failures < 3 && index + 1 < queue.size
-                send("failed") { put("title", song.title).put("skip", skip) }
-                if (skip) {
-                    val count = failures
-                    next()
-                    failures = count
-                } else {
-                    exo.playWhenReady = false
-                }
-            }
+            else -> skipBroken(song)
         }
     }
 
+    private fun skipBroken(song: Song) {
+        failures += 1
+        val skip = failures < 3 && index + 1 < queue.size
+        send("failed") { put("title", song.title).put("skip", skip) }
+        if (skip) {
+            val count = failures
+            next()
+            failures = count
+        } else {
+            exo.playWhenReady = false
+        }
+    }
+
+    private fun here(song: Song) = LocalMusic.isLocal(song.id) || saved.has(song.id)
+
     // The next song that plays without the NAS.
     private fun nextSaved(): Int {
-        for (i in index + 1 until queue.size) if (saved.has(queue[i].id)) return i
-        return if (repeat == "all") queue.indexOfFirst { saved.has(it.id) } else -1
+        for (i in index + 1 until queue.size) if (here(queue[i])) return i
+        return if (repeat == "all") queue.indexOfFirst(::here) else -1
     }
 
     private fun resumeAfterNetwork() {
@@ -379,6 +389,7 @@ class Engine(
     }
 
     private fun scrobble(song: Song, played: Boolean) {
+        if (LocalMusic.isLocal(song.id)) return // the page counts these
         val path = account.path(
             "scrobble", "id" to song.id, "submission" to played.toString(), "time" to System.currentTimeMillis().toString()
         )

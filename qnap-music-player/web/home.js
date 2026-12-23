@@ -1,6 +1,7 @@
 // The start page with suggestions, and the page with playlists. Both only pick
 // songs; showing, selecting and playing them is the song list's job (app.js).
 
+import { isLocal } from "./local.js";
 import { TODAY } from "./playlists.js";
 import { Taste, daily, fromWish, fromWords, shelves } from "./recommend.js";
 
@@ -70,8 +71,9 @@ export function createHome({ state, library, playlists, ui }) {
 
   // Once a day the list goes to the NAS, so the phone, PC and watch agree.
   async function shareToday() {
-    if (!library.songs.length || !library.stamp) return;
-    const songs = await playlists.today(localDate(), () => daily(currentTaste(), `${localDate()}|${state.client.username}`));
+    if (!library.songs.length || !library.stamp || state.client.alone) return;
+    const choose = () => daily(currentTaste(), `${localDate()}|${state.client.username}`).filter((song) => !isLocal(song.id));
+    const songs = await playlists.today(localDate(), choose);
     if (songs.map((song) => song.id).join() === today.map((song) => song.id).join()) return;
     drawnFor = "";
     renderHome();
@@ -122,7 +124,7 @@ export function createHome({ state, library, playlists, ui }) {
         const minutes = Math.round(list.songs.reduce((sum, song) => sum + song.duration, 0) / 60);
         return `<article class="list-row" data-i="${i}">
           <button type="button" class="cover" data-act="open" tabindex="-1" aria-hidden="true">${covers(list.songs, 1)}</button>
-          <button type="button" class="title" data-act="open"><b>${escapeHtml(list.name)}</b><small>${number(list.songs.length)} 首 · ${number(minutes)} 分钟</small></button>
+          <button type="button" class="title" data-act="open"><b>${escapeHtml(list.name)}</b><small>${list.device && !state.client.alone ? "只在本机 · " : ""}${number(list.songs.length)} 首 · ${number(minutes)} 分钟</small></button>
           <button type="button" class="icon" data-act="play" aria-label="播放${escapeHtml(list.name)}">${icon("play")}</button>
           ${list.readonly ? "" : `<button type="button" class="icon" data-act="edit" aria-label="修改${escapeHtml(list.name)}">${icon("edit")}</button>`}
         </article>`;
