@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"math"
 	"path/filepath"
 	"regexp"
@@ -28,6 +29,8 @@ type rawSong struct {
 	Duration    float64 `json:"duration"`
 	BitRate     int     `json:"bitRate"`
 	Size        int64   `json:"size"`
+	Missing     bool    `json:"missing"` // the file is gone; Navidrome remembers it
+	off         bool    // its folder is switched off
 }
 
 // full is where the file is.
@@ -208,6 +211,7 @@ func (s side) pick(least int, share float64) int {
 type learned struct {
 	online             map[string]found
 	aiArtists, aiSongs map[string]aiFact
+	apart              map[string]bool // pairs that are not the same song, see pairOf
 }
 
 func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]facts, report) {
@@ -462,7 +466,7 @@ func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]f
 		}
 		d.fact.Scenes = scenesOf(d.fact, d.song.Path, guess.Scenes)
 	}
-	markDoubles(drafts)
+	markDoubles(drafts, more.apart)
 	for i := range drafts {
 		d := &drafts[i]
 		if d.reason {
@@ -654,13 +658,24 @@ func (s rawSong) lossless() bool {
 	return suffix != "" && strings.Contains(lossless, " "+suffix+" ") || suffix == "m4a" && s.BitRate >= 500
 }
 
+// told counts the tags that say something.
+func (s rawSong) told() int {
+	return yes(s.Artist != "") + yes(s.Album != "") + yes(s.Genre != "") + yes(s.Year > 0)
+}
+
+// better sorts copies of a song: lossless first, then the higher bit rate, then
+// the one with more in its tags.
+func better(x, y rawSong) int {
+	return cmp.Or(yes(y.lossless())-yes(x.lossless()), cmp.Compare(y.BitRate, x.BitRate), y.told()-x.told(), cmp.Compare(x.ID, y.ID))
+}
+
 // markDoubles keeps the best lossless and the best compressed copy of each
 // song: same title, artist and length. Nothing happens to the files.
-func markDoubles(drafts []draft) {
+func markDoubles(drafts []draft, apart map[string]bool) {
 	groups := map[string][]*draft{}
 	for i := range drafts {
 		d := &drafts[i]
-		if len(d.fact.Artists) == 0 || d.song.Duration < 30 || keyOf(d.fact.Title) == "" {
+		if len(d.fact.Artists) == 0 || d.song.off || d.song.Duration < 30 || keyOf(d.fact.Title) == "" {
 			continue
 		}
 		names := append([]string{}, d.fact.Artists...)
@@ -673,25 +688,20 @@ func markDoubles(drafts []draft) {
 			continue
 		}
 		sort.SliceStable(group, func(a, b int) bool {
-			x, y := group[a].song, group[b].song
-			if x.lossless() != y.lossless() {
-				return x.lossless()
-			}
-			if x.BitRate != y.BitRate {
-				return x.BitRate > y.BitRate
-			}
-			return x.ID < y.ID
+			return better(group[a].song, group[b].song) < 0
 		})
 		for i, d := range group {
 			for _, better := range group[:i] {
-				if better.fact.Double || math.Abs(better.song.Duration-d.song.Duration) > 3 {
+				if better.fact.Double || math.Abs(better.song.Duration-d.song.Duration) > 3 || apart[pairOf(better.song.ID, d.song.ID)] {
 					continue
 				}
 				if better.song.lossless() == d.song.lossless() {
 					d.fact.Double, d.fact.Twin, d.fact.Better = true, false, better.song.ID
 					break
 				}
-				d.fact.Twin = true // the compressed version of a lossless one
+				if !d.fact.Twin { // the compressed version of a lossless one
+					d.fact.Twin, d.fact.Better = true, better.song.ID
+				}
 			}
 		}
 	}

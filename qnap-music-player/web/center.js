@@ -1,8 +1,10 @@
+import { createCopies } from "./copies.js";
+
 // The settings centre: everyday settings for all, and for the administrator the
 // folders, accounts, backups and the state of the server.
 const PROGRAMS = { QnapMusicWeb: "播放器", QnapMusicAndroid: "手机或手表" };
 
-export function createCenter({ $, state, toast, number, escapeHtml, errorMessage, reload, newPassword }) {
+export function createCenter({ $, state, toast, number, escapeHtml, errorMessage, reload, newPassword, pausePlayer }) {
   let view = null; // the server's answer, for the administrator
   let ours = false; // our own server, not a plain Navidrome
   let busy = false;
@@ -104,7 +106,7 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
       set && `这个月用了 ${(ai.tokens / 10_000).toFixed(1)} 万，上限 ${number(ai.limit / 10)} 万`,
       ai.busy && "正在归类",
       online.busy && left && "网上还没核对完，等核对完再归类更省钱",
-      ai.problem && `上次停在：${ai.problem}`
+      ai.problem && (ai.busy ? ai.problem : `上次停在：${ai.problem}`)
     ]
       .filter(Boolean)
       .map((text) => `${text.replace(/。$/, "")}。`)
@@ -182,6 +184,9 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     pressed.textContent = text;
     return false;
   }
+
+  const copies = createCopies({ $, state, toast, number, escapeHtml, errorMessage, reload, sure, size, pausePlayer });
+  $("menu").addEventListener("close", copies.close);
 
   const acts = {
     cancel: () => render(),
@@ -292,6 +297,8 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     const tab = event.target.closest("[data-tab]");
     if (tab) show(tab.dataset.tab);
     if (tab?.dataset.tab === "online") loadAsked();
+    if (tab?.dataset.tab === "library" && view?.admin) copies.open();
+    else if (tab) copies.close();
   });
   for (const id of ["folder-list", "account-list", "backup-list"]) {
     $(id).addEventListener("click", (event) => {
@@ -371,6 +378,7 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
       const client = state.client;
       view = null;
       $("folder-browser").hidden = true;
+      $("clean").hidden = true;
       show("daily");
       render();
       if (!ours) return;

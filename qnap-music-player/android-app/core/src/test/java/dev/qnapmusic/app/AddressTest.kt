@@ -23,6 +23,14 @@ class AddressTest {
     }
 
     @Test
+    fun looksForTheNasNextDoorOnly() {
+        val list = Address.neighbours("192.168.1.10")
+        assertEquals(253, list.size)
+        assertTrue("http://192.168.1.254:18090" in list && "http://192.168.1.10:18090" !in list)
+        for (ip in listOf("100.81.34.58", "8.8.8.8", "172.32.0.1", "fe80::1")) assertTrue(ip, Address.neighbours(ip).isEmpty())
+    }
+
+    @Test
     fun knowsTailscaleAddresses() {
         assertTrue(Address.isTailscaleIp("100.81.34.58"))
         assertFalse(Address.isTailscaleIp("100.128.0.1"))

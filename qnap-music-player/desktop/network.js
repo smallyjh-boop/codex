@@ -1,6 +1,7 @@
 // Which address reaches the NAS right now: the home network when possible,
 // otherwise Tailscale. The same rules as Network.kt and Address.kt on the phone.
 const fs = require("node:fs");
+const net = require("node:net");
 const os = require("node:os");
 
 const DEFAULT_PORT = 18090;
@@ -29,6 +30,26 @@ const isTailscaleIp = (ip) => {
   const parts = ip.split(".").map(Number);
   return parts.length === 4 && parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127;
 };
+
+// Every address next to ours in a home network, with the usual port.
+function neighbours(ip) {
+  if (!/^(192\.168|10\.\d+|172\.(1[6-9]|2\d|3[01]))\.\d+\.\d+$/.test(ip)) return [];
+  const [, net, own] = ip.match(/^(.*)\.(\d+)$/);
+  const list = [];
+  for (let i = 1; i < 255; i += 1) if (i !== Number(own)) list.push(`http://${net}.${i}:${DEFAULT_PORT}`);
+  return list;
+}
+
+const knock = (base) =>
+  new Promise((resolve) => {
+    const { hostname, port } = new URL(base);
+    const socket = net.connect({ host: hostname, port: Number(port), timeout: 1000 });
+    const end = (open) => {
+      socket.destroy();
+      resolve(open);
+    };
+    socket.on("connect", () => end(true)).on("timeout", () => end(false)).on("error", () => end(false));
+  });
 
 class Network {
   constructor(file, fetch, onChange) {
@@ -101,11 +122,26 @@ class Network {
 
   // Without credentials: a stranger's device that happens to have the same
   // address must not receive the login token.
-  async probe(name) {
+  probe(name) {
+    return this.ask(this.addresses[name], name === "home" ? 1500 : 5000);
+  }
+
+  // Asks every device of the home network whether it is the NAS; takes a few seconds.
+  async find(own = Object.values(os.networkInterfaces()).flat().map((one) => one.address)) {
+    const waiting = [...new Set(own.flatMap(neighbours))];
+    const found = [];
+    const worker = async () => {
+      for (let base; (base = waiting.shift()); ) if ((await knock(base)) && (await this.ask(base, 4000)) >= 0) found.push(base);
+    };
+    await Promise.all(Array.from({ length: 64 }, worker));
+    return found.sort();
+  }
+
+  async ask(base, timeout) {
     const start = Date.now();
     try {
-      const answer = await this.fetch(`${this.addresses[name]}/rest/ping.view?f=json`, {
-        signal: AbortSignal.timeout(name === "home" ? 1500 : 5000)
+      const answer = await this.fetch(`${base}/rest/ping.view?f=json`, {
+        signal: AbortSignal.timeout(timeout)
       });
       return (await answer.text()).includes("subsonic-response") ? Date.now() - start : -1;
     } catch {
@@ -127,4 +163,4 @@ class Network {
   }
 }
 
-module.exports = { Network, normalize, isTailscaleIp };
+module.exports = { Network, normalize, neighbours, isTailscaleIp };

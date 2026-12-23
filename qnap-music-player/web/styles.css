@@ -299,6 +299,14 @@ dialog form { display: grid; margin-top: 18px; }
 .route span:last-child { color: var(--muted); text-align: right; overflow-wrap: anywhere; }
 .route-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .route-form { gap: 10px; }
+.copies { min-width: 0; margin: 14px 0; padding: 4px 12px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.copies legend { padding: 0 6px; font-weight: 600; overflow-wrap: anywhere; }
+.copy { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.copy label { display: flex; flex: 1; align-items: flex-start; gap: 10px; min-width: 0; }
+.copy small { display: block; overflow-wrap: anywhere; }
+.copy i { margin-left: 8px; color: var(--accent); font-style: normal; font-weight: 400; white-space: nowrap; }
+#clean-pager { align-items: center; }
+.find { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .center { width: min(94vw, 620px); height: min(86dvh, 720px); overflow-y: auto; overscroll-behavior: contain; padding-top: 0; }
 .center > header { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; justify-content: space-between; padding: 14px 0 6px; background: var(--bg); }
 .center > header h2, .center > header form { margin: 0; }

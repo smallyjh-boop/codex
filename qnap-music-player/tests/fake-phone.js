@@ -6,6 +6,7 @@
   const net = { home: "", away: "", active: "none", tailscale: false, ...saved.net };
   const files = saved.files || {}; // song id -> bytes
   const calls = [];
+  let parts = [];
   const send = (event) => setTimeout(() => window.qnapEvent?.(event));
   const state = () => ({
     serial: s.serial, index: s.index, playing: s.playing, moving: s.playing,
@@ -33,8 +34,13 @@
     openTailscale: command("openTailscale", () => {}),
     setAuth: command("setAuth", () => {}),
     logout: command("logout", () => Object.assign(s, { queue: "[]", index: -1, playing: false })),
-    setQueue: command("setQueue", (queue, index, serial) => Object.assign(s, { queue, index, serial })),
-    queue: () => s.queue,
+    addQueue: command("addQueue", (part) => { parts = parts.concat(JSON.parse(part)); }),
+    setQueue: command("setQueue", (part, index, serial) => {
+      Object.assign(s, { queue: JSON.stringify(parts.concat(JSON.parse(part))), index, serial });
+      parts = [];
+    }),
+    queue: (from, count) => JSON.stringify(JSON.parse(s.queue).slice(from, from + count)),
+    find: command("find", () => send({ type: "found", addresses: window.fakeNas || [] })),
     playAt: command("playAt", (index, playing, serial) => Object.assign(s, { index, playing, serial, position: 0 })),
     play: command("play", () => (s.playing = true)),
     pause: command("pause", () => (s.playing = false)),

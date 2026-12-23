@@ -14,6 +14,7 @@
 
     <!-- Cleartext: a NAS on the home network, or inside the Tailscale tunnel, is plain http. -->
     <application
+        android:largeHeap="true"
         android:name=".MusicApp"
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"

@@ -101,6 +101,73 @@ func TestOnlineFillsGaps(t *testing.T) {
 	}
 }
 
+// Only the title is known: rules first, then the model, then the owner.
+func TestWhoseSong(t *testing.T) {
+	cand := func(source, artist, album string, seconds float64) candidate {
+		return candidate{Source: source, Title: "不是说好不分手", Artists: []string{artist}, Album: album, Seconds: seconds}
+	}
+	q := question{title: "不是说好不分手", seconds: 200, around: "华语/不是说好不分手.mp3"}
+	for name, c := range map[string]struct {
+		q    question
+		list []candidate
+		want string
+	}{
+		"nobody but a collection": {q, []candidate{cand("qq", "群星", "x", 200)}, "none "},
+		"collection and singer":   {q, []candidate{cand("qq", "群星", "x", 200), cand("qq", "甲人", "y", 200)}, "sure 甲人"},
+		"two sources agree":       {q, []candidate{cand("qq", "甲人", "x", 202), cand("qq", "乙人", "y", 200), cand("netease", "甲人", "x", 202)}, "sure 甲人"},
+		"two singers":             {q, []candidate{cand("qq", "甲人", "x", 200), cand("netease", "乙人", "y", 200)}, "ask 甲人"},
+		"folder says it": {question{title: q.title, seconds: 200, around: "乙人/不是说好不分手.mp3"},
+			[]candidate{cand("qq", "甲人", "x", 200), cand("netease", "甲人", "x", 200), cand("qq", "乙人", "y", 200)}, "sure 乙人"},
+	} {
+		got := settle(c.q, c.list)
+		if text := got.State + " " + strings.Join(got.Artists, ""); text != c.want {
+			t.Errorf("%s: %s, want %s", name, text, c.want)
+		}
+	}
+	if telling("晚风") || !telling("不是说好不分手") || !telling("Hotel California") {
+		t.Error("telling")
+	}
+
+	answer := `{"items":[{"n":1,"pick":2}]}`
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": answer}}}})
+	}))
+	defer service.Close()
+	for _, picked := range []bool{true, false} {
+		songs := untagged("不是说好不分手")
+		o, a := setUp(t, func(*http.Request) (int, string) { return 500, "" }, songs)
+		id := songs[0].ID
+		o.set(id, settle(q, []candidate{cand("qq", "甲人", "x", 200), cand("netease", "乙人", "y", 200)}))
+		if _, total := o.review(0, 20); total != 1 {
+			t.Error("without a model the owner decides", total)
+		}
+		a.order(context.Background(), "ai-set", map[string][]string{"url": {service.URL}, "model": {"m"}, "limit": {"100"}})
+		a.state.Auto = true
+		if _, total := o.review(0, 20); total != 0 {
+			t.Error("the owner is asked before the model")
+		}
+		if !picked {
+			answer = `{"items":[{"n":1,"pick":0}]}`
+		}
+		if err := a.run(context.Background(), false); err != nil {
+			t.Fatal(err)
+		}
+		_, total := o.review(0, 20)
+		if artist := strings.Join(o.catalog.found[id].Artists, ""); picked && (artist != "乙人" || total != 0) || !picked && (artist != "" || total != 1) {
+			t.Error(picked, artist, total)
+		}
+	}
+	// What was put aside by an earlier version is looked at again.
+	songs := untagged("晚风")
+	o, _ := setUp(t, func(*http.Request) (int, string) { return 500, "" }, songs)
+	old := found{State: isOpen}
+	old.Key = ask(songs[0], o.catalog.found[songs[0].ID]).key()
+	o.set(songs[0].ID, old)
+	if len(o.waiting()) != 1 {
+		t.Error("not asked again")
+	}
+}
+
 func TestBusySourceIsNotAnAnswer(t *testing.T) {
 	asked := 0
 	o, _ := setUp(t, func(r *http.Request) (int, string) {
@@ -180,6 +247,74 @@ func TestAI(t *testing.T) {
 	}
 	if raw, _ := json.Marshal(a.summary()); strings.Contains(string(raw), `"k"`) {
 		t.Error("the key is shown")
+	}
+}
+
+// The service is down, says so in several ways, and comes back.
+func TestAIGoesOn(t *testing.T) {
+	pauses, rests := aiPauses, aiRests
+	aiPauses, aiRests = []time.Duration{0, 0, 0}, []time.Duration{time.Millisecond}
+	defer func() { aiPauses, aiRests = pauses, rests }()
+	calls := 0
+	var answers []func(w http.ResponseWriter)
+	fail := func(code int) func(w http.ResponseWriter) { return func(w http.ResponseWriter) { w.WriteHeader(code) } }
+	say := func(content string) func(w http.ResponseWriter) {
+		return func(w http.ResponseWriter) {
+			json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": content}}}})
+		}
+	}
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answers[min(calls, len(answers)-1)](w)
+		calls++
+	}))
+	defer service.Close()
+	try := func(list ...func(w http.ResponseWriter)) *ai {
+		songs := untagged("歌一", "歌二")
+		songs[0].Artist, songs[1].Artist = "无名甲", "无名乙"
+		_, a := setUp(t, func(*http.Request) (int, string) { return 500, "" }, songs)
+		a.order(context.Background(), "ai-set", map[string][]string{"url": {service.URL}, "model": {"m"}, "limit": {"100"}})
+		calls, answers = 0, list
+		return a
+	}
+	good := say(`{"items":[{"n":1,"style":"民谣"},{"n":2,"style":"摇滚"}]}`)
+	if a := try(fail(503), fail(429), func(w http.ResponseWriter) { w.Write([]byte("<html>")) }, good); a.run(context.Background(), false) != nil || calls != 4 {
+		t.Error("gave up after", calls)
+	}
+	if a := try(fail(401), good); a.run(context.Background(), false) == nil || calls != 1 {
+		t.Error("asked again with a wrong key", calls)
+	}
+	finish := func(a *ai) {
+		t.Helper()
+		if err := a.run(context.Background(), true); err != nil {
+			t.Fatal(err)
+		}
+		for range 500 {
+			time.Sleep(10 * time.Millisecond)
+			a.mu.Lock()
+			busy := a.busy
+			a.mu.Unlock()
+			if !busy {
+				return
+			}
+		}
+		t.Fatal("still busy")
+	}
+	down := fail(500)
+	a := try(down, down, down, down, down, down, down, down, down, good)
+	if finish(a); len(a.waiting()) != 0 || a.problem != "" {
+		t.Error("did not go on by itself", calls, a.problem)
+	}
+	// An answer that never makes sense must not hold up the rest.
+	a = try(say("不知道"), say("不知道"), good)
+	if finish(a); len(a.waiting()) != 0 || a.problem != "" {
+		t.Error(calls, a.problem)
+	}
+	// Stopping ends the rest at once.
+	aiRests = []time.Duration{time.Hour}
+	a = try(down)
+	go func() { time.Sleep(200 * time.Millisecond); a.order(context.Background(), "ai-stop", nil) }()
+	if finish(a); a.problem != "" {
+		t.Error(a.problem)
 	}
 }
 

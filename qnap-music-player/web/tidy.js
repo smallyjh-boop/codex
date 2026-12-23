@@ -226,7 +226,7 @@ const sameSong = (title, artists, kind) =>
 
 // Keeps the best lossless and the best compressed copy of each song. The first
 // of equal ones stays. Works on { title, artists, kind, duration, suffix,
-// bitRate, id } and sets double and twin; nothing happens to the files.
+// bitRate, id, told (how many tags it has) } and sets double and twin; nothing happens to the files.
 export function markCopies(songs) {
   const groups = new Map();
   for (const song of songs) {
@@ -237,7 +237,7 @@ export function markCopies(songs) {
   }
   for (const group of groups.values()) {
     if (group.length < 2) continue;
-    group.sort((a, b) => isLossless(b) - isLossless(a) || b.bitRate - a.bitRate || (a.id < b.id ? -1 : 1));
+    group.sort((a, b) => isLossless(b) - isLossless(a) || b.bitRate - a.bitRate || (b.told || 0) - (a.told || 0) || (a.id < b.id ? -1 : 1));
     group.forEach((song, i) => {
       for (const better of group.slice(0, i)) {
         if (better.double || Math.abs(better.duration - song.duration) > 3) continue;

@@ -52,7 +52,7 @@ func TestDeviceRules(t *testing.T) {
 process.stdin.setEncoding("utf8"); let text = ""; for await (const part of process.stdin) text += part;
 const { songs, edits } = JSON.parse(text);
 const found = tidyAll(songs, edits);
-const all = songs.map((song) => ({ ...found.get(song.id), id: song.id, duration: song.duration, suffix: song.suffix, bitRate: song.bitRate }));
+const all = songs.map((song) => ({ ...found.get(song.id), id: song.id, duration: song.duration, suffix: song.suffix, bitRate: song.bitRate, told: [song.artist, song.album, song.genre, song.year].filter(Boolean).length }));
 markCopies(all);
 console.log(JSON.stringify(all));`
 	run := exec.Command(node, "--input-type=module", "-e", script)

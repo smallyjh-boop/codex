@@ -105,9 +105,9 @@ class Engine(
     /** Sends events to the screen while it is open. */
     var onEvent: ((JSONObject) -> Unit)? = null
 
-    var queueJson = "[]"
+    @Volatile
+    var queue: List<Song> = emptyList()
         private set
-    private var queue: List<Song> = emptyList()
     private var index = -1
     private var serial = 0 // echoes the screen's last command, so it can ignore older events
     var repeat = "off"
@@ -120,6 +120,7 @@ class Engine(
     private var waitingForNetwork = false
     private var reportedStart = false
     private var reportedPlay = false
+    private var ticks = 0
     var ready = false
         private set
 
@@ -140,12 +141,11 @@ class Engine(
 
     // --- commands
 
-    fun setQueue(json: String, songs: List<Song>, newIndex: Int, newSerial: Int) {
-        queueJson = json
+    fun setQueue(songs: List<Song>, newIndex: Int, newSerial: Int) {
         queue = songs
         index = newIndex
         serial = newSerial
-        worker.execute { queueFile.writeText(json) }
+        worker.execute { if (queue === songs) keep(songs) }
         savePosition()
         if (songs.isEmpty()) {
             exo.stop()
@@ -205,7 +205,7 @@ class Engine(
     }
 
     fun clear() {
-        setQueue("[]", emptyList(), -1, serial)
+        setQueue(emptyList(), -1, serial)
         val sound = prefs.getString("equalizer", "")
         prefs.edit().clear().putString("equalizer", sound).apply() // the sound belongs to the phone
     }
@@ -382,8 +382,11 @@ class Engine(
                     scrobble(song, true)
                 }
             }
-            savePosition()
-            sendState()
+            // The page counts the seconds itself; slow storage and e-ink like it calm.
+            if (ticks++ % 10 == 0) {
+                savePosition()
+                sendState()
+            }
         }
         main.postDelayed(::tick, 1000)
     }
@@ -400,15 +403,20 @@ class Engine(
         prefs.edit().putInt("index", index).putLong("position", ms).apply()
     }
 
+    // A full disk must not stop the music.
+    private fun keep(songs: List<Song>) = runCatching {
+        val next = File(queueFile.path + ".new")
+        next.bufferedWriter().use { Song.write(songs, it) }
+        next.renameTo(queueFile)
+    }
+
     // The queue of the last run comes back paused at the same place.
     private fun restore() {
-        val json = runCatching { queueFile.readText() }.getOrDefault("[]")
-        val songs = runCatching { Song.parse(json) }.getOrDefault(emptyList())
+        val songs = runCatching { queueFile.bufferedReader().use(Song::read) }.getOrDefault(emptyList())
         runCatching { network.base() } // the route decides whether to convert
         main.post {
             if (queue.isEmpty() && songs.isNotEmpty()) {
                 queue = songs
-                queueJson = json
                 index = prefs.getInt("index", 0).coerceIn(songs.indices)
                 repeat = prefs.getString("repeat", "off")!!
                 load(false, prefs.getLong("position", 0))

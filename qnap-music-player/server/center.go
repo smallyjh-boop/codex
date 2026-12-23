@@ -238,9 +238,15 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request) {
 		accept(map[string]any{"models": names})
 		return
 	case "ai-run": // goes on after this answer
+		s.ai.now.Store(true)
 		err = s.ai.run(s.ctx, true)
 	default:
 		switch {
+		case order == "copies", strings.HasPrefix(order, "copies-"), strings.HasPrefix(order, "bin-"):
+			if err = s.copies.order(s.ctx, order, form); err == nil {
+				accept(s.copies.view(form))
+				return
+			}
 		case isUpdate(order):
 			err = s.updates.order(r.Context(), order, s.nav)
 		case strings.HasPrefix(order, "ai-"):

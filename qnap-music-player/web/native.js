@@ -8,12 +8,23 @@ import { Saved } from "./saved.js";
 const bridge = window.QnapNative;
 const SHUFFLE_KEY = "qmp.shuffle";
 
+let found = null; // waits for the phone's answer
+
 const app = (host) => ({
   network: () => JSON.parse(host.network()),
   setAddresses: (home, away) => JSON.parse(host.setAddresses(home, away)),
   recheck: () => host.recheck(),
+  // The addresses of every NAS in the home network that runs this player.
+  find: () =>
+    window.QnapDesktop
+      ? host.find()
+      : new Promise((resolve) => {
+          found = resolve;
+          host.find();
+        }),
   openTailscale: () => host.openTailscale(),
   version: () => host.version?.() || "",
+  crash: () => host.crash?.() || "",
   upgrade: (sum) => host.upgrade(sum),
   setEqualizer: (gains) => host.setEqualizer?.(JSON.stringify(gains))
 });
@@ -74,6 +85,8 @@ const fromNative = ([id, title, artist, album, coverArt, duration, contentType, 
   id, title, artist, album, coverArt, duration, contentType, bitRate
 });
 
+const PART = 1000; // songs handed over at once; e-readers have little memory
+
 export class NativePlayer extends Player {
   constructor() {
     super(new Audio()); // never loaded; Player's queue handling is reused
@@ -123,7 +136,10 @@ export class NativePlayer extends Player {
   sendQueue() {
     if (this.queue === this.sent) return;
     this.sent = this.queue;
-    bridge.setQueue(JSON.stringify(this.queue.map(toNative)), this.index, ++this.serial);
+    const part = (at) => JSON.stringify(this.queue.slice(at, at + PART).map(toNative));
+    let at = 0;
+    for (; at + PART < this.queue.length; at += PART) bridge.addQueue(part(at));
+    bridge.setQueue(part(at), this.index, ++this.serial);
   }
 
   load({ autoplay = true } = {}) {
@@ -177,7 +193,11 @@ export class NativePlayer extends Player {
       if (!this.adopting) return;
       if (!event.state) return bridge.sync();
       this.adopting = false;
-      const songs = JSON.parse(bridge.queue()).map(fromNative);
+      const songs = [];
+      for (let part; !part || part.length === PART; ) {
+        part = JSON.parse(bridge.queue(songs.length, PART)).map(fromNative);
+        songs.push(...part);
+      }
       this.queue = this.original = this.sent = songs;
       this.shuffle = localStorage.getItem(SHUFFLE_KEY) === "on";
       this.serial = event.state.serial;
@@ -204,6 +224,8 @@ export class NativePlayer extends Player {
       this.saved?.receive(event);
     } else if (event.type === "local") {
       picked?.(event.picked);
+    } else if (event.type === "found") {
+      found?.(event.addresses);
     } else if (event.type === "watch") {
       this.saved?.emit("watch", event.status);
     } else if (event.type === "upgrade") {

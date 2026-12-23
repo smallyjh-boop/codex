@@ -33,7 +33,8 @@ type catalog struct {
 	report  report
 	version string
 	busy    bool
-	more    func() learned // what the internet and the model said
+	more    func() learned         // what the internet and the model said
+	gone    func() map[string]bool // songs moved away as copies
 }
 
 func newCatalog(data string, nav *navidrome) *catalog {
@@ -85,7 +86,11 @@ func (c *catalog) update(ctx context.Context) error {
 		if err := c.nav.call("GET", fmt.Sprintf("/api/song?_start=%d&_end=%d&_sort=id&_order=ASC", start, start+size), nil, &page); err != nil {
 			return err
 		}
-		songs = append(songs, page...)
+		for _, song := range page {
+			if !song.Missing {
+				songs = append(songs, song)
+			}
+		}
 		if len(page) < size {
 			break
 		}
@@ -97,6 +102,26 @@ func (c *catalog) update(ctx context.Context) error {
 	defer c.mu.Unlock()
 	c.raw = songs
 	return c.compute()
+}
+
+// inherit gives what was corrected by hand to the copy that stays.
+func (c *catalog) inherit(moves []move) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	next := maps.Clone(c.edits)
+	for _, one := range moves {
+		if old, ok := next[one.drop]; ok && next[one.into] == (edit{}) {
+			next[one.into] = old
+		}
+	}
+	if maps.Equal(next, c.edits) {
+		return nil
+	}
+	if err := writeFile(c.editFile, next); err != nil {
+		return err
+	}
+	c.edits = next
+	return nil
 }
 
 // again works everything out with changed settings.
@@ -118,15 +143,32 @@ func (c *catalog) compute() error {
 	if c.more != nil {
 		more = c.more()
 	}
-	found, result := tidyAll(c.raw, c.edits, more)
+	c.nav.mu.Lock()
+	for _, pair := range c.nav.choices.Apart {
+		if more.apart == nil {
+			more.apart = map[string]bool{}
+		}
+		more.apart[pair] = true
+	}
+	c.nav.mu.Unlock()
 	var off []string
 	for _, item := range c.nav.folderList() {
 		if item.Off {
 			off = append(off, item.Path+"/", filepath.Join(c.nav.data, "tracks", item.key())+"/")
 		}
 	}
-	for _, song := range c.raw {
-		if slices.ContainsFunc(off, func(place string) bool { return strings.HasPrefix(song.full(), place) }) {
+	// A song that is not listed must not hide another copy of it.
+	songs := slices.Clone(c.raw)
+	var gone map[string]bool
+	if c.gone != nil {
+		gone = c.gone()
+	}
+	for i, song := range songs {
+		songs[i].off = gone[song.ID] || slices.ContainsFunc(off, func(place string) bool { return strings.HasPrefix(song.full(), place) })
+	}
+	found, result := tidyAll(songs, c.edits, more)
+	for _, song := range songs {
+		if song.off {
 			fact := found[song.ID]
 			fact.Off = true
 			found[song.ID] = fact

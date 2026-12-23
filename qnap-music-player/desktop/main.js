@@ -139,6 +139,7 @@ if (!app.requestSingleInstanceLock()) {
       event.returnValue = JSON.stringify(network.setAddresses(home, away));
     });
     ipcMain.on("recheck", () => network.check().then(send));
+    ipcMain.handle("find", () => network.find());
     ipcMain.on("openTailscale", openTailscale);
     ipcMain.handle("localRoots", () => local.shown());
     ipcMain.handle("localDrop", (_event, id) => local.drop(id));
