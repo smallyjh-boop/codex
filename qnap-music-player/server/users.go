@@ -1,10 +1,9 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
-	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -38,7 +37,8 @@ func (n *navidrome) users() ([]user, error) {
 	return list, err
 }
 
-// shareFolders lets every account hear all folders, also those added later.
+// shareFolders lets every account hear all folders, also those added later,
+// except where the administrator set a limit.
 func (n *navidrome) shareFolders() error {
 	var libraries []library
 	if err := n.call("GET", "/api/library", nil, &libraries); err != nil {
@@ -49,9 +49,16 @@ func (n *navidrome) shareFolders() error {
 		ids = append(ids, item.ID)
 	}
 	list, err := n.users()
+	n.mu.Lock()
+	limits := n.choices.Limits
+	n.mu.Unlock()
 	for _, item := range list {
 		if !item.Admin && err == nil {
-			err = n.call("PUT", "/api/user/"+url.PathEscape(item.ID)+"/library", map[string]any{"libraryIds": ids}, nil)
+			allowed := ids
+			if some, limited := limits[item.Username]; limited {
+				allowed = slices.DeleteFunc(slices.Clone(some), func(id int) bool { return !slices.Contains(ids, id) })
+			}
+			err = n.call("PUT", "/api/user/"+url.PathEscape(item.ID)+"/library", map[string]any{"libraryIds": allowed}, nil)
 		}
 	}
 	return err
@@ -116,60 +123,11 @@ func (n *navidrome) removeUser(asker, name string) error {
 		if item.Username == name {
 			err := n.call("DELETE", "/api/user/"+url.PathEscape(item.ID), nil, nil)
 			n.forget()
+			if err == nil { // a new account of this name starts without limits
+				err = n.choose(func(c *choices) error { delete(c.Limits, name); return nil })
+			}
 			return err
 		}
 	}
 	return errors.New("没有这个账号。")
-}
-
-// usersPage lists, adds, changes and removes accounts. Everyone may change
-// their own password; the rest is for the administrator.
-func (s *server) usersPage(w http.ResponseWriter, r *http.Request) {
-	refuse := func(code int, text string) { answer(w, code, map[string]string{"error": text}) }
-	query := credentials(r)
-	if !s.nav.allowed(query) {
-		refuse(http.StatusUnauthorized, "请重新登录。")
-		return
-	}
-	asker, admin := s.nav.isAdmin(query)
-	if asker == "" {
-		refuse(http.StatusBadGateway, "服务没有回应，请再试一次。")
-		return
-	}
-	if r.Method == http.MethodPost {
-		var order struct{ Action, Username, Current, Password string }
-		if r.Header.Get("Content-Type") != "application/json" ||
-			json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&order) != nil {
-			refuse(http.StatusBadRequest, "请求不对。")
-			return
-		}
-		if !admin && !(order.Action == "password" && order.Username == asker) {
-			refuse(http.StatusForbidden, "只有管理员可以这样做。")
-			return
-		}
-		var err error
-		switch order.Action {
-		case "add":
-			err = s.nav.addUser(order.Username, order.Password)
-		case "password":
-			err = s.nav.changePassword(asker, order.Username, order.Current, order.Password)
-		case "remove":
-			err = s.nav.removeUser(asker, order.Username)
-		default:
-			err = errors.New("请求不对。")
-		}
-		if err != nil {
-			refuse(http.StatusBadRequest, err.Error())
-			return
-		}
-	}
-	list := []user{}
-	if admin {
-		var err error
-		if list, err = s.nav.users(); err != nil {
-			refuse(http.StatusBadGateway, err.Error())
-			return
-		}
-	}
-	answer(w, http.StatusOK, map[string]any{"admin": admin, "users": list})
 }

@@ -294,10 +294,26 @@ dialog form { display: grid; margin-top: 18px; }
 .route span:last-child { color: var(--muted); text-align: right; overflow-wrap: anywhere; }
 .route-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .route-form { gap: 10px; }
-.accounts { margin: 10px 0; }
-.accounts summary { padding: 6px 0; cursor: pointer; }
-.accounts .route-form { margin: 10px 0 16px; }
-#folders-status { display: block; margin: 8px 0; color: var(--muted); overflow-wrap: anywhere; }
+.center { width: min(94vw, 620px); height: min(86dvh, 720px); overflow-y: auto; overscroll-behavior: contain; padding-top: 0; }
+.center > header { position: sticky; z-index: 1; top: 0; display: flex; align-items: center; justify-content: space-between; padding: 14px 0 6px; background: var(--bg); }
+.center > header h2, .center > header form { margin: 0; }
+.center h3 { margin: 22px 0 4px; font-size: 1rem; }
+.center summary { padding: 12px 0; cursor: pointer; }
+.center[aria-busy] section { opacity: 0.6; pointer-events: none; }
+#menu-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 8px; }
+#menu-tabs button { min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 18px; }
+#menu-tabs [aria-selected="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.what { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.what b { font-weight: 500; }
+.what small, .center .hint, #tidy-status { color: var(--muted); }
+#tidy-status { display: block; margin: 8px 0; }
+.acts { display: flex; flex-wrap: wrap; flex-shrink: 0; justify-content: flex-end; gap: 6px; max-width: 60%; }
+.setting > form { width: 100%; margin-top: 0; }
+.route-form .pick { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.places { display: grid; max-height: 260px; overflow-y: auto; border-bottom: 1px solid var(--line); }
+.places button { min-height: 40px; padding: 0 8px; border-radius: 6px; text-align: left; }
+.places button:hover { background: var(--line); }
+#messages { overflow-x: auto; max-height: 240px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .route-form label { display: grid; gap: 4px; }
 .toast { position: fixed; z-index: 9; bottom: calc(var(--bar) + 72px); left: 50%; width: max-content; max-width: 90vw; padding: 9px 16px; border-radius: 6px; color: var(--bg); background: var(--text); transform: translateX(-50%); pointer-events: none; }
 
@@ -391,3 +407,5 @@ dialog form { display: grid; margin-top: 18px; }
 .select-all input:checked::after { content: ""; width: 9px; height: 5px; margin-top: -3px; border: solid var(--bg); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
 .select-all input:indeterminate::after { content: ""; width: 9px; height: 2px; background: var(--bg); }
 .button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+#folder-add, #backup-now { margin: 10px 0; }
+.route-form .pick input { margin: 0; }

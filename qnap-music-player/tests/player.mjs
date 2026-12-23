@@ -232,11 +232,49 @@ await Promise.all([
     check("搜索不受内容分类限制", true);
     await t.search("晴天", "1 首");
     await page.click("#open-menu");
+    await page.click('[data-tab="library"]');
     check("设置里说明整理结果", (await t.text("#tidy-status")).includes("认出 3 首的歌手"));
     await page.click("#hide-doubles");
     await page.click("#menu .primary");
     await t.count("2 首");
     check("可以显示重复的歌", true);
+
+    await page.click("#open-menu");
+    await page.click('[data-tab="library"]');
+    check("设置里列出音乐目录", (await t.text("#folder-list")).includes("/share/Music · 3,012 首"));
+    await page.click("#folder-add");
+    await page.click('[data-go="Download"]');
+    await page.click("[data-choose]");
+    const added = page.locator("#folder-list .setting", { hasText: "Download" });
+    await added.waitFor();
+    check("可以点选添加目录", (await added.locator("button").allInnerTexts()).join() === "改名,停用,移除");
+    await added.locator("button", { hasText: "改名" }).click();
+    await page.fill("#folder-list input", "下载的歌");
+    await page.click("#folder-list form .primary");
+    await page.locator("#folder-list .setting", { hasText: "下载的歌" }).waitFor();
+    check("目录可以改名", true);
+    await page.click('[data-act="off"][data-value="/host/Download"]');
+    await page.click('[data-act="on"][data-value="/host/Download"]');
+    await page.click('[data-act="remove-folder"]');
+    check("移除目录要点两次", await page.locator("#folder-list .setting", { hasText: "下载的歌" }).isVisible());
+    await page.setViewportSize({ width: 360, height: 740 });
+    check("手机上目录设置不超宽", await t.fits());
+    await page.click('[data-tab="people"]');
+    await page.click('[data-act="limit"]');
+    await page.locator("#account-list form input").last().uncheck();
+    await page.click("#account-list form .primary");
+    await page.locator("#account-list", { hasText: "能听 1 个目录" }).waitFor();
+    check("可以限制家人能听的目录", true);
+    check("手机上账号设置不超宽", await t.fits());
+    await page.click('[data-tab="system"]');
+    let posted;
+    page.on("request", (r) => r.url().includes("qnapAdmin") && (posted = r));
+    await page.click("#backup-now");
+    await page.locator("#backup-list .setting").nth(1).waitFor();
+    check("可以现在备份", (await t.text("#system-state")).includes("版本 0.6.0"));
+    check("设置不写进地址", posted && !posted.url().includes("?"));
+    await page.click("#menu .primary");
+    await page.setViewportSize({ width: 1280, height: 800 });
 
     await page.fill("#search", "");
     await t.count("3,011 首");
@@ -548,6 +586,7 @@ await Promise.all([
     check("中途关掉页面，下次接着缓存", /\/ 2,9\d\d 首/.test(await t.text("#saving-text")), await t.text("#saving-text"));
 
     await page.locator("#open-menu").tap();
+    await page.click('[data-tab="offline"]');
     check("设置里显示缓存了多少", /已缓存 \d+ 首 · \d+ MB/.test(await t.text("#saved-status")), await t.text("#saved-status"));
     await page.locator("#saved-clear").tap();
     await page.locator("#saved-clear").tap();
@@ -748,7 +787,9 @@ await Promise.all([
     check("重新打开 App 自动接着放", (await calls("play")).length === 1);
     check("重新打开 App 记得随机开关", (await page.getAttribute("#shuffle", "aria-pressed")) === "true");
     await page.locator("#open-menu").tap();
+    await page.click('[data-tab="offline"]');
     check("设置里显示两个地址的状态", /使用中 · 5 毫秒/.test(await t.text("#route-home")) && (await t.text("#route-away")) === "连不上");
+    await page.click('[data-tab="daily"]');
     await page.locator("#autoplay").uncheck();
     check("设置页无横向滚动", await t.fits());
     check("返回键先关闭设置", (await page.evaluate(() => window.qnapBack())) && !(await page.evaluate(() => window.qnapBack())));

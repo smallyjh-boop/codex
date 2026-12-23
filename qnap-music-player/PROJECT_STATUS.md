@@ -121,11 +121,11 @@ open the Web player from LAN. Then sign `android-app/` and try it on a phone.
 The NAS holds 48,024 songs; 43,131 have no genre and many have no artist, the names being only in the file names.
 Done: no selection boxes until "多选", pages of 50/100/200, garbled Chinese tags shown correctly
 (`web/text.js`), advertisements kept out of the genres, column heads aligned.
-Stage 1 is done (`07-曲库整理.md`). Next: (2) settings centre with folders, accounts and backup; (3) online
-matching, covers and lyrics with a review list; (4) AI service for categories and plain-language requests. The music
-files stay unchanged.
+Stage 1 (`07-曲库整理.md`) and stage 2 (`08-设置中心.md`) are done. Next: (3) online matching, covers and
+lyrics with a review list; (4) AI service. The owner wants rules and the usual methods of other programs first, and AI
+only for categories that nothing else can settle, to keep the cost low. The music files stay unchanged.
 
-Tested: `player.mjs` 143, desktop 17, demo 30, Go tests, a real container with messy files, and 53,004 songs
-(tidied within 13 s of starting, a change by hand takes about 3 s, on the development computer). Navidrome fails when asked for
-songs past 50,000 sorted by id; the server now switches that shortcut off. `server.mjs` passes except for one sample
-that has no sound. Not tested on the NAS.
+Tested: `player.mjs` 152, desktop 17, demo 30, Go tests; a real container laid out like a NAS (links, folders without
+permission, add/rename/switch off/remove, limits for an account, backup and restore); 53,004 songs (an existing
+library upgraded, backup 157 MB in 0.2 s, on the development computer). `server.mjs` passes except for one sample that has no
+sound. Not tested on the NAS.

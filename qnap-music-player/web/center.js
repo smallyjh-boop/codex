@@ -1,0 +1,260 @@
+// The settings centre: everyday settings for all, and for the administrator the
+// folders, accounts, backups and the state of the server.
+const PROGRAMS = { QnapMusicWeb: "播放器", QnapMusicAndroid: "手机或手表" };
+
+export function createCenter({ $, state, toast, number, escapeHtml, errorMessage, reload, newPassword }) {
+  let view = null; // the server's answer, for the administrator
+  let ours = false; // our own server, not a plain Navidrome
+  let busy = false;
+  let tidied = false;
+
+  const tabs = [...document.querySelectorAll("#menu-tabs button")];
+  function show(name) {
+    for (const tab of tabs) tab.setAttribute("aria-selected", String(tab.dataset.tab === name));
+    for (const panel of document.querySelectorAll("#menu [data-panel]")) panel.hidden = panel.dataset.panel !== name;
+  }
+
+  const row = (text, detail, buttons = "") =>
+    `<div class="setting"><span class="what"><b>${escapeHtml(text)}</b>${detail ? `<small>${escapeHtml(detail)}</small>` : ""}</span>${buttons && `<span class="acts">${buttons}</span>`}</div>`;
+  const button = (act, value, label) => `<button type="button" class="button" data-act="${act}" data-value="${escapeHtml(value)}">${label}</button>`;
+  const size = (bytes) => (bytes >= 1e12 ? `${(bytes / 1e12).toFixed(1)} TB` : bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`);
+  const when = (text) => {
+    const date = new Date(text);
+    return Number.isNaN(date.getTime()) || date.getFullYear() < 2000 ? "" : date.toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  };
+
+  function render() {
+    const admin = Boolean(view?.admin);
+    $("own").hidden = !ours;
+    $("folders-setting").hidden = !admin;
+    for (const tab of tabs) {
+      if (tab.dataset.tab === "people" || tab.dataset.tab === "system") tab.hidden = !admin;
+      if (tab.dataset.tab === "library") tab.hidden = !admin && !tidied;
+    }
+    if (tabs.find((tab) => tab.getAttribute("aria-selected") === "true").hidden) show("daily");
+    if (!admin) return;
+
+    $("folder-list").innerHTML = view.folders
+      .map((folder) =>
+        row(
+          folder.name,
+          `${folder.host} · ${folder.off ? "已停用" : `${number(folder.songs)} 首`}`,
+          button("rename", folder.path, "改名") + button(folder.off ? "on" : "off", folder.path, folder.off ? "启用" : "停用") + (folder.fixed ? "" : button("remove-folder", folder.path, "移除"))
+        )
+      )
+      .join("");
+    $("scan-hours").value = String(view.scanHours);
+
+    $("account-list").innerHTML = view.users
+      .map((user) => {
+        const self = user.name === view.me;
+        const heard = user.admin ? "管理员" : user.folders ? `能听 ${user.folders.length} 个目录` : "能听全部目录";
+        return row(
+          user.name,
+          heard,
+          (user.admin ? "" : button("limit", user.name, "可听目录")) + (self ? "" : button("reset", user.name, "改密码") + button("remove-user", user.name, "删除"))
+        );
+      })
+      .join("");
+
+    $("backup-list").innerHTML = view.backups
+      .map(({ name, size: bytes }) => {
+        const [, day, h, m, before] = name.match(/^([\d-]+)_(\d\d)(\d\d)\d\d(-before)?$/);
+        return row(`${day} ${h}:${m}`, `${size(bytes)}${before ? " · 恢复前自动留的" : ""}`, button("restore", name, "恢复"));
+      })
+      .join("");
+    const { version, free, total, started, messages } = view.system;
+    $("system-state").innerHTML = row(`版本 ${version}`, `${when(started)} 启动`) + row("数据所在的磁盘", `还剩 ${size(free)}，共 ${size(total)}`);
+    $("device-list").innerHTML =
+      view.devices.map((device) => row(PROGRAMS[device.client] || device.client || device.name, [device.userName, when(device.lastSeen)].filter(Boolean).join(" · "))).join("") ||
+      '<p class="hint">还没有。</p>';
+    $("messages").textContent = messages.join("\n") || "没有记录。";
+  }
+
+  // Sends a change and shows the new state; says whether it worked.
+  async function change(order, params, done) {
+    if (busy) return false;
+    busy = true;
+    $("menu").setAttribute("aria-busy", "true");
+    try {
+      const answer = await state.client.admin(order, params);
+      if ("admin" in answer) view = answer;
+      render();
+      if (done) toast(done);
+      return true;
+    } catch (error) {
+      toast(errorMessage(error));
+      return false;
+    } finally {
+      busy = false;
+      $("menu").removeAttribute("aria-busy");
+    }
+  }
+
+  // A small form in place of the row that was pressed.
+  function ask(pressed, html, submit) {
+    const holder = pressed.closest(".setting");
+    holder.innerHTML = `<form class="route-form">${html}<div class="route-actions"><button class="button primary" type="submit">保存</button><button class="button" type="button" data-act="cancel">取消</button></div></form>`;
+    const form = holder.firstElementChild;
+    form.querySelector("input")?.focus();
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      submit(form);
+    });
+  }
+
+  // Asks a second time before something that cannot be undone.
+  function sure(pressed, text) {
+    if (pressed.dataset.sure) return true;
+    pressed.dataset.sure = "1";
+    pressed.textContent = text;
+    return false;
+  }
+
+  const acts = {
+    cancel: () => render(),
+    rename(path, pressed) {
+      const { name } = view.folders.find((folder) => folder.path === path);
+      ask(pressed, `<label>目录名<input type="text" value="${escapeHtml(name)}" maxlength="40" required /></label>`, async (form) => {
+        if (await change("folder-rename", { path, name: form.querySelector("input").value }, "名字已改")) reload();
+      });
+    },
+    async off(path) {
+      if (await change("folder-off", { path }, "已停用，这个目录的歌不再列出。收藏和播放次数都留着。")) reload();
+    },
+    async on(path) {
+      if (await change("folder-on", { path }, "已启用")) reload();
+    },
+    async "remove-folder"(path, pressed) {
+      if (!sure(pressed, "确定移除")) return toast("移除后，这些歌的收藏和播放次数也会没有。歌曲文件不会删。");
+      if (await change("folder-remove", { path }, "已移除，歌曲文件没有动。")) reload();
+    },
+    reset(name, pressed) {
+      ask(pressed, `<label>${escapeHtml(name)} 的新密码<input type="password" autocomplete="new-password" minlength="6" required /></label>`, (form) =>
+        change("password", { name, password: form.querySelector("input").value }, `${name} 的密码已改`)
+      );
+    },
+    async "remove-user"(name, pressed) {
+      if (sure(pressed, "确定删除")) await change("user-remove", { name }, `已删除账号 ${name}`);
+    },
+    limit(name, pressed) {
+      const { folders } = view.users.find((user) => user.name === name);
+      const ticks = view.folders
+        .filter((folder) => folder.id)
+        .map((folder) => `<label class="pick"><input type="checkbox" value="${folder.id}" ${!folders || folders.includes(folder.id) ? "checked" : ""} />${escapeHtml(folder.name)}</label>`);
+      ask(pressed, `<span>${escapeHtml(name)} 能听</span>${ticks.join("")}`, (form) => {
+        const boxes = [...form.querySelectorAll("input")];
+        const library = boxes.filter((box) => box.checked).map((box) => box.value);
+        change("user-folders", library.length === boxes.length ? { name, all: true } : { name, library }, "已改好");
+      });
+    },
+    async restore(name, pressed) {
+      if (!sure(pressed, "确定恢复")) return toast("会回到那天的账号、收藏、歌单和播放次数。现在的先自动备份一份。");
+      if (!(await change("restore", { name }))) return;
+      toast("正在恢复，服务要重新启动，大约一分钟。");
+      await back();
+    }
+  };
+
+  // Waits until the server has started again.
+  async function back() {
+    await new Promise((resolve) => setTimeout(resolve, 6000));
+    for (let i = 0; i < 60; i += 1) {
+      try {
+        await state.client.ping();
+        location.reload();
+        return;
+      } catch (error) {
+        if (error.code === 40) return location.reload(); // the password of that day
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+    }
+    toast("服务还没有起来，请到 Container Station 看一下。");
+  }
+
+  // --- choosing a folder of the NAS
+
+  async function browse(path) {
+    const box = $("folder-browser");
+    if (!view.share) {
+      box.hidden = false;
+      box.innerHTML = `<p class="hint">还差一步，只做一次：在 NAS 的 <code>deploy/.env</code> 里加上 <code>SHARE_DIR=/share</code>，再运行 <code>docker compose up -d</code>。以后就能在这里点选目录，不用再改配置。</p>`;
+      return;
+    }
+    let here;
+    try {
+      here = await state.client.admin("browse", { path });
+    } catch (error) {
+      toast(errorMessage(error));
+      return;
+    }
+    const below = (name) => (here.path ? `${here.path}/${name}` : name);
+    box.hidden = false;
+    box.innerHTML = `<div class="setting"><span class="what"><b>${escapeHtml(here.host)}</b><small>${here.music ? `这一层有 ${number(here.music)} 首歌` : "这一层没有歌，里面的文件夹也会算进来"}</small></span></div>
+      <div class="places">${here.top ? "" : `<button type="button" data-go="${escapeHtml(here.parent)}">↑ 上一层</button>`}${here.folders
+        .map((name) => `<button type="button" data-go="${escapeHtml(below(name))}">${escapeHtml(name)}</button>`)
+        .join("")}</div>
+      <div class="route-actions">${here.top ? "" : `<button type="button" class="button primary" data-choose="${escapeHtml(here.path)}">添加这个目录</button>`}<button type="button" class="button" data-close>取消</button></div>`;
+  }
+
+  $("folder-add").addEventListener("click", () => browse(""));
+  $("folder-browser").addEventListener("click", async (event) => {
+    const pressed = event.target.closest("button");
+    if (!pressed) return;
+    const { go, choose } = pressed.dataset;
+    if (go !== undefined) return browse(go);
+    if (choose !== undefined && !(await change("folder-add", { path: choose }, "已添加，正在读取。大的目录要几分钟。"))) return;
+    $("folder-browser").hidden = true;
+    if (choose !== undefined) reload();
+  });
+
+  $("menu-tabs").addEventListener("click", (event) => {
+    const tab = event.target.closest("[data-tab]");
+    if (tab) show(tab.dataset.tab);
+  });
+  for (const id of ["folder-list", "account-list", "backup-list"]) {
+    $(id).addEventListener("click", (event) => {
+      const pressed = event.target.closest("[data-act]");
+      if (pressed && !busy) acts[pressed.dataset.act](pressed.dataset.value, pressed);
+    });
+  }
+  $("scan-hours").addEventListener("change", () => change("scan-hours", { hours: $("scan-hours").value }, "已改好"));
+  $("backup-now").addEventListener("click", () => change("backup", {}, "已备份"));
+  $("account-add").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = $("new-user").value.trim();
+    if (await change("user-add", { name, password: $("new-user-password").value }, `已添加账号 ${name}`)) event.target.reset();
+  });
+  $("own-password").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const password = $("next-password").value;
+    if (!(await change("password", { name: state.client.username, current: $("current-password").value, password }))) return;
+    event.target.reset();
+    newPassword(password);
+    toast("密码已改，其他设备要重新登录。");
+  });
+
+  return {
+    // What the server said while the list was read.
+    know(server) {
+      ours = Boolean(server);
+      tidied = Boolean(server?.tidy?.report?.songs);
+    },
+    async open() {
+      const client = state.client;
+      view = null;
+      $("folder-browser").hidden = true;
+      show("daily");
+      render();
+      if (!ours) return;
+      try {
+        const answer = await client.admin();
+        if (client !== state.client) return;
+        view = answer;
+        render();
+      } catch {
+        // offline: the everyday settings are enough
+      }
+    }
+  };
+}

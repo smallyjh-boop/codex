@@ -44,7 +44,7 @@ for (let i = 0, same = 0; i < 25 && same < 3; i += 1) {
   same = now === count && /^[1-9][\d,]* 首$/.test(now) ? same + 1 : 0;
   count = now;
 }
-console.log("曲库", count, "|", await page.textContent("#folders-status"));
+console.log("曲库", count, "|", await page.locator("#folder-list").innerText().then((t) => t.replace(/\s+/g, " ")));
 
 check("曲库整理完成", !(await page.locator("#tidy-status").getAttribute("hidden").then((v) => v !== null)), await page.textContent("#tidy-status"));
 for (const path of ["/app/", "/api/user", "/auth/login"]) {
@@ -52,29 +52,33 @@ for (const path of ["/app/", "/api/user", "/auth/login"]) {
   check(`内核的 ${path} 不对外`, inside.status() === 404, inside.status());
 }
 await page.click("#open-menu");
-await page.click("#accounts summary");
+await page.click('[data-tab="people"]');
 await page.fill("#new-user", "family");
 await page.fill("#new-user-password", "family-pass");
 await page.click("#account-add button");
-await page.locator('[data-remove="family"]').waitFor();
+await page.locator('[data-act="remove-user"][data-value="family"]').waitFor();
 const as = (name, password, path = "rest/search3?query=&songCount=500&albumCount=0&artistCount=0&") =>
   page.request.get(`${server}/${path}${path.includes("?") ? "" : "?"}u=${name}&p=${password}&v=1.16.1&c=test&f=json`);
+const admin = async (name, password, form = {}) =>
+  (await (await page.request.post(`${server}/rest/qnapAdmin`, { form: { u: name, p: password, v: "1.16.1", c: "test", f: "json", ...form } })).json())["subsonic-response"];
 const familySongs = (await (await as("family", "family-pass")).json())["subsonic-response"].searchResult3.song?.length;
 check("给家人加账号，所有目录都能听", familySongs >= Number.parseInt(count, 10), `家人 ${familySongs} 首，管理员 ${count}`);
-check("家人不是管理员，看不到账号", (await (await as("family", "family-pass", "server/users")).json()).users.length === 0);
-const sneaky = await page.request.post(`${server}/server/users?u=family&p=family-pass&v=1.16.1&c=test`, { data: { action: "remove", username: "tester" } });
+check("家人不是管理员，看不到账号", (await admin("family", "family-pass")).qnapAdmin.users === undefined);
+const sneaky = await admin("family", "family-pass", { do: "user-remove", name: "tester" });
 const change = await (await as("family", "family-pass", "rest/qnapEdit?id=x&style=民谣&")).json();
 check("家人不能改歌曲信息", change["subsonic-response"].status === "failed", JSON.stringify(change["subsonic-response"].error));
-check("家人不能管理别人", sneaky.status() === 403, sneaky.status());
-await page.click('[data-reset="family"]');
+check("家人不能管理别人", sneaky.error?.message === "只有管理员可以这样做。", JSON.stringify(sneaky.error));
+await page.click('[data-act="reset"][data-value="family"]');
 await page.fill("#account-list input", "family-new");
-await page.click("#account-list form button");
-await page.locator('[data-remove="family"]').waitFor();
+await page.click("#account-list form .primary");
+await page.locator('[data-act="remove-user"][data-value="family"]').waitFor();
 check("管理员可改家人的密码", (await (await as("family", "family-new", "rest/ping")).text()).includes('"ok"'));
-await page.click('[data-remove="family"]');
-await page.click('[data-remove="family"]');
-await page.locator('[data-remove="family"]').waitFor({ state: "detached" });
+await page.click('[data-act="remove-user"][data-value="family"]');
+await page.click('[data-act="remove-user"][data-value="family"]');
+await page.locator('[data-act="remove-user"][data-value="family"]').waitFor({ state: "detached" });
 check("删除后不能再登录", !(await (await as("family", "family-new", "rest/ping")).text()).includes('"ok"'));
+await page.click('[data-tab="daily"]');
+await page.click("#own summary");
 await page.fill("#current-password", "wrong-pass");
 await page.fill("#next-password", "tester-new");
 await page.click("#own-password button");

@@ -23,6 +23,7 @@ type server struct {
 	tracks  *tracks
 	catalog *catalog
 	web     http.Handler
+	stop    func()
 }
 
 func env(name, fallback string) string {
@@ -36,6 +37,8 @@ func main() {
 	log.SetFlags(log.LstdFlags)
 	data := env("DATA_DIR", "/data")
 	folders := configuredFolders()
+	watchLogs()
+	restoreIfAsked(data)
 	nav, err := startNavidrome(data, folders)
 	if err != nil {
 		log.Fatal(err)
@@ -44,10 +47,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	s := &server{nav: nav, web: web, tracks: newTracks(data, folders, nav), catalog: newCatalog(data, nav)}
+	s := &server{nav: nav, web: web, tracks: newTracks(data, nav), catalog: newCatalog(data, nav)}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	s.stop = stop
 	go s.keepUp(ctx)
+	go daily(ctx, data, func() bool { return nav.adminName() != "" })
 
 	listener := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: s.routes(), ReadHeaderTimeout: 20 * time.Second}
 	go func() {
@@ -75,19 +80,25 @@ func (s *server) keepUp(ctx context.Context) {
 		time.Sleep(300 * time.Millisecond)
 	}
 	for {
-		wait := time.Hour
+		s.nav.mu.Lock()
+		wait := time.Duration(s.nav.choices.ScanHours) * time.Hour
+		s.nav.mu.Unlock()
+		timed := wait > 0
+		if !timed {
+			wait = 24 * time.Hour
+		}
 		if err := s.nav.addFolders(); err != nil {
-			wait = 10 * time.Second
+			wait, timed = 10*time.Second, false
 			if !errors.Is(err, errNoAdmin) {
 				log.Print("音乐目录：", err)
 			}
 		} else {
-			if err := s.tracks.update(ctx); err != nil {
+			if err := s.tracks.update(ctx); err != nil && ctx.Err() == nil {
 				log.Print("整轨与特殊格式：", err)
 			}
-			if err := s.catalog.update(ctx); err != nil {
+			if err := s.catalog.update(ctx); err != nil && ctx.Err() == nil {
 				log.Print("曲库整理：", err)
-				wait = time.Minute
+				wait, timed = time.Minute, false
 			}
 		}
 		select {
@@ -95,6 +106,11 @@ func (s *server) keepUp(ctx context.Context) {
 			return
 		case <-s.nav.wake:
 		case <-time.After(wait):
+			if timed {
+				if err := s.nav.scan(); err != nil {
+					log.Print("定时扫描：", err)
+				}
+			}
 		}
 	}
 }
@@ -104,7 +120,6 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/server/health", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("/server/setup", s.setup)
 	mux.HandleFunc("/rest/", s.rest)
-	mux.HandleFunc("/server/users", s.usersPage)
 	mux.Handle("/", s.web)
 	return mux
 }
@@ -153,6 +168,9 @@ func (s *server) rest(w http.ResponseWriter, r *http.Request) {
 	case "qnapStatus":
 		s.status(w, r)
 		return
+	case "qnapAdmin":
+		s.admin(w, r)
+		return
 	case "qnapEdit":
 		s.edit(w, r)
 		return
@@ -188,10 +206,17 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	s.nav.learnAdmin(query)
 	found, hidden := s.tracks.summary()
-	_, admin := s.nav.isAdmin(query)
+	name, admin := s.nav.isAdmin(query)
+	s.nav.mu.Lock()
+	_, limited := s.nav.choices.Limits[name]
+	s.nav.mu.Unlock()
+	if limited && !admin {
+		hidden = []string{} // this account cannot hear the parts, so it keeps the whole
+	}
+	// Phone and PC programs from before 0.6 want a list of folders.
 	reply(map[string]any{"status": "ok", "version": apiVersion, "qnapStatus": map[string]any{
 		"admin":   admin,
-		"folders": s.nav.folderList(), "tracks": found, "hidden": hidden, "tidy": s.catalog.summary(),
+		"folders": []string{}, "tracks": found, "hidden": hidden, "tidy": s.catalog.summary(),
 	}})
 }
 
@@ -202,7 +227,7 @@ func configuredFolders() []folder {
 		if host == "" {
 			continue
 		}
-		list = append(list, folder{Name: filepath.Base(host), Host: host, Path: env("MUSIC_ROOT", "") + "/music" + n})
+		list = append(list, folder{Name: filepath.Base(host), Host: host, Path: env("MUSIC_ROOT", "") + "/music" + n, Fixed: true})
 	}
 	return list
 }

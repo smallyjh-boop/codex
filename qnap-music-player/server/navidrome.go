@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -34,26 +35,22 @@ var mimeTypes []byte
 
 var errNoAdmin = errors.New("还没有管理员账号")
 
-type folder struct {
-	Name string `json:"name"`
-	Host string `json:"host"` // where it is on the NAS
-	Path string `json:"-"`    // where it is in the container
-}
-
 type navidrome struct {
 	base    string
 	header  string // name of the header that logs in without a password; new at every start
 	data    string
-	folders []folder
+	fixed   []folder // from the .env file
 	proxy   *httputil.ReverseProxy
 	client  *http.Client
 	command *exec.Cmd
 	gone    chan struct{}
 	wake    chan struct{}
 
-	mu    sync.Mutex
-	admin string
-	known map[string]time.Time // credentials checked a moment ago
+	mu      sync.Mutex
+	admin   string
+	choices choices
+	adding  sync.Mutex
+	known   map[string]time.Time // credentials checked a moment ago
 }
 
 func startNavidrome(data string, folders []folder) (*navidrome, error) {
@@ -61,7 +58,7 @@ func startNavidrome(data string, folders []folder) (*navidrome, error) {
 	rand.Read(random)
 	port := env("NAVIDROME_PORT", "4533")
 	n := &navidrome{
-		base: "http://127.0.0.1:" + port, header: "X-Qnap-" + hex.EncodeToString(random), data: data, folders: folders,
+		base: "http://127.0.0.1:" + port, header: "X-Qnap-" + hex.EncodeToString(random), data: data, fixed: folders,
 		client: &http.Client{Timeout: 60 * time.Second}, gone: make(chan struct{}), wake: make(chan struct{}, 1),
 		known: map[string]time.Time{},
 	}
@@ -84,6 +81,14 @@ func startNavidrome(data string, folders []folder) (*navidrome, error) {
 	if err := os.WriteFile(filepath.Join(data, "resources", "mime_types.yaml"), mimeTypes, 0o644); err != nil {
 		return nil, err
 	}
+	n.choices = choices{ScanHours: 1}
+	if raw, err := os.ReadFile(n.settingsFile()); err == nil {
+		if err := json.Unmarshal(raw, &n.choices); err != nil {
+			log.Print("设置读不了，先用默认的：", err)
+			os.Rename(n.settingsFile(), n.settingsFile()+".broken")
+			n.choices = choices{ScanHours: 1}
+		}
+	}
 	name, _ := os.ReadFile(filepath.Join(data, "qnap", "admin"))
 	n.admin = string(name)
 
@@ -92,12 +97,16 @@ func startNavidrome(data string, folders []folder) (*navidrome, error) {
 		main = folders[0].Path
 	}
 	n.command = exec.Command(env("NAVIDROME", "/app/navidrome"))
-	n.command.Stdout, n.command.Stderr = os.Stdout, os.Stderr
+	errors := func(line string) bool {
+		return strings.Contains(line, "level=error") || strings.Contains(line, "level=fatal")
+	}
+	n.command.Stdout, n.command.Stderr = &watcher{to: os.Stdout, keep: errors}, &watcher{to: os.Stderr, keep: errors}
 	n.command.Env = append(os.Environ(),
 		"ND_ADDRESS=127.0.0.1", "ND_PORT="+port, "ND_DATAFOLDER="+data, "ND_MUSICFOLDER="+main,
 		"ND_EXTAUTH_TRUSTEDSOURCES=127.0.0.1/32", "ND_EXTAUTH_USERHEADER="+n.header,
 		// Its shortcut for pages past 50,000 songs fails when sorting by id.
 		"ND_DEVOFFSETOPTIMIZE=1000000000",
+		"ND_SCANSCHEDULE=0", // keepUp asks, as set in the settings
 	)
 	if err := n.command.Start(); err != nil {
 		return nil, err
@@ -181,6 +190,8 @@ type library struct {
 // addFolders makes Navidrome's libraries match the configuration. Folders that
 // are no longer configured are left alone, so their play counts are kept.
 func (n *navidrome) addFolders() error {
+	n.adding.Lock()
+	defer n.adding.Unlock()
 	var libraries []library
 	if err := n.call("GET", "/api/library", nil, &libraries); err != nil {
 		return err
@@ -189,7 +200,7 @@ func (n *navidrome) addFolders() error {
 	for _, item := range libraries {
 		have[item.Path] = item
 	}
-	wanted := append(append([]folder{}, n.folders...), folder{Name: tracksName, Path: filepath.Join(n.data, "tracks")})
+	wanted := append(n.folderList(), folder{Name: tracksName, Path: filepath.Join(n.data, "tracks")})
 	taken := map[string]bool{}
 	added := false
 	for _, item := range wanted {
@@ -220,22 +231,6 @@ func (n *navidrome) addFolders() error {
 		return n.scan()
 	}
 	return nil
-}
-
-func (n *navidrome) folderList() []map[string]any {
-	var libraries []library
-	n.call("GET", "/api/library", nil, &libraries)
-	list := []map[string]any{}
-	for _, item := range n.folders {
-		songs := 0
-		for _, known := range libraries {
-			if known.Path == item.Path {
-				songs = known.Songs
-			}
-		}
-		list = append(list, map[string]any{"name": item.Name, "host": item.Host, "songs": songs})
-	}
-	return list
 }
 
 func (n *navidrome) scan() error {
