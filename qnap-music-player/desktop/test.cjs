@@ -54,6 +54,7 @@ const check = (name, ok, detail = "") => {
     await page.fill("#address-home", "127.0.0.1:4191");
     await page.fill("#address-away", "127.0.0.1:4192");
     await page.click("#login-submit");
+    await page.click('[data-view="songs"]');
     await page.waitForFunction(() => document.querySelector("#count").textContent === "7 首");
     check("登录并列出歌曲", (await text(page, "#route")) === "在家", await text(page, "#route"));
     check("保存的登录信息不含密码", !(await page.evaluate(() => localStorage.getItem("qmp.session"))).includes('password'));

@@ -146,8 +146,10 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
         buildList {
             add(Row("QNAP Music", heading = true))
             if (song != null) add(Row(song.title, song.artist, R.drawable.ic_play, active = true) { openPlayer() })
+            add(Row("今日推荐", "按你的口味挑的", R.drawable.ic_play, primary = true) { openSongs("今日推荐") { nas.today() } })
             val count = if (saved.total > 0) "正在缓存 ${saved.done} / ${saved.total}" else "${saved.count} 首"
-            add(Row("手表里的歌", count, R.drawable.ic_saved, primary = saved.count > 0) { openSaved() })
+            add(Row("手表里的歌", count, R.drawable.ic_saved) { openSaved() })
+            add(Row("歌单") { openChoices("歌单", { nas.playlists() }) { nas.playlistSongs(it.id) } })
             add(Row("收藏") { openSongs("收藏") { nas.favourites() } })
             add(Row("歌手") { openChoices("歌手", { nas.artists() }) { nas.artistSongs(it.id) } })
             add(Row("类型") { openChoices("类型", { nas.genres() }) { nas.genreSongs(it.id) } })

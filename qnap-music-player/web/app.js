@@ -2,6 +2,9 @@ import { SubsonicClient, SubsonicError, md5 } from "./api.js";
 import { FACETS, Library, cache, downloadSongs } from "./library.js";
 import { Player } from "./player.js";
 import { NativePlayer, SavedOnPhone, pcApp, phoneApp } from "./native.js";
+import { createHome } from "./home.js";
+import { Playlists } from "./playlists.js";
+import { history, more, similar } from "./recommend.js";
 import { SavedInBrowser, estimateBytes } from "./saved.js";
 
 const $ = (id) => document.getElementById(id);
@@ -9,6 +12,8 @@ const SESSION_KEY = "qmp.session";
 const QUALITY_KEY = "qmp.quality";
 const VOLUME_KEY = "qmp.volume";
 const AUTOPLAY_KEY = "qmp.autoplay";
+const VIEW_KEY = "qmp.view";
+const ENDLESS_KEY = "qmp.endless";
 const SAVE_QUALITY_KEY = "qmp.saveQuality";
 const BIG_SAVE = 2e9; // bytes; more than this needs a second tap
 const phone = window.matchMedia("(max-width: 860px)");
@@ -16,6 +21,7 @@ const phone = window.matchMedia("(max-width: 860px)");
 const library = new Library();
 const player = phoneApp ? new NativePlayer() : new Player($("audio"));
 const saved = (player.saved = phoneApp ? new SavedOnPhone() : new SavedInBrowser(player));
+const playlists = new Playlists();
 const installed = phoneApp || pcApp; // knows two NAS addresses
 
 const emptyFilters = () => ({
@@ -23,6 +29,8 @@ const emptyFilters = () => ({
   genre: new Set(),
   album: new Set(),
   year: new Set(),
+  folder: new Set(),
+  list: null, // a playlist or suggestion: { name, songs, ids, playlist }
   starred: false,
   saved: null,
   text: ""
@@ -129,6 +137,10 @@ class VirtualList {
 
 // --- song list
 
+const coverImage = (song) => {
+  const url = state.client?.coverUrl(song.coverArt, 96);
+  return `<span class="thumb">${url ? `<img src="${escapeHtml(url)}" alt="" />` : ""}</span>`;
+};
 const savedMark = '<svg class="saved" role="img" aria-label="已缓存"><use href="#i-saved" /></svg>';
 
 const songList = new VirtualList($("song-list"), (song, i, top) => {
@@ -140,7 +152,7 @@ const songList = new VirtualList($("song-list"), (song, i, top) => {
       : "";
   return `<div class="row song${selected ? " selected" : ""}${current ? " current" : ""}" data-i="${i}" style="top:${top}px">
     <label class="tick"><input type="checkbox" data-act="tick" ${selected ? "checked" : ""} aria-label="选择 ${escapeHtml(song.title)}" /></label>
-    <button type="button" class="title" data-act="play"><b>${saved.has(song.id) ? savedMark : ""}${escapeHtml(song.title)}</b><small>${escapeHtml([song.artist, song.album].filter(Boolean).join(" · "))}</small></button>
+    ${coverImage(song)}<button type="button" class="title" data-act="play"><b>${saved.has(song.id) ? savedMark : ""}${escapeHtml(song.title)}</b><small>${escapeHtml([song.artist, song.album].filter(Boolean).join(" · "))}</small></button>
     <span class="wide">${link("artist", song.artists[0] || "", song.artist)}</span>
     <span class="wide">${link("album", song.albumId, song.album)}</span>
     <span class="wide">${link("genre", song.genres[0] || "", song.genres.join("、"))}</span>
@@ -197,6 +209,10 @@ function renderToolbar() {
   $("shuffle-list").querySelector("span").textContent = picked ? "随机所选" : "随机播放";
   $("play-list").disabled = $("shuffle-list").disabled = !total && !picked;
   document.querySelectorAll("[data-selection]").forEach((button) => (button.hidden = !picked));
+  const { list } = state.filters;
+  $("take-from-list").hidden = !picked || !list?.playlist || list.playlist.readonly;
+  $("save-as-list").hidden = !list || Boolean(list.playlist) || picked > 0;
+  $("sort").querySelector('[value="list"]').hidden = !list;
   $("save-on-watch").hidden = !picked || !phoneApp;
   $("save-selection").textContent = selectionSaved() ? "删除缓存" : "缓存";
   document.querySelector(".toolbar").classList.toggle("picking", picked > 0);
@@ -266,7 +282,7 @@ async function star(songs, starred) {
 
 // --- categories
 
-const facetNames = { artist: "歌手", genre: "类型", album: "专辑", year: "年代" };
+const facetNames = { artist: "歌手", genre: "类型", album: "专辑", year: "年代", folder: "目录" };
 
 const facetList = new VirtualList($("facet-list"), (entry, i, top) => {
   const active = state.filters[state.facet].has(entry.value);
@@ -327,9 +343,111 @@ function renderFilters() {
         `<button type="button" data-facet="${name}" data-value="${escapeHtml(value)}" aria-label="取消筛选 ${escapeHtml(library.labelFor(name, value))}">${escapeHtml(library.labelFor(name, value))}${icon("close")}</button>`
     )
   );
+  if (state.filters.list) {
+    chips.unshift(`<button type="button" data-list aria-label="关闭 ${escapeHtml(state.filters.list.name)}">${escapeHtml(state.filters.list.name)}${icon("close")}</button>`);
+  }
   if (chips.length) chips.push('<button type="button" class="clear" data-clear>清除筛选</button>');
   $("active-filters").hidden = !chips.length;
   $("active-filters").innerHTML = chips.join("");
+}
+
+// --- pages: suggestions, songs, playlists
+
+function showView(name) {
+  state.page = name;
+  localStorage.setItem(VIEW_KEY, name);
+  $("app-view").dataset.view = name;
+  $("home-view").hidden = name !== "home";
+  $("lists-view").hidden = name !== "lists";
+  document.querySelectorAll("[data-view]").forEach((button) => {
+    if (button.dataset.view === name) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  if (name === "songs") {
+    songList.draw(true);
+    renderFacets();
+  } else home.render();
+}
+
+// Shows a playlist or suggestion in the song list, where everything works as usual.
+function openList(list, { stay = false } = {}) {
+  const old = state.filters;
+  state.filters = { ...emptyFilters(), list: { ...list, ids: new Set(list.songs.map((song) => song.id)) } };
+  if (stay) Object.assign(state.filters, { text: old.text, saved: old.saved, starred: old.starred });
+  else {
+    $("search").value = "";
+    state.sort = "list";
+    state.descending = false;
+    state.selected.clear();
+  }
+  refreshView({ keepScroll: stay });
+  if (!stay) showView("songs");
+}
+
+function closeList() {
+  state.filters.list = null;
+  if (state.sort === "list") state.sort = "created";
+}
+
+const home = createHome({
+  state,
+  library,
+  playlists,
+  ui: {
+    escapeHtml,
+    icon,
+    number,
+    toast,
+    errorMessage,
+    cover: (song, size) => state.client.coverUrl(song.coverArt, size),
+    open: openList,
+    play: ({ songs }) => {
+      player.shuffle = false;
+      player.play(songs.map((song) => library.byId.get(song.id) || song));
+      renderControls();
+    }
+  }
+});
+
+function bindPages() {
+  document.querySelectorAll("[data-view]").forEach((button) => {
+    if (button.tagName === "BUTTON") button.addEventListener("click", () => showView(button.dataset.view));
+  });
+  // Covers need the NAS; without it the plain square stays.
+  document.addEventListener("error", (event) => event.target.closest?.(".thumb, .cover, .mosaic") && event.target.remove(), true);
+  $("add-to-list").addEventListener("click", () => {
+    home.addTo(targetSongs());
+    clearSelection();
+  });
+  $("save-as-list").addEventListener("click", () => {
+    const { list } = state.filters;
+    home.saveAs(list.name, list.songs);
+  });
+  $("take-from-list").addEventListener("click", async () => {
+    const ids = new Set(state.selected);
+    clearSelection();
+    await home.run(() => playlists.take(state.filters.list.playlist, ids), `已移出 ${number(ids.size)} 首`);
+  });
+  // An open playlist follows changes made here or on another device.
+  playlists.addEventListener("change", () => {
+    const id = state.filters.list?.playlist?.id;
+    if (!id) return;
+    const list = playlists.all.find((item) => item.id === id);
+    if (list) openList({ ...list, playlist: list }, { stay: true });
+    else {
+      closeList();
+      refreshView();
+    }
+  });
+}
+
+async function syncPlaylists() {
+  try {
+    await playlists.refresh();
+    await home.shareToday();
+  } catch (error) {
+    if (!unreachable(error)) toast(errorMessage(error));
+  }
 }
 
 // --- songs saved on this device
@@ -448,6 +566,7 @@ function bindSaved() {
 function renderPlayer() {
   const song = player.current;
   $("player").hidden = !song;
+  if (!song) openPlayer(false);
   if (!song) {
     document.title = "QNAP Music";
     return;
@@ -456,12 +575,22 @@ function renderPlayer() {
   $("player-title").textContent = song.title;
   $("player-artist").textContent = song.artist;
   $("player-star").setAttribute("aria-pressed", String(known.starred));
-  const cover = state.client.coverUrl(song.coverArt, 128) || "icon.svg";
-  if ($("player-cover").dataset.for !== song.id) {
-    $("player-cover").dataset.for = song.id;
+  $("dislike").setAttribute("aria-pressed", String(known.rating === 1));
+  const size = $("player").classList.contains("full") ? 600 : 128;
+  const cover = state.client.coverUrl(song.coverArt, size) || "icon.svg";
+  if ($("player-cover").dataset.for !== `${song.id}|${size}`) {
+    $("player-cover").dataset.for = `${song.id}|${size}`;
     $("player-cover").src = cover;
   }
   document.title = `${song.title} · ${song.artist}`;
+}
+
+const playerOpen = () => $("player").classList.contains("full");
+
+function openPlayer(open) {
+  if (open === playerOpen()) return;
+  $("player").classList.toggle("full", open);
+  if (player.current) renderPlayer();
 }
 
 // The cover comes from the NAS; without it the app's icon stands in.
@@ -476,6 +605,54 @@ function renderControls() {
   $("repeat").setAttribute("aria-pressed", String(player.repeat !== "off"));
   $("repeat").setAttribute("aria-label", { off: "不循环", all: "列表循环", one: "单曲循环" }[player.repeat]);
   $("repeat").classList.toggle("one", player.repeat === "one");
+}
+
+// A song marked "不想听" is skipped now and never suggested again; the NAS
+// remembers it as one star, for all devices.
+async function dislike() {
+  const song = library.byId.get(player.current.id);
+  if (!song) return;
+  const before = song.rating;
+  song.rating = before === 1 ? 0 : 1;
+  renderPlayer();
+  toast(song.rating ? "以后不再推荐这首。" : "可以再推荐这首了。");
+  if (song.rating) player.next();
+  try {
+    await state.client.setRating(song.id, song.rating);
+    saveLibrary();
+  } catch (error) {
+    song.rating = before;
+    renderPlayer();
+    toast(errorMessage(error));
+  }
+}
+
+// Learns from what is played and what is skipped, and keeps the music going.
+function followListening() {
+  let heard = null; // { id, position, duration } of the song playing now
+  const settle = () => {
+    if (!heard?.duration) return;
+    const song = library.byId.get(heard.id);
+    const enough = heard.position >= Math.min(heard.duration / 2, 240);
+    if (enough) {
+      history.add(heard.id, false);
+      if (song) Object.assign(song, { plays: (song.plays || 0) + 1, played: new Date().toISOString() });
+    } else if (heard.position > 1 && heard.position < 30) history.add(heard.id, true);
+  };
+  player.addEventListener("time", () => {
+    if (player.playing && heard) Object.assign(heard, { position: Math.max(heard.position, player.position), duration: player.duration });
+  });
+  player.addEventListener("track", () => {
+    const id = player.current?.id;
+    if (heard?.id !== id) settle();
+    heard = id ? { id, position: 0, duration: 0 } : null;
+    if (!id || player.repeat !== "off" || localStorage.getItem(ENDLESS_KEY) === "off") return;
+    if (player.index < player.queue.length - 1 || !library.songs.length) return;
+    // After the events of this change, so that the queue is settled.
+    setTimeout(() => {
+      if (player.current?.id === id && player.index === player.queue.length - 1) player.add(more(home.taste(), player.queue));
+    });
+  });
 }
 
 let seeking = false;
@@ -534,6 +711,18 @@ function bindPlayer() {
     player.cycleRepeat();
     toast($("repeat").getAttribute("aria-label"));
   });
+  $("player-open").addEventListener("click", () => openPlayer(!playerOpen()));
+  $("player-close").addEventListener("click", () => openPlayer(false));
+  document.querySelector(".now div").addEventListener("click", () => phone.matches && openPlayer(true));
+  $("similar").addEventListener("click", () => {
+    const song = library.byId.get(player.current.id);
+    if (!song) return;
+    openPlayer(false);
+    openList({ name: `和《${song.title}》相似`, songs: similar(home.taste(), song) });
+  });
+  $("player-add").addEventListener("click", () => home.addTo([library.byId.get(player.current.id) || player.current]));
+  $("dislike").addEventListener("click", () => dislike());
+  followListening();
   $("player-star").addEventListener("click", () => {
     const song = library.byId.get(player.current.id) || player.current;
     star([song], !song.starred);
@@ -559,6 +748,7 @@ function bindPlayer() {
 
   const showQueue = (open) => {
     $("queue-panel").hidden = !open;
+    if (open) openPlayer(false);
     if (open) renderQueue({ reveal: true });
   };
   $("open-queue").addEventListener("click", () => showQueue($("queue-panel").hidden));
@@ -598,6 +788,7 @@ async function loadLibrary({ force = false } = {}) {
         library.setSongs(known.songs);
         state.loading = false;
         refreshView();
+        home.render();
         state.loading = true;
       } else {
         $("count").textContent = "正在读取曲库…";
@@ -605,7 +796,8 @@ async function loadLibrary({ force = false } = {}) {
     }
 
     const status = await client.scanStatus();
-    const stamp = `${status.count}|${status.lastScan}`;
+    // Once a day everything is read again, for play counts from other devices.
+    const stamp = `${status.count}|${status.lastScan}|${new Date().toDateString()}`;
     if (force || !library.songs.length || stamp !== library.stamp) {
       const songs = await downloadSongs(client, status.count, (loaded, total, firstPage) => {
         if (client !== state.client) return;
@@ -636,8 +828,12 @@ async function loadLibrary({ force = false } = {}) {
     state.loading = false;
     $("refresh").disabled = false;
     if (client === state.client && client) {
+      const folders = new Set(library.songs.map((song) => song.folder)).size;
+      document.querySelector('[data-facet="folder"]').hidden = folders < 2;
       refreshView({ keepScroll: true });
       renderPlayer();
+      if ($("offline").hidden && library.songs.length) syncPlaylists();
+      home.render();
     }
   }
 }
@@ -722,7 +918,8 @@ function enter(client) {
   $("login-view").hidden = true;
   $("app-view").hidden = false;
   $("password").value = "";
-  loadLibrary();
+  showView(localStorage.getItem(VIEW_KEY) || "home");
+  playlists.open(client).then(loadLibrary);
   if (phoneApp) player.resume({ autoplay: localStorage.getItem(AUTOPLAY_KEY) !== "off" });
   // Known first, so a restored song plays from this device.
   saved.open(client).then(() => phoneApp || client !== state.client || restoreQueue());
@@ -771,34 +968,41 @@ function saveAddresses(home, away) {
 
 async function resume(session) {
   const client = new SubsonicClient({ baseUrl: session.server, ...session });
+  enter(client); // the saved list shows at once, also without the NAS
   try {
     await client.ping();
-    enter(client);
   } catch (error) {
-    // Out of reach: the cached list can still be browsed.
-    if (unreachable(error)) return enter(client);
+    if (unreachable(error) || client !== state.client) return;
+    leave();
     // A rejected token (password changed) must not be tried again.
-    if (error instanceof SubsonicError && error.code === 40) localStorage.removeItem(SESSION_KEY);
     showLogin(`自动登录失败：${errorMessage(error)}`);
   }
 }
 
-function logout() {
+// Back to the login page. What is stored on this device stays.
+function leave() {
   localStorage.removeItem(SESSION_KEY);
   $("menu").close();
   $("queue-panel").hidden = true;
   player.reset();
   if (phoneApp) player.logout();
-  localStorage.removeItem(POSITION_KEY);
   state.client = player.client = null;
   state.filters = emptyFilters();
   state.selected.clear();
   $("search").value = "";
   library.setSongs([]);
   library.stamp = "";
-  cache.clear();
-  saved.clear();
+  playlists.close();
+  home.reset();
   openPanel(false);
+}
+
+function logout() {
+  leave();
+  localStorage.removeItem(POSITION_KEY);
+  cache.clear();
+  history.clear();
+  saved.clear();
   showLogin();
   $("password").focus();
 }
@@ -861,6 +1065,7 @@ function bindList() {
     clearTimeout(typing);
     typing = setTimeout(() => {
       state.filters.text = $("search").value;
+      if (state.page !== "songs") showView("songs");
       refreshView();
     }, 120);
   });
@@ -895,7 +1100,10 @@ function bindFacets() {
   $("active-filters").addEventListener("click", (event) => {
     const chip = event.target.closest("button");
     if (!chip) return;
-    if ("clear" in chip.dataset) FACETS.forEach((name) => state.filters[name].clear());
+    if ("clear" in chip.dataset) {
+      FACETS.forEach((name) => state.filters[name].clear());
+      closeList();
+    } else if ("list" in chip.dataset) closeList();
     else state.filters[chip.dataset.facet].delete(chip.dataset.value);
     refreshView();
   });
@@ -904,6 +1112,8 @@ function bindFacets() {
 function bindMenu() {
   player.quality = localStorage.getItem(QUALITY_KEY) || "auto";
   $("quality").value = player.quality;
+  $("endless").checked = localStorage.getItem(ENDLESS_KEY) !== "off";
+  $("endless").addEventListener("change", () => localStorage.setItem(ENDLESS_KEY, $("endless").checked ? "on" : "off"));
   $("quality").addEventListener("change", () => {
     player.quality = $("quality").value;
     localStorage.setItem(QUALITY_KEY, player.quality);
@@ -922,10 +1132,18 @@ function bindMenu() {
 // Closes whatever is open; false when there is nothing left to close.
 function goBack() {
   if ($("menu").open) $("menu").close();
+  else if ($("name-dialog").open) $("name-dialog").close();
+  else if ($("pick-dialog").open) $("pick-dialog").close();
   else if (panelOpen()) openPanel(false);
   else if (!$("queue-panel").hidden) $("queue-panel").hidden = true;
+  else if (playerOpen()) openPlayer(false);
   else if (state.selected.size) clearSelection();
-  else return false;
+  else if (state.filters.list) {
+    const from = state.filters.list.playlist ? "lists" : "home";
+    closeList();
+    refreshView();
+    showView(from);
+  } else return false;
   return true;
 }
 
@@ -1011,6 +1229,7 @@ function bindKeys() {
 $("server-url").value = localStorage.getItem("qmp.server") || window.location.origin;
 $("username").value = localStorage.getItem("qmp.username") || "";
 $("login-form").addEventListener("submit", login);
+bindPages();
 bindPlayer();
 bindList();
 bindFacets();

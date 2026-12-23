@@ -19,10 +19,19 @@ songs against Navidrome 0.65.0 capped at 2 CPU / 2 GB, on a fast connection:
 | Opening again | ~0.3–0.4 s |
 | Select all / sort | ~0.1 s or less |
 
-`tests/player.mjs` passes 79/79 against the mock server. FLAC, WMA, ALAC and MP3
+Suggestions for 53,000 songs take about 0.3 s to work out. Opening again with that
+library and a NAS 60 ms away went from 0.52 s to 0.29 s to a usable list, because
+the page now opens from the cache and checks the NAS afterwards.
+
+`tests/player.mjs` passes 126/126 against the mock server. FLAC, WMA, ALAC and MP3
 playback and seeking were checked against real Navidrome.
 
-Not in this player: lyrics, playlists, browsing by folder.
+Added since: suggestions ([06-智能推荐.md](06-智能推荐.md)), playlists stored in
+Navidrome, several music folders, songs saved on the device, a PC app (`desktop/`),
+a watch app (`android-app/wear`) and a demo page (`demo/`). Suggestions, playlists
+and a second folder were also checked against real Navidrome 0.65.0.
+
+Not in this player: lyrics.
 
 ## Delivered
 
@@ -85,7 +94,7 @@ correctly. A moved song keeps its ID and play count and has no duplicate.
 - Docker deployment on the user's NAS.
 - Navidrome against the real music library.
 - Tailscale Serve from an iPhone.
-- The Android app on a real phone; only an emulator was used.
+- The phone and watch apps on real devices; the PC app on Windows (tested on Linux).
 - iOS background playback; the first pass deliberately uses Web.
 - DSD/APE transcoding with real files.
 

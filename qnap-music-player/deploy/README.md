@@ -55,6 +55,7 @@ vi .env
 | 变量 | 说明 |
 |---|---|
 | `MUSIC_DIR` | 音乐共享目录的绝对路径，如 `/share/Music` |
+| `MUSIC_DIR_2` ～ `MUSIC_DIR_4` | 可选，更多音乐目录，见“多个音乐目录” |
 | `DATA_DIR` | Navidrome 数据库目录，如 `/share/Container/qnap-music/data` |
 | `WEB_PORT` | **播放器**端口，默认 `18090`。**不要用 8080**：QTS 管理界面默认占用 8080。启动前先检查是否被占用（见下） |
 | `NAVIDROME_PORT` | Navidrome 原生界面与 Subsonic API，默认 `4533` |
@@ -98,6 +99,16 @@ http://NAS-IP:18090
 - [ ] APE、DSD、WMA 等格式能播放（自动转码），进度条能拖动
 - [ ] 右上角设置里的“更新曲库”能找到新拷入的歌
 
+### 多个音乐目录
+
+1. 在 `.env` 里填 `MUSIC_DIR_2=/share/另一个目录`（最多到 `MUSIC_DIR_4`），再执行
+   `docker compose up -d`；
+2. 打开 `http://NAS-IP:4533`，用管理员登录，在资料库（Libraries）管理里新建一个：
+   名字随意，路径填 `/music2`（第三、四个是 `/music3`、`/music4`），然后扫描；
+3. 给其他账号也勾上新资料库的权限。
+
+播放器里点“更新曲库”后会多出“目录”筛选；推荐和搜索包括所有目录。
+
 ### 可选：Feishin
 
 按专辑浏览、带歌词的另一个播放器，默认不启动。需要时执行
@@ -122,8 +133,8 @@ http://NAS-IP:18090
 **iPhone / iPad**：Safari 打开 `http://<NAS 的 Tailscale IP>:18090`，登录后点
 “分享 → 添加到主屏幕”。
 
-**安卓**：自己的 App 在 `android-app/`，还没有打包发布；打包前可以同样用浏览器打开
-上面的地址。App 登录时填两个地址：
+**安卓、手表、电脑**：App 在 `android-app/` 和 `desktop/`，还没有正式签名；之前可以同样
+用浏览器打开上面的地址。App 登录时填两个地址：
 
 - 在家：`192.168.x.x:18090`
 - 在外面：`<NAS 的 Tailscale IP>:18090`

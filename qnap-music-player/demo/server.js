@@ -34,6 +34,9 @@ ARTISTS.forEach(([artist, genre, titles, album, year], a) =>
       coverArt: `cover-${a}`,
       created: `2026-12-${String(20 - a).padStart(2, "0")}T00:00:00Z`,
       starred: seed % 7 === 0 ? "2026-12-01" : undefined,
+      // An invented listener who likes 林晚舟 and 陈北川, and used to play jazz.
+      playCount: a < 2 ? (t * 3) % 8 : a === 3 && t < 6 ? 5 : 0,
+      played: a < 2 ? new Date(Date.now() - (t * 4 + 3) * 86400000).toISOString() : new Date(Date.now() - 70 * 86400000).toISOString(),
       seed,
       style: a
     });
@@ -126,7 +129,37 @@ export const network = { up: true };
 const starred = new Set(songs.filter((song) => song.starred).map((song) => song.id));
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const playlists = new Map([
+  ["list-1", { name: "开车听", ids: [0, 3, 9, 21, 24, 40, 43], changed: "0" }],
+  ["list-2", { name: "睡前", ids: [28, 31, 32, 33, 15, 17], changed: "0" }]
+].map(([id, list]) => [id, { ...list, comment: "", ids: list.ids.map((n) => songs[n].id) }]));
+let changes = 0;
+const describe = (id, full) => {
+  const { ids, ...list } = playlists.get(id);
+  return { id, ...list, songCount: ids.length, ...(full ? { entry: ids.map((song) => byId.get(song)) } : {}) };
+};
+
 const answers = {
+  getMusicFolders: () => ({ musicFolders: { musicFolder: [{ id: 1, name: "Music" }] } }),
+  setRating: (query) => void (byId.get(query.get("id")).userRating = Number(query.get("rating"))),
+  getPlaylists: () => ({ playlists: { playlist: [...playlists.keys()].map((id) => describe(id)) } }),
+  getPlaylist: (query) => ({ playlist: describe(query.get("id"), true) }),
+  deletePlaylist: (query) => void playlists.delete(query.get("id")),
+  createPlaylist: (query) => {
+    changes += 1;
+    const id = query.get("playlistId") || `made-${changes}`;
+    const name = query.get("name") || playlists.get(id).name;
+    playlists.set(id, { comment: "", ...playlists.get(id), name, ids: query.getAll("songId"), changed: String(changes) });
+    return { playlist: describe(id, true) };
+  },
+  updatePlaylist: (query) => {
+    changes += 1;
+    const list = playlists.get(query.get("playlistId"));
+    const gone = new Set(query.getAll("songIndexToRemove").map(Number));
+    list.ids = list.ids.filter((_, i) => !gone.has(i)).concat(query.getAll("songIdToAdd"));
+    for (const key of ["name", "comment"]) if (query.has(key)) list[key] = query.get(key);
+    list.changed = String(changes);
+  },
   ping: () => ({}),
   getScanStatus: () => ({ scanStatus: { scanning: false, count: songs.length, lastScan: "demo" } }),
   startScan: () => ({ scanStatus: { scanning: true } }),

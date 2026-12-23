@@ -1,4 +1,4 @@
-const CACHE_NAME = "qnap-music-shell-v5";
+const CACHE_NAME = "qnap-music-shell-v6";
 const SHELL = [
   "./",
   "./index.html",
@@ -9,6 +9,9 @@ const SHELL = [
   "./player.js",
   "./native.js",
   "./saved.js",
+  "./recommend.js",
+  "./playlists.js",
+  "./home.js",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-180.png",
@@ -39,21 +42,28 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network first: a redeployed app.js is picked up on the next load;
-  // the cached shell is only used when the NAS is unreachable.
+  // From the cache at once, so opening never waits for the NAS. Each opening
+  // also fetches the current files; they are used the next time.
+  if (event.request.mode === "navigate") event.waitUntil(refresh());
   event.respondWith(
-    fetch(event.request, { cache: "no-cache" })
-      .then((response) => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-        }
-        return response;
-      })
-      .catch(() =>
-        caches
-          .match(event.request)
-          .then((cached) => cached || caches.match("./index.html"))
-      )
+    caches.match(event.request.mode === "navigate" ? "./index.html" : event.request).then(
+      (cached) => cached || fetch(event.request)
+    )
   );
 });
+
+// All files or none, so that pages and scripts always belong together.
+async function refresh() {
+  try {
+    const answers = await Promise.all(SHELL.map((file) => fetch(file, { cache: "no-cache" })));
+    if (!answers.every((answer) => answer.ok && !answer.redirected)) return;
+    const cache = await caches.open(CACHE_NAME);
+    const old = await Promise.all(SHELL.map((file) => cache.match(file).then((answer) => answer?.text())));
+    const now = await Promise.all(answers.map((answer) => answer.clone().text()));
+    if (now.every((text, i) => text === old[i])) return;
+    await Promise.all(SHELL.map((file, i) => cache.put(file, answers[i])));
+    for (const page of await self.clients.matchAll()) page.postMessage("updated");
+  } catch {
+    // The NAS is unreachable: the cached files stay.
+  }
+}

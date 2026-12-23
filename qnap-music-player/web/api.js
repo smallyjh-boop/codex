@@ -180,13 +180,14 @@ export class SubsonicClient {
   }
 
   // An empty query returns every song, page by page.
-  async songPage(offset, size) {
+  async songPage(offset, size, folder) {
     const result = await this.request("search3", {
       query: "",
       songCount: size,
       songOffset: offset,
       albumCount: 0,
-      artistCount: 0
+      artistCount: 0,
+      musicFolderId: folder
     });
     return result.searchResult3?.song || [];
   }
@@ -201,6 +202,57 @@ export class SubsonicClient {
     for (let start = 0; start < ids.length; start += 100) {
       await this.request(starred ? "star" : "unstar", { id: ids.slice(start, start + 100) });
     }
+  }
+
+  // One star means "do not suggest this"; 0 takes it back.
+  setRating(id, rating) {
+    return this.request("setRating", { id, rating });
+  }
+
+  async folders() {
+    return (await this.request("getMusicFolders")).musicFolders?.musicFolder || [];
+  }
+
+  // --- playlists
+
+  async playlists() {
+    return (await this.request("getPlaylists")).playlists?.playlist || [];
+  }
+
+  async playlist(id) {
+    return (await this.request("getPlaylist", { id })).playlist;
+  }
+
+  // Creates a playlist, or replaces the songs of an existing one; returns its id.
+  async createPlaylist(name, ids, playlistId) {
+    const first = ids.slice(0, 100);
+    const target = playlistId ? { playlistId } : { name };
+    const { playlist } = await this.request("createPlaylist", { ...target, songId: first });
+    const id = playlist?.id || playlistId;
+    await this.addToPlaylist(id, ids.slice(100));
+    return id;
+  }
+
+  async addToPlaylist(playlistId, ids) {
+    for (let start = 0; start < ids.length; start += 100) {
+      await this.request("updatePlaylist", { playlistId, songIdToAdd: ids.slice(start, start + 100) });
+    }
+  }
+
+  // From the end, so earlier positions stay valid between requests.
+  async takeFromPlaylist(playlistId, positions) {
+    const left = [...positions].sort((a, b) => b - a);
+    for (let start = 0; start < left.length; start += 100) {
+      await this.request("updatePlaylist", { playlistId, songIndexToRemove: left.slice(start, start + 100) });
+    }
+  }
+
+  changePlaylist(playlistId, change) {
+    return this.request("updatePlaylist", { playlistId, ...change });
+  }
+
+  deletePlaylist(id) {
+    return this.request("deletePlaylist", { id });
   }
 
   scrobble(id, submission) {

@@ -64,7 +64,17 @@ class Nas(private val network: Network, private val account: Account) {
     fun genreSongs(name: String) =
         songs(ask("getSongsByGenre", "genre" to name, "count" to "500").optJSONObject("songsByGenre"))
 
-    private fun songs(from: JSONObject?): List<Song> = from?.optJSONArray("song").objects().map {
+    fun playlists(): List<Choice> = allPlaylists().filter { it.name != TODAY }
+
+    private fun allPlaylists() = ask("getPlaylists").optJSONObject("playlists")?.optJSONArray("playlist").objects()
+        .map { Choice(it.getString("id"), it.optString("name"), it.optInt("songCount")) }
+
+    fun playlistSongs(id: String) = songs(ask("getPlaylist", "id" to id).optJSONObject("playlist"), "entry")
+
+    /** The phone or PC picks these once a day; before the first time there is nothing to show but chance. */
+    fun today(): List<Song> = allPlaylists().find { it.name == TODAY }?.let { playlistSongs(it.id) } ?: random()
+
+    private fun songs(from: JSONObject?, key: String = "song"): List<Song> = from?.optJSONArray(key).objects().map {
         Song(
             it.getString("id"), it.optString("title"), it.optString("displayArtist").ifEmpty { it.optString("artist") },
             it.optString("album"), it.optString("coverArt"), it.optInt("duration"), it.optString("contentType"),
@@ -75,6 +85,8 @@ class Nas(private val network: Network, private val account: Account) {
     private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else List(length()) { getJSONObject(it) }
 
     companion object {
+        private const val TODAY = "今日推荐"
+
         /** A token and salt that stand in for the password, as Subsonic asks. */
         fun token(password: String): Pair<String, String> {
             val salt = ByteArray(8).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }

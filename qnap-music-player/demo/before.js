@@ -23,3 +23,16 @@ window.localStorage.setItem(
   "qmp.session",
   JSON.stringify({ server: "https://demo.local", username: "演示", token: "0".repeat(32), salt: "demo" })
 );
+
+// A sandbox also ignores submitted forms, so buttons and Enter call the page directly.
+const submit = (event, form) => {
+  event.preventDefault();
+  if (form.reportValidity()) form.dispatchEvent(new Event("submit", { cancelable: true }));
+};
+document.addEventListener("click", (event) => {
+  const button = event.target.closest?.('button[type="submit"]');
+  if (button) submit(event, button.form);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.isComposing && event.target.matches("form input")) submit(event, event.target.form);
+});

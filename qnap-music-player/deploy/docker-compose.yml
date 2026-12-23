@@ -16,6 +16,10 @@ services:
       - "${NAVIDROME_PORT:-4533}:4533"
     volumes:
       - "${MUSIC_DIR:-/share/Music}:/music:ro"
+      # More music folders, if set in .env; otherwise an empty folder.
+      - "${MUSIC_DIR_2:-./data/empty}:/music2:ro"
+      - "${MUSIC_DIR_3:-./data/empty}:/music3:ro"
+      - "${MUSIC_DIR_4:-./data/empty}:/music4:ro"
       - "${DATA_DIR:-./data/navidrome}:/data"
 
   # Optional album-oriented player, off by default:
