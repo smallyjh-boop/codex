@@ -14,6 +14,12 @@ npm test
 Set `CHROMIUM_EXECUTABLE` to use a specific Chrome/Chromium binary, and
 `PLAYWRIGHT_PACKAGE` to load Playwright from a non-standard location.
 
+## Whole server
+
+`server.mjs` checks the container from `deploy/`: first account, folders, CUE albums,
+and that every song in a test library plays and jumps. It needs a new, empty server.
+`cd ../server && go test .` checks the CUE reader.
+
 ## Feishin test
 
 Runs against a live deployment and an album you choose:

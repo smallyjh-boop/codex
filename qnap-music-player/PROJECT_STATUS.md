@@ -26,6 +26,13 @@ the page now opens from the cache and checks the NAS afterwards.
 `tests/player.mjs` passes 126/126 against the mock server. FLAC, WMA, ALAC and MP3
 playback and seeking were checked against real Navidrome.
 
+The server is now one container (`server/` starts and wraps Navidrome). `tests/server.mjs`
+passed with 35 test files in 29 formats (the APE, TAK and RealAudio samples were too
+short to test jumping; a 36th file, an APE header without sound, does not play), a GBK CUE album, two folders and family
+accounts; the data of the older two-container version carried over. Navidrome's own
+pages and admin API are not reachable. The watch app was run in an Android emulator at
+watch size: login, suggestions, saving 50 songs, and playing them with the NAS off.
+
 Added since: suggestions ([06-智能推荐.md](06-智能推荐.md)), playlists stored in
 Navidrome, several music folders, songs saved on the device, a PC app (`desktop/`),
 a watch app (`android-app/wear`) and a demo page (`demo/`). Suggestions, playlists

@@ -1,0 +1,183 @@
+// The server of QNAP Music, one program for everything: it serves the player,
+// runs Navidrome (library, playlists, conversion) behind it, creates the first
+// account, adds the configured music folders, and makes CUE albums and rare
+// formats playable.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type server struct {
+	nav    *navidrome
+	tracks *tracks
+	web    http.Handler
+}
+
+func env(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func main() {
+	log.SetFlags(log.LstdFlags)
+	data := env("DATA_DIR", "/data")
+	folders := configuredFolders()
+	nav, err := startNavidrome(data, folders)
+	if err != nil {
+		log.Fatal(err)
+	}
+	web, err := loadWeb(env("WEB_DIR", "/web"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	s := &server{nav: nav, web: web, tracks: newTracks(data, folders, nav)}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	go s.keepUp(ctx)
+
+	listener := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: s.routes(), ReadHeaderTimeout: 20 * time.Second}
+	go func() {
+		if err := listener.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+	log.Printf("QNAP Music 已启动，音乐目录 %d 个", len(folders))
+	select {
+	case <-ctx.Done():
+		listener.Close()
+		nav.stop()
+	case <-nav.gone:
+		log.Fatal("Navidrome 退出了") // the container restarts both
+	}
+}
+
+// keepUp adds the folders once there is an account, and looks for CUE albums and
+// rare formats every hour and whenever the library is updated by hand.
+func (s *server) keepUp(ctx context.Context) {
+	for ctx.Err() == nil { // until Navidrome answers
+		if _, err := s.nav.firstTime(); err == nil {
+			break
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	for {
+		wait := time.Hour
+		if err := s.nav.addFolders(); err != nil {
+			wait = 10 * time.Second
+			if !errors.Is(err, errNoAdmin) {
+				log.Print("音乐目录：", err)
+			}
+		} else if err := s.tracks.update(ctx); err != nil {
+			log.Print("整轨与特殊格式：", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.nav.wake:
+		case <-time.After(wait):
+		}
+	}
+}
+
+func (s *server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/server/health", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	mux.HandleFunc("/server/setup", s.setup)
+	mux.HandleFunc("/rest/", s.rest)
+	mux.HandleFunc("/server/users", s.usersPage)
+	mux.Handle("/", s.web)
+	return mux
+}
+
+func answer(w http.ResponseWriter, code int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(value)
+}
+
+// setup says whether there is an account yet, and creates the first one.
+func (s *server) setup(w http.ResponseWriter, r *http.Request) {
+	first, err := s.nav.firstTime()
+	if err != nil {
+		answer(w, http.StatusBadGateway, map[string]string{"error": "服务还在启动，请稍等。"})
+		return
+	}
+	if r.Method != http.MethodPost {
+		answer(w, http.StatusOK, map[string]bool{"first": first})
+		return
+	}
+	var account struct{ Username, Password string }
+	// The content type keeps other websites from sending this from a browser.
+	if r.Header.Get("Content-Type") != "application/json" ||
+		json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&account) != nil ||
+		strings.TrimSpace(account.Username) == "" || len(account.Password) < 6 {
+		answer(w, http.StatusBadRequest, map[string]string{"error": "请填用户名，密码至少 6 位。"})
+		return
+	}
+	if !first {
+		answer(w, http.StatusForbidden, map[string]string{"error": "账号已经建过了，请直接登录。"})
+		return
+	}
+	if err := s.nav.createAdmin(account.Username, account.Password); err != nil {
+		answer(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	answer(w, http.StatusOK, map[string]bool{"first": false})
+}
+
+// rest passes the Subsonic API on, except for what this program does itself.
+func (s *server) rest(w http.ResponseWriter, r *http.Request) {
+	method := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/rest/"), ".view")
+	switch method {
+	case "qnapStatus":
+		s.status(w, r)
+		return
+	case "stream", "download":
+		if s.tracks.serve(w, r) {
+			return
+		}
+	case "startScan":
+		defer s.nav.poke()
+	}
+	s.nav.proxy.ServeHTTP(w, r)
+}
+
+func (s *server) status(w http.ResponseWriter, r *http.Request) {
+	reply := func(value map[string]any) { answer(w, http.StatusOK, map[string]any{"subsonic-response": value}) }
+	query := credentials(r)
+	if !s.nav.allowed(query) {
+		reply(map[string]any{"status": "failed", "version": apiVersion, "error": map[string]any{"code": 40, "message": "Wrong username or password"}})
+		return
+	}
+	s.nav.learnAdmin(query)
+	found, hidden := s.tracks.summary()
+	reply(map[string]any{"status": "ok", "version": apiVersion, "qnapStatus": map[string]any{
+		"folders": s.nav.folderList(), "tracks": found, "hidden": hidden,
+	}})
+}
+
+func configuredFolders() []folder {
+	var list []folder
+	for _, n := range []string{"", "2", "3", "4", "5", "6", "7", "8"} {
+		host := os.Getenv("FOLDER" + n)
+		if host == "" {
+			continue
+		}
+		list = append(list, folder{Name: filepath.Base(host), Host: host, Path: env("MUSIC_ROOT", "") + "/music" + n})
+	}
+	return list
+}

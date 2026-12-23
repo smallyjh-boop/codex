@@ -36,7 +36,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (
     event.request.method !== "GET" ||
-    url.pathname.startsWith("/rest/") ||
+    /^\/(rest|server)\//.test(url.pathname) ||
     url.origin !== self.location.origin
   ) {
     return;

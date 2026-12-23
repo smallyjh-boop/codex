@@ -20,7 +20,7 @@ const [platform = "win32", arch = "x64"] = process.argv.slice(2);
       ({ buildPath }) => {
         fs.cpSync(path.join(__dirname, "..", "web"), path.join(buildPath, "web"), {
           recursive: true,
-          filter: (file) => !/(Dockerfile|nginx\.conf|README\.md)$/.test(file)
+          filter: (file) => !/README\.md$/.test(file)
         });
       }
     ]

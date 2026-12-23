@@ -531,8 +531,6 @@ await Promise.all([
     await t.toast("没找到");
     check("曲库里没有时说清楚", true);
 
-    await t.view("songs");
-    await page.locator("[data-list], #count").first().waitFor();
     await t.search("推荐歌 13", "1 首");
     await page.locator("#song-list .title").click();
     await t.playing("推荐歌 13");

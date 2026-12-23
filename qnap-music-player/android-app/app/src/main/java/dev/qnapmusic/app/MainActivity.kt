@@ -172,7 +172,7 @@ class MainActivity : ComponentActivity() {
         /** Reserved by Google for in-app pages; never leaves the phone. */
         const val ORIGIN = "https://appassets.androidplatform.net"
         /** First version that understands everything the page uses. */
-        const val OLDEST_WEBVIEW = 84
+        const val OLDEST_WEBVIEW = 88
         val TYPES = mapOf(
             "html" to "text/html", "js" to "text/javascript", "css" to "text/css",
             "svg" to "image/svg+xml", "png" to "image/png", "webmanifest" to "application/manifest+json"

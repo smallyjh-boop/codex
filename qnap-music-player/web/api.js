@@ -213,6 +213,32 @@ export class SubsonicClient {
     return (await this.request("getMusicFolders")).musicFolders?.musicFolder || [];
   }
 
+  // Only our own server knows this; a plain Navidrome does not.
+  // { folders: [{ name, host, songs }], tracks, hidden: [song id] }
+  async serverStatus() {
+    try {
+      return (await this.request("qnapStatus")).qnapStatus || null;
+    } catch (error) {
+      if (error instanceof SubsonicError) return null;
+      throw error;
+    }
+  }
+
+  // Accounts: { admin, users }; order: { action, username, current, password }.
+  async accounts(order) {
+    const url = this.endpoint("ping");
+    url.pathname = url.pathname.replace(/rest\/[^/]*$/, "server/users");
+    const response = await fetch(url, {
+      method: order ? "POST" : "GET",
+      headers: order ? { "Content-Type": "application/json" } : {},
+      body: order && JSON.stringify(order),
+      credentials: "omit"
+    });
+    const answer = await response.json();
+    if (!response.ok) throw new Error(answer.error);
+    return answer;
+  }
+
   // --- playlists
 
   async playlists() {

@@ -629,7 +629,9 @@ async function dislike() {
 
 // Learns from what is played and what is skipped, and keeps the music going.
 function followListening() {
-  let heard = null; // { id, position, duration } of the song playing now
+  // The song playing now. Positions stop arriving while a phone is locked, so
+  // a skip is judged by the clock.
+  let heard = null;
   const settle = () => {
     if (!heard?.duration) return;
     const song = library.byId.get(heard.id);
@@ -637,7 +639,7 @@ function followListening() {
     if (enough) {
       history.add(heard.id, false);
       if (song) Object.assign(song, { plays: (song.plays || 0) + 1, played: new Date().toISOString() });
-    } else if (heard.position > 1 && heard.position < 30) history.add(heard.id, true);
+    } else if (heard.position > 1 && Date.now() - heard.since < 30_000) history.add(heard.id, true);
   };
   player.addEventListener("time", () => {
     if (player.playing && heard) Object.assign(heard, { position: Math.max(heard.position, player.position), duration: player.duration });
@@ -645,7 +647,7 @@ function followListening() {
   player.addEventListener("track", () => {
     const id = player.current?.id;
     if (heard?.id !== id) settle();
-    heard = id ? { id, position: 0, duration: 0 } : null;
+    heard = id ? { id, position: 0, duration: 0, since: Date.now() } : null;
     if (!id || player.repeat !== "off" || localStorage.getItem(ENDLESS_KEY) === "off") return;
     if (player.index < player.queue.length - 1 || !library.songs.length) return;
     // After the events of this change, so that the queue is settled.
@@ -795,9 +797,10 @@ async function loadLibrary({ force = false } = {}) {
       }
     }
 
-    const status = await client.scanStatus();
+    const [status, server] = await Promise.all([client.scanStatus(), client.serverStatus()]);
+    showFolders(server);
     // Once a day everything is read again, for play counts from other devices.
-    const stamp = `${status.count}|${status.lastScan}|${new Date().toDateString()}`;
+    const stamp = `${status.count}|${status.lastScan}|${server?.tracks || 0}|${server?.hidden.length || 0}|${new Date().toDateString()}`;
     if (force || !library.songs.length || stamp !== library.stamp) {
       const songs = await downloadSongs(client, status.count, (loaded, total, firstPage) => {
         if (client !== state.client) return;
@@ -809,7 +812,9 @@ async function loadLibrary({ force = false } = {}) {
         $("count").textContent = `正在读取曲库 ${number(loaded)} / ${number(total)}`;
       });
       if (client !== state.client) return;
-      library.setSongs(songs);
+      // Whole-album files whose songs are listed one by one.
+      const whole = new Set(server?.hidden);
+      library.setSongs(songs.filter((song) => !whole.has(song.id)));
       library.stamp = status.scanning ? "" : stamp;
       for (const id of state.selected) if (!library.byId.has(id)) state.selected.delete(id);
     } else {
@@ -930,6 +935,110 @@ function showLogin(message = "") {
   $("login-view").hidden = false;
   $("login-error").textContent = message;
   $("login-error").hidden = !message;
+  if (!installed) askFirstTime();
+}
+
+// --- accounts, on our own server and in the browser only
+
+function renderAccounts({ admin, users }) {
+  $("accounts").hidden = false;
+  $("account-add").hidden = !admin;
+  $("account-list").innerHTML = users
+    .map(({ userName, isAdmin }) => {
+      const name = escapeHtml(userName);
+      const self = userName === state.client.username;
+      const note = isAdmin ? "管理员" : "";
+      return `<div class="setting"><span>${name} <small>${note}</small></span>${
+        self ? "" : `<span><button type="button" class="button" data-reset="${name}">改密码</button> <button type="button" class="button" data-remove="${name}">删除</button></span>`
+      }</div>`;
+    })
+    .join("");
+}
+
+async function changeAccounts(order, done) {
+  try {
+    renderAccounts(await state.client.accounts(order));
+    if (done) toast(done);
+    return true;
+  } catch (error) {
+    toast(errorMessage(error));
+    return false;
+  }
+}
+
+function bindAccounts() {
+  $("open-menu").addEventListener("click", () => {
+    $("accounts").hidden = true;
+    if (!installed) state.client.accounts().then(renderAccounts, () => {});
+  });
+  $("account-list").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-reset], [data-remove]");
+    if (!button) return;
+    const { reset, remove } = button.dataset;
+    if (remove && button.textContent === "删除") button.textContent = "确定删除";
+    else if (remove) await changeAccounts({ action: "remove", username: remove }, `已删除账号 ${remove}`);
+    else {
+      const row = button.closest(".setting");
+      row.innerHTML = `<form class="route-form"><label>${escapeHtml(reset)} 的新密码<input type="password" autocomplete="new-password" minlength="6" required /></label><button class="button" type="submit">保存</button></form>`;
+      const form = row.firstElementChild;
+      form.querySelector("input").focus();
+      form.addEventListener("submit", (submit) => {
+        submit.preventDefault();
+        changeAccounts({ action: "password", username: reset, password: form.querySelector("input").value }, `${reset} 的密码已改`);
+      });
+    }
+  });
+  $("account-add").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const username = $("new-user").value.trim();
+    if (await changeAccounts({ action: "add", username, password: $("new-user-password").value }, `已添加账号 ${username}`)) event.target.reset();
+  });
+  $("own-password").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const { username, baseUrl } = state.client;
+    const password = $("next-password").value;
+    if (!(await changeAccounts({ action: "password", username, current: $("current-password").value, password }))) return;
+    event.target.reset();
+    // The old token no longer works.
+    const session = new SubsonicClient({ baseUrl: baseUrl.origin, username, password }).persistentToken();
+    Object.assign(state.client, session);
+    if (localStorage.getItem(SESSION_KEY)) {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ server: baseUrl.origin, username, ...session }));
+    }
+    toast("密码已改，其他设备要重新登录。");
+  });
+}
+
+// The folders are set on the NAS, in the .env file.
+function showFolders(server) {
+  $("folders-status").hidden = !server?.folders.length;
+  if (!server?.folders.length) return;
+  const names = server.folders.map((folder) => `${folder.host}（${number(folder.songs)} 首）`);
+  $("folders-status").textContent = `音乐目录：${names.join("、")}`;
+}
+
+// A new server has no account yet; the login page then creates it.
+let firstTime = false;
+async function askFirstTime() {
+  try {
+    const answer = await fetch("server/setup", { cache: "no-store" });
+    firstTime = answer.ok && (await answer.json()).first === true;
+  } catch {
+    firstTime = false;
+  }
+  $("first-time").hidden = !firstTime;
+  $("web-address").hidden = firstTime;
+  $("login-submit").textContent = firstTime ? "创建账号" : "登录";
+}
+
+async function createAccount(username, password) {
+  const answer = await fetch("server/setup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password })
+  });
+  if (!answer.ok) throw new Error((await answer.json()).error);
+  firstTime = false;
 }
 
 async function login(event) {
@@ -940,6 +1049,7 @@ async function login(event) {
     if (installed) saveAddresses($("address-home").value, $("address-away").value);
     const server = installed ? window.location.origin : $("server-url").value.trim() || window.location.origin;
     const username = $("username").value.trim();
+    if (firstTime) await createAccount(username, $("password").value);
     const client = new SubsonicClient({ baseUrl: server, username, password: $("password").value });
     localStorage.setItem("qmp.server", server);
     localStorage.setItem("qmp.username", username);
@@ -1065,7 +1175,10 @@ function bindList() {
     clearTimeout(typing);
     typing = setTimeout(() => {
       state.filters.text = $("search").value;
-      if (state.page !== "songs") showView("songs");
+      if (state.page !== "songs") {
+        closeList(); // from another page, search means all songs
+        showView("songs");
+      }
       refreshView();
     }, 120);
   });
@@ -1230,6 +1343,7 @@ $("server-url").value = localStorage.getItem("qmp.server") || window.location.or
 $("username").value = localStorage.getItem("qmp.username") || "";
 $("login-form").addEventListener("submit", login);
 bindPages();
+bindAccounts();
 bindPlayer();
 bindList();
 bindFacets();

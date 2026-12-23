@@ -104,7 +104,7 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 .views button:hover { color: var(--text); }
 .views [aria-current] { color: var(--text); font-weight: 600; background: var(--picked); }
 .views [aria-current] svg { color: var(--accent); }
-.app:not([data-view="songs"]) > :is(.tabs, .facets, .songs) { display: none; }
+.app:not([data-view="songs"]) > .tabs, .app:not([data-view="songs"]) > .facets, .app:not([data-view="songs"]) > .songs { display: none; }
 
 /* Suggestions and playlists */
 .page { grid-row: 3 / 5; grid-column: 1 / -1; min-height: 0; padding: 24px max(24px, calc(50vw - 560px)); overflow-y: auto; overscroll-behavior: contain; }
@@ -266,6 +266,10 @@ dialog form { display: grid; margin-top: 18px; }
 .route span:last-child { color: var(--muted); text-align: right; overflow-wrap: anywhere; }
 .route-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .route-form { gap: 10px; }
+.accounts { margin: 10px 0; }
+.accounts summary { padding: 6px 0; cursor: pointer; }
+.accounts .route-form { margin: 10px 0 16px; }
+#folders-status { display: block; margin: 8px 0; color: var(--muted); overflow-wrap: anywhere; }
 .route-form label { display: grid; gap: 4px; }
 .toast { position: fixed; z-index: 9; bottom: calc(var(--bar) + 72px); left: 50%; width: max-content; max-width: 90vw; padding: 9px 16px; border-radius: 6px; color: var(--bg); background: var(--text); transform: translateX(-50%); pointer-events: none; }
 
@@ -326,7 +330,7 @@ dialog form { display: grid; margin-top: 18px; }
   .player:not(.full) { grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px; padding: 6px 8px 0 10px; }
   .now { gap: 10px; }
   .now img { width: 44px; height: 44px; }
-  .player:not(.full) :is(#shuffle, #repeat, #previous) { display: none; } /* on the open player page */
+  .player:not(.full) #shuffle, .player:not(.full) #repeat, .player:not(.full) #previous { display: none; } /* on the open player page */
   .controls { gap: 0; }
   .extras .count, #volume, #player-star { display: none; } /* phones use the volume keys */
   .queue { top: 0; bottom: 0; z-index: 7; padding-bottom: env(safe-area-inset-bottom); width: 100%; border: 0; }

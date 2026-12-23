@@ -46,6 +46,7 @@
       <form id="login-form" novalidate>
         <img src="icon.svg" alt="" width="56" height="56" />
         <h1>QNAP Music</h1>
+        <p id="first-time" hidden>第一次使用：定一个用户名和密码，以后每台设备都用它登录。</p>
         <label>用户名<input id="username" type="text" autocomplete="username" autocapitalize="none" required /></label>
         <label>密码<input id="password" type="password" autocomplete="current-password" required /></label>
         <label class="check"><input id="remember-login" type="checkbox" checked />在此设备上保持登录</label>
@@ -247,7 +248,22 @@
           <button class="button" type="submit">保存地址</button>
         </form>
       </section>
+      <small id="folders-status" hidden></small>
       <div class="setting"><span id="library-status"></span><button id="refresh" class="button" type="button">更新曲库</button></div>
+      <details id="accounts" class="accounts" hidden>
+        <summary>账号管理</summary>
+        <div id="account-list"></div>
+        <form id="account-add" class="route-form" hidden>
+          <label>给家人加账号<input id="new-user" type="text" autocapitalize="none" autocomplete="off" placeholder="用户名" required /></label>
+          <input id="new-user-password" type="password" autocomplete="new-password" placeholder="密码，至少 6 位" aria-label="新账号的密码" minlength="6" required />
+          <button class="button" type="submit">添加</button>
+        </form>
+        <form id="own-password" class="route-form">
+          <label>改我的密码<input id="current-password" type="password" autocomplete="current-password" placeholder="现在的密码" required /></label>
+          <input id="next-password" type="password" autocomplete="new-password" placeholder="新密码，至少 6 位" aria-label="新密码" minlength="6" required />
+          <button class="button" type="submit">改密码</button>
+        </form>
+      </details>
       <div class="setting"><span id="account"></span><button id="logout" class="button" type="button">退出登录</button></div>
       <form method="dialog"><button class="button primary">关闭</button></form>
     </dialog>
