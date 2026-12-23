@@ -115,11 +115,20 @@ http://NAS-IP:18090
 - 日常增量扫描（`ND_SCANSCHEDULE: 1h`）只处理变化的文件夹，5 万首无变化时约 1 秒。
 - 想在真实 NAS 上复测，用 `tests/scale/`（独立的测试库，不要指向真实曲库）。
 
-## 7. Android 端点
+## 7. 手机
 
-安装 [Tempus](https://github.com/eddyizm/tempus/releases)（开源，有中文；选 `app-tempus`
-的 64 位 release APK），服务器地址填 `http://NAS-IP:4533`，账号同上。
-在外网时手机开启 Tailscale，地址改为 `http://<NAS 的 Tailscale IP>:4533`。
+手机先装 Tailscale 并登录（在家只用局域网可以不装）。
+
+**iPhone / iPad**：Safari 打开 `http://<NAS 的 Tailscale IP>:18090`，登录后点
+“分享 → 添加到主屏幕”。
+
+**安卓**：自己的 App 在 `android-app/`，还没有打包发布；打包前可以同样用浏览器打开
+上面的地址。App 登录时填两个地址：
+
+- 在家：`192.168.x.x:18090`
+- 在外面：`<NAS 的 Tailscale IP>:18090`
+
+之后自动切换，见 [手机客户端方案](../04-手机客户端方案.md)。
 
 ## 8. 远程访问：Tailscale Serve
 

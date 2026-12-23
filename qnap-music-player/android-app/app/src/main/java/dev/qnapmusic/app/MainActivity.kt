@@ -1,0 +1,162 @@
+package dev.qnapmusic.app
+
+import android.annotation.SuppressLint
+import android.content.ComponentName
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.os.Bundle
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import org.json.JSONObject
+
+/** Shows the player screens, which are packed in the app and open without the NAS. */
+class MainActivity : ComponentActivity() {
+    private lateinit var web: WebView
+    private var controller: ListenableFuture<MediaController>? = null
+    private val app get() = application as MusicApp
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        web = WebView(this)
+        web.setBackgroundColor(getColor(R.color.background))
+        val root = FrameLayout(this)
+        root.addView(web, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        setContentView(root)
+
+        // Keep clear of the status bar, navigation bar and keyboard.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        WindowCompat.getInsetsController(window, root).apply {
+            isAppearanceLightStatusBars = !night
+            isAppearanceLightNavigationBars = !night
+        }
+
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            textZoom = 100
+        }
+        web.addJavascriptInterface(Bridge(this, app), "QnapNative")
+        web.webViewClient = Pages()
+        app.engine.onEvent = ::send
+        val version = Regex("Chrome/(\\d+)").find(web.settings.userAgentString)?.groupValues?.get(1)?.toInt()
+        if (version != null && version < OLDEST_WEBVIEW) {
+            // The page would stay blank, so say why.
+            root.addView(TextView(this).apply {
+                text = getString(R.string.webview_too_old, version)
+                textSize = 18f
+                setTextColor(if (night) Color.WHITE else Color.BLACK)
+                val space = (24 * resources.displayMetrics.density).toInt()
+                setPadding(space, space, space, space)
+            })
+        } else {
+            web.loadUrl("$ORIGIN/index.html")
+        }
+
+        // Connecting starts the service that owns the notification and lock-screen controls.
+        controller = MediaController.Builder(
+            this, SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        ).buildAsync()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                // The page closes an open panel first; otherwise keep playing in the background.
+                web.evaluateJavascript("window.qnapBack ? window.qnapBack() : false") { handled ->
+                    if (handled != "true") moveTaskToBack(true)
+                }
+            }
+        })
+    }
+
+    override fun onDestroy() {
+        app.engine.onEvent = null
+        controller?.let(MediaController::releaseFuture)
+        web.destroy()
+        super.onDestroy()
+    }
+
+    fun send(event: JSONObject) = runOnUiThread {
+        if (!isDestroyed) web.evaluateJavascript("window.qnapEvent && window.qnapEvent($event)", null)
+    }
+
+    private inner class Pages : WebViewClient() {
+        // If the page's process dies, rebuild the page; the music keeps playing.
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            recreate()
+            return true
+        }
+
+        // Only the packed pages may run here, because they can reach the bridge.
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (request.url.toString().startsWith("$ORIGIN/")) return false
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+            return true
+        }
+
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val url = request.url
+            if (!url.toString().startsWith("$ORIGIN/")) return null
+            val path = url.path.orEmpty()
+            return if (path.startsWith("/rest/")) fromNas("$path?${url.encodedQuery}") else fromApp(path)
+        }
+    }
+
+    private fun fromApp(path: String): WebResourceResponse = try {
+        val type = TYPES[path.substringAfterLast('.')] ?: throw IOException("not a page file")
+        WebResourceResponse(type, "utf-8", assets.open(path.trimStart('/')))
+    } catch (_: IOException) {
+        failure(404, "Not Found")
+    }
+
+    private fun fromNas(pathAndQuery: String): WebResourceResponse = try {
+        val answer = app.network.get(pathAndQuery)
+        val type = answer.contentType.orEmpty().substringBefore(';').ifEmpty { "application/octet-stream" }
+        val body = (if (answer.responseCode < 400) answer.inputStream else answer.errorStream)
+            ?: ByteArrayInputStream(ByteArray(0))
+        val headers = answer.getHeaderField("Cache-Control")?.let { mapOf("Cache-Control" to it) }.orEmpty()
+        WebResourceResponse(type, "utf-8", answer.responseCode, answer.responseMessage.orEmpty().ifEmpty { "OK" }, headers, body)
+    } catch (_: IOException) {
+        failure(504, "NAS unreachable")
+    }
+
+    private fun failure(code: Int, reason: String) =
+        WebResourceResponse("text/plain", "utf-8", code, reason, emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
+    private companion object {
+        /** Reserved by Google for in-app pages; never leaves the phone. */
+        const val ORIGIN = "https://appassets.androidplatform.net"
+        /** First version that understands everything the page uses. */
+        const val OLDEST_WEBVIEW = 84
+        val TYPES = mapOf(
+            "html" to "text/html", "js" to "text/javascript", "css" to "text/css",
+            "svg" to "image/svg+xml", "webmanifest" to "application/manifest+json"
+        )
+    }
+}

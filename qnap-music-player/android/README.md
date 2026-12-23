@@ -1,5 +1,7 @@
 # Flutter client
 
+> Superseded by `../android-app/`. Never compiled; kept for reference only.
+
 This is the native Android client source, using:
 
 - Flutter and Riverpod.

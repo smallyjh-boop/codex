@@ -113,9 +113,10 @@ export class Player extends EventTarget {
   }
 
   remove(position) {
-    const [song] = this.queue.splice(position, 1);
+    const song = this.queue[position];
+    this.queue = this.queue.filter((_, i) => i !== position);
     const at = this.original.indexOf(song);
-    if (at >= 0) this.original.splice(at, 1);
+    this.original = this.original.filter((_, i) => i !== at);
     if (!this.queue.length) return this.reset();
     if (position < this.index) this.index -= 1;
     else if (position === this.index) {
@@ -124,6 +125,18 @@ export class Player extends EventTarget {
       this.load({ autoplay: wasPlaying });
     }
     this.emit("queue");
+  }
+
+  // Brings back the queue of an earlier visit, paused.
+  restore({ queue, original, index, shuffle, position }) {
+    this.queue = queue;
+    this.original = original;
+    this.index = Math.min(index, queue.length - 1);
+    this.shuffle = shuffle;
+    this.load({ autoplay: false });
+    this.seek(position);
+    this.emit("queue");
+    this.emit("state");
   }
 
   jump(position) {

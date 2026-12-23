@@ -2,7 +2,8 @@
 
 `player.mjs` drives the player in a browser against a mock Subsonic server, so it
 needs no NAS or music files. It covers login, the song list and filters, bulk
-selection, queue, playback and transcoding, phone layout and offline start.
+selection, queue, playback and transcoding, phone layout, offline start, and the
+page's side of the Android app (`fake-phone.js` stands in for the phone).
 
 ```sh
 npm install      # once, unless Playwright is already available

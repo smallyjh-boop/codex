@@ -1,15 +1,17 @@
 import { SubsonicClient, SubsonicError, md5 } from "./api.js";
 import { FACETS, Library, cache, downloadSongs } from "./library.js";
 import { Player } from "./player.js";
+import { NativePlayer, phoneApp } from "./native.js";
 
 const $ = (id) => document.getElementById(id);
 const SESSION_KEY = "qmp.session";
 const QUALITY_KEY = "qmp.quality";
 const VOLUME_KEY = "qmp.volume";
+const AUTOPLAY_KEY = "qmp.autoplay";
 const phone = window.matchMedia("(max-width: 860px)");
 
 const library = new Library();
-const player = new Player($("audio"));
+const player = phoneApp ? new NativePlayer() : new Player($("audio"));
 
 const emptyFilters = () => ({
   artist: new Set(),
@@ -34,14 +36,8 @@ const state = {
 
 // --- small helpers
 
-function escapeHtml(value = "") {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
+const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" };
+const escapeHtml = (value = "") => String(value).replace(/[&<>"']/g, (char) => ENTITIES[char]);
 
 const icon = (name) => `<svg><use href="#i-${name}" /></svg>`;
 const number = (value) => value.toLocaleString("zh-CN");
@@ -58,8 +54,11 @@ function toast(message) {
   toast.timer = setTimeout(() => ($("toast").hidden = true), 3500);
 }
 
+// No answer, or the proxy in front of Navidrome (or the app) says it is down.
+const unreachable = (error) => error instanceof TypeError || /HTTP 50[234]/.test(error?.message);
+
 function errorMessage(error) {
-  if (error instanceof TypeError) return "连不上服务器，请检查网络。";
+  if (unreachable(error)) return "连不上服务器，请检查网络。";
   if (error?.code === 40) return "用户名或密码错误。";
   return error?.message || "发生未知错误";
 }
@@ -371,6 +370,17 @@ function bindPlayer() {
   player.addEventListener("queue", () => renderQueue());
   player.addEventListener("state", renderControls);
   player.addEventListener("time", renderTime);
+  if (!phoneApp) {
+    player.addEventListener("track", rememberQueue);
+    player.addEventListener("queue", rememberQueue);
+    player.addEventListener("state", rememberPosition);
+    let lastSaved = 0;
+    player.addEventListener("time", () => {
+      if (!player.playing || Date.now() - lastSaved < 5000) return;
+      lastSaved = Date.now();
+      rememberPosition();
+    });
+  }
   player.addEventListener("blocked", () => toast("浏览器阻止了自动播放，请点播放按钮。"));
   player.addEventListener("failed", ({ detail }) =>
     toast(`《${detail.song.title}》播放失败${detail.skip ? "，已跳到下一首" : ""}。`)
@@ -477,8 +487,11 @@ async function loadLibrary({ force = false } = {}) {
       for (const song of library.songs) song.starred = starred.has(song.id);
     }
     saveLibrary();
+    showOffline(false);
   } catch (error) {
-    if (client === state.client) toast(errorMessage(error));
+    if (client !== state.client) return;
+    if (unreachable(error)) showOffline(true);
+    else toast(errorMessage(error));
   } finally {
     state.loading = false;
     $("refresh").disabled = false;
@@ -487,6 +500,48 @@ async function loadLibrary({ force = false } = {}) {
       renderPlayer();
     }
   }
+}
+
+function showOffline(offline) {
+  $("offline").hidden = !offline;
+  if (!offline) return;
+  const { tailscale, away } = phoneApp?.network() || {};
+  $("offline-tailscale").hidden = !phoneApp || tailscale;
+  $("offline-text").textContent = !phoneApp
+    ? "连不上 NAS。在外面请先打开 Tailscale。"
+    : !away
+      ? "连不上 NAS。在外面用，请在设置里填 Tailscale 地址。"
+      : tailscale
+        ? "连不上 NAS。Tailscale 已打开，请检查 NAS 是否开机。"
+        : "连不上 NAS。在外面请打开 Tailscale。";
+}
+
+// --- the last queue comes back on the next visit (the phone app keeps its own)
+
+const queueKey = () => `queue|${cacheKey()}`;
+const POSITION_KEY = "qmp.position";
+
+function rememberQueue() {
+  clearTimeout(rememberQueue.timer);
+  rememberQueue.timer = setTimeout(() => {
+    if (!state.client) return;
+    const { queue, original, index, shuffle } = player;
+    cache.write(queueKey(), { queue, original, index, shuffle });
+  }, 500);
+}
+
+function rememberPosition() {
+  if (player.current) {
+    localStorage.setItem(POSITION_KEY, JSON.stringify([player.current.id, Math.floor(player.position)]));
+  }
+}
+
+async function restoreQueue() {
+  const client = state.client;
+  const saved = await cache.read(queueKey());
+  if (!saved?.queue?.length || client !== state.client || player.current) return;
+  const [id, position] = JSON.parse(localStorage.getItem(POSITION_KEY) || "[]");
+  player.restore({ ...saved, position: saved.queue[saved.index]?.id === id ? position : 0 });
 }
 
 // Asks the server to rescan (administrators only), then reloads the list.
@@ -527,6 +582,8 @@ function enter(client) {
   $("app-view").hidden = false;
   $("password").value = "";
   loadLibrary();
+  if (phoneApp) player.resume({ autoplay: localStorage.getItem(AUTOPLAY_KEY) !== "off" });
+  else restoreQueue();
 }
 
 function showLogin(message = "") {
@@ -541,7 +598,8 @@ async function login(event) {
   $("login-error").hidden = true;
   $("login-submit").disabled = true;
   try {
-    const server = $("server-url").value.trim() || window.location.origin;
+    if (phoneApp) saveAddresses($("address-home").value, $("address-away").value);
+    const server = phoneApp ? window.location.origin : $("server-url").value.trim() || window.location.origin;
     const username = $("username").value.trim();
     const client = new SubsonicClient({ baseUrl: server, username, password: $("password").value });
     localStorage.setItem("qmp.server", server);
@@ -563,12 +621,20 @@ async function login(event) {
   }
 }
 
+function saveAddresses(home, away) {
+  const { error } = phoneApp.setAddresses(home, away);
+  if (error === "empty") throw new Error("请至少填一个 NAS 地址。");
+  if (error) throw new Error(`${error === "home" ? "在家" : "在外面"}的地址不对，例如 192.168.1.10。`);
+}
+
 async function resume(session) {
   const client = new SubsonicClient({ baseUrl: session.server, ...session });
   try {
     await client.ping();
     enter(client);
   } catch (error) {
+    // Out of reach: the cached list can still be browsed.
+    if (unreachable(error)) return enter(client);
     // A rejected token (password changed) must not be tried again.
     if (error instanceof SubsonicError && error.code === 40) localStorage.removeItem(SESSION_KEY);
     showLogin(`自动登录失败：${errorMessage(error)}`);
@@ -580,6 +646,8 @@ function logout() {
   $("menu").close();
   $("queue-panel").hidden = true;
   player.reset();
+  if (phoneApp) player.logout();
+  localStorage.removeItem(POSITION_KEY);
   state.client = player.client = null;
   state.filters = emptyFilters();
   state.selected.clear();
@@ -707,13 +775,71 @@ function bindMenu() {
   $("logout").addEventListener("click", logout);
 }
 
+// Closes whatever is open; false when there is nothing left to close.
+function goBack() {
+  if ($("menu").open) $("menu").close();
+  else if (panelOpen()) openPanel(false);
+  else if (!$("queue-panel").hidden) $("queue-panel").hidden = true;
+  else if (state.selected.size) clearSelection();
+  else return false;
+  return true;
+}
+
+// Parts that exist only in the phone app: two NAS addresses and auto-play.
+function bindPhoneApp() {
+  if (!phoneApp) return;
+  for (const id of ["nas-addresses", "autoplay-setting", "network-setting"]) $(id).hidden = false;
+  $("web-address").hidden = true;
+  $("volume").hidden = true; // the phone's own volume keys
+
+  const render = (network = phoneApp.network()) => {
+    const text = (address, ms, name) =>
+      !address ? "没有填" : `${network.active === name ? "使用中 · " : ""}${ms >= 0 ? `${ms} 毫秒` : ms === undefined ? "检测中" : "连不上"}`;
+    $("route-home").textContent = text(network.home, network.homeMs, "home");
+    $("route-away").textContent = text(network.away, network.awayMs, "away");
+    $("route").hidden = false;
+    $("route").textContent = { home: "在家", away: "Tailscale", none: "未连接" }[network.active];
+  };
+  const network = phoneApp.network();
+  $("address-home").value = $("edit-home").value = network.home;
+  $("address-away").value = $("edit-away").value = network.away;
+  render(network);
+  player.addEventListener("network", ({ detail }) => {
+    render(detail);
+    if (!state.client) return;
+    if (detail.active === "none") showOffline(true);
+    else if (!$("offline").hidden) loadLibrary();
+  });
+
+  $("autoplay").checked = localStorage.getItem(AUTOPLAY_KEY) !== "off";
+  $("autoplay").addEventListener("change", () =>
+    localStorage.setItem(AUTOPLAY_KEY, $("autoplay").checked ? "on" : "off")
+  );
+  $("route-check").addEventListener("click", () => {
+    $("route-home").textContent = $("route-away").textContent = "检测中";
+    phoneApp.recheck();
+  });
+  $("route-tailscale").addEventListener("click", () => phoneApp.openTailscale());
+  $("offline-tailscale").addEventListener("click", () => phoneApp.openTailscale());
+  $("route-edit").addEventListener("click", () => ($("route-form").hidden = !$("route-form").hidden));
+  $("route-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    try {
+      saveAddresses($("edit-home").value, $("edit-away").value);
+      $("route-form").hidden = true;
+      phoneApp.recheck();
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+  window.qnapBack = goBack;
+}
+
 function bindKeys() {
   document.addEventListener("keydown", (event) => {
     if (!state.client || $("menu").open) return;
     if (event.key === "Escape") {
-      if (panelOpen()) openPanel(false);
-      else if (!$("queue-panel").hidden) $("queue-panel").hidden = true;
-      else if (state.selected.size) clearSelection();
+      goBack();
       return;
     }
     const target = event.target;
@@ -738,13 +864,15 @@ bindPlayer();
 bindList();
 bindFacets();
 bindMenu();
+bindPhoneApp();
 bindKeys();
+$("offline-retry").addEventListener("click", () => loadLibrary());
 
 const session = savedSession();
 if (session) resume(session);
 else showLogin();
 
-if ("serviceWorker" in navigator && window.isSecureContext) {
+if (!phoneApp && "serviceWorker" in navigator && window.isSecureContext) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 if (md5("a") !== "0cc175b9c0f1b6a831c399e269772661") console.error("MD5 self-test failed");

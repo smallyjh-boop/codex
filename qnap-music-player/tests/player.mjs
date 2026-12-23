@@ -311,6 +311,15 @@ await Promise.all([
     await page.click("#play");
     check("可以暂停", await page.evaluate(() => document.querySelector("#audio").paused));
 
+    await page.waitForTimeout(700); // the queue is saved shortly after a change
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector("#player-title").textContent === "Lossless Ape");
+    check(
+      "再次打开时恢复上次的歌和位置，等待播放",
+      /^0:3/.test(await t.text("#time")) && (await page.evaluate(() => document.querySelector("#audio").paused)),
+      await t.text("#time")
+    );
+
     await t.search("broken", "1 首");
     await page.click("#play-list");
     await t.playing("Broken Original");
@@ -350,8 +359,85 @@ await Promise.all([
     await page.waitForFunction(() => navigator.serviceWorker.controller);
     await t.context.setOffline(true);
     await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator("#offline").waitFor();
+    check(
+      "断网时仍能打开并浏览列表，且说明原因",
+      (await t.text("#offline-text")).includes("Tailscale") && (await t.text("#count")) === "3,007 首"
+    );
+    check("提示条无横向滚动", await t.fits());
+    await t.context.setOffline(false);
+    await page.locator("#offline-retry").tap();
+    await page.locator("#offline").waitFor({ state: "hidden" });
+    check("恢复网络后重试即可", true);
+  }),
+
+  group("安卓 App", 4180, { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }, async (t) => {
+    const { page } = t;
+    await t.context.addInitScript({ path: new URL("./fake-phone.js", import.meta.url).pathname });
+    await page.reload();
+    const calls = (name) =>
+      page.evaluate((n) => window.fakePhone.calls.filter((c) => c[0] === n).map((c) => c.slice(1)), name);
+    const shows = (title, button) =>
+      page.waitForFunction(
+        ([a, b]) =>
+          document.querySelector("#player-title").textContent === a &&
+          document.querySelector("#play").getAttribute("aria-label") === b,
+        [title, button]
+      );
+    await t.login();
     await page.locator("#login-error").waitFor();
-    check("断网时仍能打开并说明原因", (await t.text("#login-error")).includes("连不上服务器"));
+    check("App 登录要求填 NAS 地址", (await t.text("#login-error")).includes("至少填一个"));
+    await page.fill("#address-home", "坏地址");
+    await t.login();
+    await page.waitForFunction(() => document.querySelector("#login-error").textContent.includes("在家的地址不对"));
+    check("地址写错时说明是哪一个", true);
+    await page.fill("#address-home", "192.168.1.10");
+    await page.fill("#address-away", "100.81.34.58");
+    check("App 登录页无横向滚动", await t.fits());
+    await t.login();
+    await t.ready();
+    check("令牌交给手机，密码不交", !JSON.stringify(await calls("setAuth")).includes("demo\",\"demo"));
+
+    await t.search("night", "2 首");
+    await page.locator("#play-list").tap();
+    await shows("Lights", "暂停");
+    const [[queue, index]] = await calls("setQueue");
+    check("播放时把整个队列交给手机", JSON.parse(queue).length === 2 && index === 0, queue);
+    await page.evaluate(() => window.fakePhone.advance());
+    await shows("Road", "暂停");
+    check("手机在后台切歌后界面跟着变", true);
+    await page.evaluate(() => window.fakePhone.stale());
+    await page.waitForTimeout(100);
+    check("过期的状态不会让界面跳回去", (await t.text("#player-title")) === "Road");
+    check("切歌不重复发送队列", (await calls("setQueue")).length === 1);
+    await page.locator("#play").tap();
+    await shows("Road", "播放");
+    check("界面可以暂停手机播放", (await calls("pause")).length === 1);
+
+    await page.locator("#shuffle").tap();
+    await page.reload();
+    await shows("Road", "暂停");
+    check("重新打开 App 自动接着放", (await calls("play")).length === 1);
+    check("重新打开 App 记得随机开关", (await page.getAttribute("#shuffle", "aria-pressed")) === "true");
+    await page.locator("#open-menu").tap();
+    check("设置里显示两个地址的状态", /使用中 · 5 毫秒/.test(await t.text("#route-home")) && (await t.text("#route-away")) === "连不上");
+    await page.locator("#autoplay").uncheck();
+    check("设置页无横向滚动", await t.fits());
+    check("返回键先关闭设置", (await page.evaluate(() => window.qnapBack())) && !(await page.evaluate(() => window.qnapBack())));
+    await page.reload();
+    await shows("Road", "播放");
+    await page.waitForTimeout(200);
+    check("关闭自动播放后只恢复不出声", !(await calls("play")).length);
+
+    await page.evaluate(() => window.fakePhone.network({ active: "none" }));
+    await page.locator("#offline-tailscale").tap();
+    check("连不上时可一键打开 Tailscale", (await calls("openTailscale")).length === 1);
+    await page.evaluate(() => window.fakePhone.network({ active: "away" }));
+    await page.locator("#offline").waitFor({ state: "hidden" });
+    check("换到 Tailscale 后提示自动消失", (await t.text("#route")) === "Tailscale");
+    await page.locator("#open-menu").tap();
+    await page.locator("#logout").tap();
+    check("退出时手机也停止并清除账号", (await calls("logout")).length === 1);
   })
 ]);
 

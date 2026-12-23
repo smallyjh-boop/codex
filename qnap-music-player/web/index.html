@@ -34,7 +34,12 @@
         <label>用户名<input id="username" type="text" autocomplete="username" autocapitalize="none" required /></label>
         <label>密码<input id="password" type="password" autocomplete="current-password" required /></label>
         <label class="check"><input id="remember-login" type="checkbox" checked />在此设备上保持登录</label>
-        <details>
+        <div id="nas-addresses" hidden>
+          <label>在家的 NAS 地址<input id="address-home" type="text" inputmode="url" autocapitalize="none" placeholder="192.168.1.10" /></label>
+          <label>在外面的 NAS 地址（Tailscale）<input id="address-away" type="text" inputmode="url" autocapitalize="none" placeholder="100.x.x.x" /></label>
+          <small>两个都填，出门回家会自动切换。</small>
+        </div>
+        <details id="web-address">
           <summary>服务器地址</summary>
           <input id="server-url" type="url" inputmode="url" aria-label="服务器地址" />
           <small>一般不用改。</small>
@@ -50,8 +55,15 @@
           <svg><use href="#i-search" /></svg>
           <input id="search" type="search" placeholder="搜索歌名、歌手、专辑" autocomplete="off" aria-label="搜索歌曲" />
         </label>
+        <span id="route" class="count" hidden></span>
         <button id="open-menu" class="icon" type="button" aria-label="设置"><svg><use href="#i-menu" /></svg></button>
       </header>
+
+      <div id="offline" class="offline" role="alert" hidden>
+        <span id="offline-text"></span>
+        <button id="offline-tailscale" class="button" type="button" hidden>打开 Tailscale</button>
+        <button id="offline-retry" class="button" type="button">重试</button>
+      </div>
 
       <nav id="facet-tabs" class="tabs" aria-label="按分类筛选">
         <button type="button" data-facet="artist">歌手</button>
@@ -152,6 +164,21 @@
           <option value="128">128k</option>
         </select>
       </label>
+      <div id="autoplay-setting" class="setting" hidden><label for="autoplay">打开 App 自动接着播放</label><input id="autoplay" type="checkbox" /></div>
+      <section id="network-setting" hidden>
+        <div class="route"><span>在家</span><span id="route-home"></span></div>
+        <div class="route"><span>在外面</span><span id="route-away"></span></div>
+        <div class="route-actions">
+          <button id="route-check" class="button" type="button">重新检测</button>
+          <button id="route-tailscale" class="button" type="button">打开 Tailscale</button>
+          <button id="route-edit" class="button" type="button">改地址</button>
+        </div>
+        <form id="route-form" class="route-form" hidden>
+          <label>在家的 NAS 地址<input id="edit-home" type="text" inputmode="url" autocapitalize="none" /></label>
+          <label>在外面的 NAS 地址（Tailscale）<input id="edit-away" type="text" inputmode="url" autocapitalize="none" /></label>
+          <button class="button" type="submit">保存地址</button>
+        </form>
+      </section>
       <div class="setting"><span id="library-status"></span><button id="refresh" class="button" type="button">更新曲库</button></div>
       <div class="setting"><span id="account"></span><button id="logout" class="button" type="button">退出登录</button></div>
       <form method="dialog"><button class="button primary">关闭</button></form>

@@ -16,23 +16,23 @@
 
 ## 当前交付
 
-本目录已包含可运行的 Web/PWA、NAS 部署文件、Android WebView 壳、Flutter
-原生客户端源码和自动化测试。完整进度与未验证项见
+本目录已包含可运行的 Web/PWA、NAS 部署文件、安卓 App 源码和自动化测试。
+手机端见 [手机客户端方案](04-手机客户端方案.md)。完整进度与未验证项见
 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
 
 | 目录 | 内容 |
 |---|---|
 | `web/` | 已实现的响应式 Web 播放器 |
 | `deploy/` | Navidrome 与 Web 的 Docker 部署 |
-| `android/` | Flutter 原生客户端源码 |
-| `android-shell/` | 可快速验证 NAS 的原生 WebView 壳 |
+| `android-app/` | 安卓 App：同一套界面，原生后台播放，在家 / Tailscale 自动切换 |
+| `android/` | 早期 Flutter 源码，从未编译，已由 `android-app/` 取代 |
 | `tests/` | 模拟 Subsonic 端到端测试 |
 
 ## 产品边界
 
 | 端 | 首版形态 | 目标 |
 |---|---|---|
-| Android | 原生 Flutter 客户端 | 后台播放、离线缓存、局域网优先 |
+| Android | 安卓 App（`android-app/`） | 后台播放、局域网优先、自动切换 Tailscale |
 | iPhone / iPad | 响应式 Web App | 打开即用、安装到主屏幕、在线播放 |
 | NAS | Docker 容器 | 只读挂载音乐目录，提供 Subsonic API 与 Web UI |
 
@@ -55,17 +55,12 @@
 - Web 端不是完整离线播放器；iOS 首版只承诺在线播放。
 - Aonsoku 的许可证与功能尚未在线核验，获取源码前必须先确认。
 
-**Android 基线：新 Flutter 客户端。**
-
-- 使用`just_audio`和`audio_service`，接入系统媒体通知与锁屏控制。
-- 使用`drift`保存曲库、播放列表和缓存元数据。
-- 先实现 Subsonic 的最小可用子集，不复制服务器管理后台。
-- 离线固定下载与 LRU 缓存放在 Android 版本，Web 端不承担完整离线职责。
+**Android 基线：`android-app/`。** 界面复用 Web 播放器，播放用安卓原生 Media3。
 
 ## 推荐架构
 
 ```text
-Android Flutter ─┐
+Android App ─────┐
                  ├─ Subsonic API ─ Navidrome ─ /share/Music (read-only)
 iOS Safari/Web ──┘        │
                           ├─ SQLite index
@@ -107,11 +102,9 @@ https://music.example.com
 
 ## 尚未验证
 
-- 本机没有 Flutter、JDK 与 Android SDK，原生工程尚未编译成 APK。
+- 安卓 App 只在模拟器里运行过，没有正式签名，没有上真机。
 - 没有你的 QNAP 地址、曲库和 Tailscale 环境，尚未完成真实设备联调。
 - Navidrome、Gonic、Aonsoku 的许可证与最新发布状态尚未在线核验。
-
-因此目前可以立即部署和验证 Web 端；Android 需要先补齐构建工具。
 
 ## 继续开发前必须确认
 
