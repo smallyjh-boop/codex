@@ -1,0 +1,130 @@
+// Which address reaches the NAS right now: the home network when possible,
+// otherwise Tailscale. The same rules as Network.kt and Address.kt on the phone.
+const fs = require("node:fs");
+const os = require("node:os");
+
+const DEFAULT_PORT = 18090;
+const FRESH_MS = 60_000;
+
+// Accepts "192.168.1.10", "nas.tail1234.ts.net" or a full URL; null if it is no address.
+function normalize(input) {
+  const text = input.trim().replace(/\/+$/, "");
+  if (!text || text.endsWith(":")) return null;
+  const typedScheme = text.includes("://");
+  // "tailscale serve" publishes ts.net names over https on the normal port.
+  const serve = !typedScheme && /^[\w.-]+\.ts\.net$/i.test(text);
+  let url;
+  try {
+    url = new URL(typedScheme ? text : `${serve ? "https" : "http"}://${text}`);
+  } catch {
+    return null;
+  }
+  if (!["http:", "https:"].includes(url.protocol) || !/^[\w.-]+$|^\[/.test(url.hostname)) return null;
+  const typedPort = /:\d+$/.test(text.replace(/^\w+:\/\//, "").split("/")[0]);
+  if (!typedPort && !typedScheme && !serve) url.port = String(DEFAULT_PORT);
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+}
+
+const isTailscaleIp = (ip) => {
+  const parts = ip.split(".").map(Number);
+  return parts.length === 4 && parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127;
+};
+
+class Network {
+  constructor(file, fetch, onChange) {
+    this.file = file;
+    this.fetch = fetch;
+    this.onChange = onChange;
+    this.active = null; // "home", "away" or null
+    this.ms = {};
+    this.checkedAt = 0;
+    try {
+      this.addresses = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      this.addresses = { home: "", away: "" };
+    }
+  }
+
+  setAddresses(home, away) {
+    const values = {};
+    for (const [name, text] of Object.entries({ home, away })) {
+      const value = normalize(text);
+      if (value === null && text.trim()) return { error: name };
+      values[name] = value || "";
+    }
+    if (!values.home && !values.away) return { error: "empty" };
+    this.addresses = values;
+    fs.writeFileSync(this.file, JSON.stringify(values));
+    this.active = null;
+    this.ms = {};
+    this.checkedAt = 0;
+    return this.state();
+  }
+
+  state() {
+    const state = { ...this.addresses, active: this.active || "none", tailscale: this.tailscale() };
+    for (const [name, ms] of Object.entries(this.ms)) state[`${name}Ms`] = ms;
+    return state;
+  }
+
+  tailscale() {
+    return Object.values(os.networkInterfaces()).flat().some((address) => isTailscaleIp(address.address));
+  }
+
+  async base() {
+    if (!this.active || Date.now() - this.checkedAt > FRESH_MS) await this.check();
+    if (!this.active) throw new Error("NAS unreachable");
+    return this.addresses[this.active];
+  }
+
+  // Tests both at once; home wins if it answers, even when slower.
+  check() {
+    this.checking = this.checking || this.runCheck().finally(() => (this.checking = null));
+    return this.checking;
+  }
+
+  async runCheck() {
+    const before = this.active;
+    const probes = {};
+    for (const name of ["home", "away"]) if (this.addresses[name]) probes[name] = this.probe(name);
+    const ms = {};
+    let winner = null;
+    for (const [name, probe] of Object.entries(probes)) {
+      ms[name] = await probe;
+      if (!winner && ms[name] >= 0) winner = name;
+    }
+    this.ms = ms;
+    this.active = winner;
+    this.checkedAt = Date.now();
+    if (before !== winner) this.onChange();
+  }
+
+  // Without credentials: a stranger's device that happens to have the same
+  // address must not receive the login token.
+  async probe(name) {
+    const start = Date.now();
+    try {
+      const answer = await this.fetch(`${this.addresses[name]}/rest/ping.view?f=json`, {
+        signal: AbortSignal.timeout(name === "home" ? 1500 : 5000)
+      });
+      return (await answer.text()).includes("subsonic-response") ? Date.now() - start : -1;
+    } catch {
+      return -1;
+    }
+  }
+
+  // Sends a request such as "/rest/ping.view?…", switching address once if the first fails.
+  async request(pathAndQuery, options) {
+    for (let attempt = 0; ; attempt += 1) {
+      const base = await this.base();
+      try {
+        return await this.fetch(base + pathAndQuery, options);
+      } catch (error) {
+        if (options.signal?.aborted || attempt) throw error;
+        this.checkedAt = 0;
+      }
+    }
+  }
+}
+
+module.exports = { Network, normalize, isTailscaleIp };

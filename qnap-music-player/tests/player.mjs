@@ -371,6 +371,103 @@ await Promise.all([
     check("恢复网络后重试即可", true);
   }),
 
+  group("缓存", 4181, { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }, async (t) => {
+    const { page, server } = t;
+    const toast = (text) =>
+      page.waitForFunction((value) => document.querySelector("#toast").textContent.includes(value), text);
+    const downloads = (id) => server.streamRequests.filter((r) => r.id === id).length;
+    await t.login();
+    await t.ready();
+    await t.search("format artist", "3 首");
+    await page.locator("#select-all").tap();
+    check("选中后可以缓存，按钮不撑宽页面", (await page.locator("#save-selection").isVisible()) && (await t.fits()));
+    await page.locator("#save-selection").tap();
+    await toast("已缓存 2 首。1 首没有成功。");
+    check(
+      "浏览器放不了的格式缓存成 mp3",
+      server.streamRequests.filter((r) => r.id === "song-ape").every((r) => r.format === "mp3" && r.maxBitRate === "320")
+    );
+    await t.search("night", "2 首");
+    await page.locator("#select-all").tap();
+    await page.locator("#save-selection").tap();
+    await toast("已缓存 2 首");
+    await page.fill("#search", "");
+    await page.locator("#only-saved").tap();
+    await t.count("4 首");
+    check("只看已缓存的歌，并有标记", (await page.locator("#song-list .saved").count()) === 4);
+
+    await t.search("night", "2 首");
+    server.streamRequests.length = 0;
+    await page.locator("#play-list").tap();
+    await t.playing("Lights");
+    await t.playing("Road");
+    check("已缓存的歌从本机播放，不再下载", server.streamRequests.length === 0, JSON.stringify(server.streamRequests));
+    await page.fill("#search", "");
+    await page.locator("#only-saved").tap();
+    await t.ready();
+
+    await page.waitForFunction(() => navigator.serviceWorker.controller);
+    await page.waitForTimeout(700);
+    await t.context.setOffline(true);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator("#offline-saved").tap();
+    await t.count("4 首");
+    check("断网重开后能只看已缓存", await t.fits());
+    await t.search("lights", "1 首");
+    await page.locator("#song-list .title").tap();
+    await t.playing("Lights");
+    check("断网时能放已缓存的歌", true);
+    await page.fill("#search", "");
+    await page.locator("#only-saved").tap();
+    await t.search("test artist", "3 首");
+    await page.selectOption("#sort", "duration");
+    await page.locator("#song-list .title").filter({ hasText: "Sunrise" }).tap();
+    await page.waitForFunction(() => /先放已缓存|后面没有已缓存/.test(document.querySelector("#toast").textContent));
+    check("断网时没缓存的歌会跳到已缓存的", true);
+    await t.context.setOffline(false);
+    await page.locator("#offline-retry").tap();
+    await page.locator("#offline").waitFor({ state: "hidden" });
+
+    await t.search("lights", "1 首");
+    await page.locator("#select-all").tap();
+    check("选中的都已缓存时按钮变成删除", (await t.text("#save-selection")) === "删除缓存");
+    await page.locator("#save-selection").tap();
+    await toast("已删除 1 首");
+    check("删除后标记消失", (await page.locator("#song-list .saved").count()) === 0);
+
+    // 3,000 songs without a known bitrate look like lossless files.
+    server.streamDelay = 300;
+    await t.search("bulk", "3,000 首");
+    await page.locator("#select-all").tap();
+    await page.locator("#save-selection").tap();
+    await page.locator("#saving").waitFor();
+    check("缓存时显示进度", (await t.text("#saving-text")).includes("/ 3,000 首") && (await t.fits()));
+    await page.locator("#saving-stop").tap();
+    await page.locator("#saving").waitFor({ state: "hidden" });
+    await page.waitForTimeout(500);
+    const after = server.streamRequests.length;
+    await page.waitForTimeout(500);
+    check("可以停止缓存", server.streamRequests.length === after);
+
+    await t.search("bulk", "3,000 首");
+    await page.locator("#select-all").tap();
+    await page.locator("#save-selection").tap();
+    await page.locator("#saving").waitFor();
+    await page.waitForTimeout(400);
+    await page.reload();
+    await page.locator("#saving").waitFor();
+    check("中途关掉页面，下次接着缓存", /\/ 2,9\d\d 首/.test(await t.text("#saving-text")), await t.text("#saving-text"));
+
+    await page.locator("#open-menu").tap();
+    check("设置里显示缓存了多少", /已缓存 \d+ 首 · \d+ MB/.test(await t.text("#saved-status")), await t.text("#saved-status"));
+    await page.locator("#saved-clear").tap();
+    await page.locator("#saved-clear").tap();
+    await toast("本机缓存已删除");
+    await page.locator("#menu .primary").tap();
+    check("删除缓存要点两次确认，删完清零", (await t.text("#saved-status")).includes("还没有") );
+    check("设置页无横向滚动（缓存）", await t.fits());
+  }),
+
   group("安卓 App", 4180, { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }, async (t) => {
     const { page } = t;
     await t.context.addInitScript({ path: new URL("./fake-phone.js", import.meta.url).pathname });
@@ -429,6 +526,21 @@ await Promise.all([
     await page.waitForTimeout(200);
     check("关闭自动播放后只恢复不出声", !(await calls("play")).length);
 
+    await t.search("night", "2 首");
+    await page.locator("#select-all").tap();
+    await page.locator("#save-selection").tap();
+    await page.waitForFunction(() => document.querySelector("#toast").textContent.includes("已缓存 2 首"));
+    const [[songs, rate]] = await calls("save");
+    check("App 里由手机下载缓存", JSON.parse(songs).length === 2 && rate === 320);
+    await page.locator("#select-all").tap();
+    check("App 选中后按钮不撑宽页面", await t.fits());
+    await page.locator("#save-on-watch").tap();
+    await page.waitForFunction(() => document.querySelector("#toast").textContent.includes("已发给手表"));
+    check("App 里可以把选中的歌发到手表", JSON.parse((await calls("saveOnWatch"))[0][0]).length === 2);
+    await page.locator("#only-saved").tap();
+    await t.count("2 首");
+    check("App 里可只看已缓存", (await page.locator("#song-list .saved").count()) === 2);
+
     await page.evaluate(() => window.fakePhone.network({ active: "none" }));
     await page.locator("#offline-tailscale").tap();
     check("连不上时可一键打开 Tailscale", (await calls("openTailscale")).length === 1);
@@ -437,7 +549,7 @@ await Promise.all([
     check("换到 Tailscale 后提示自动消失", (await t.text("#route")) === "Tailscale");
     await page.locator("#open-menu").tap();
     await page.locator("#logout").tap();
-    check("退出时手机也停止并清除账号", (await calls("logout")).length === 1);
+    check("退出时手机也停止并清除账号", (await calls("logout")).length === 1 && (await calls("clearSaved")).length === 1);
   })
 ]);
 

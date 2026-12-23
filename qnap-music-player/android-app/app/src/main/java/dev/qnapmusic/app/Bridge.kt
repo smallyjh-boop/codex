@@ -3,12 +3,15 @@ package dev.qnapmusic.app
 import android.content.Intent
 import android.net.Uri
 import android.webkit.JavascriptInterface
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Everything the screens can ask of the phone. Used by web/native.js. */
 class Bridge(private val activity: MainActivity, private val app: MusicApp) {
     private val engine get() = app.engine
     private val network get() = app.network
+
+    private val watch = WatchLink(app)
 
     private fun onMain(action: () -> Unit) = activity.runOnUiThread(action)
 
@@ -49,12 +52,41 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
     // --- account
 
     @JavascriptInterface
-    fun setAuth(user: String, token: String, salt: String) = engine.setAuth(user, token, salt)
+    fun setAuth(user: String, token: String, salt: String) {
+        app.account.set(user, token, salt)
+        watch.sendAccount()
+    }
 
     @JavascriptInterface
     fun logout() = onMain {
         engine.clear()
-        engine.clearAuth()
+        app.account.clear()
+    }
+
+    // --- songs saved on the phone
+
+    @JavascriptInterface
+    fun saved(): String = app.saved.toJson().toString()
+
+    @JavascriptInterface
+    fun save(songs: String, rate: Int) = app.saved.save(Song.parse(songs), rate)
+
+    @JavascriptInterface
+    fun stopSaving() = app.saved.stop()
+
+    @JavascriptInterface
+    fun removeSaved(ids: String) {
+        val list = JSONArray(ids)
+        app.saved.remove(List(list.length()) { list.getString(it) })
+    }
+
+    @JavascriptInterface
+    fun clearSaved() = app.saved.clear()
+
+    /** The watch downloads the songs itself. Answers with a "watch" event. */
+    @JavascriptInterface
+    fun saveOnWatch(songs: String) = watch.sendSongs(songs) { status ->
+        activity.send(JSONObject().put("type", "watch").put("status", status))
     }
 
     // --- playback

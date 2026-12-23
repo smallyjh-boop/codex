@@ -27,6 +27,7 @@ const mime = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".png": "image/png",
   ".webmanifest": "application/manifest+json"
 };
 
@@ -72,7 +73,7 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0 } = {}) {
   );
   const starred = new Set();
   const scanStatus = { scanning: false, count: songs.length, lastScan: "2026-12-01T00:00:00Z" };
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://127.0.0.1:${port}`);
     if (url.pathname.startsWith("/rest/")) {
       const salt = url.searchParams.get("s") || "";
@@ -129,6 +130,7 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0 } = {}) {
           return res.end(Buffer.alloc(512, 7));
         }
         const audio = wav();
+        if (server.streamDelay) await new Promise((resolve) => setTimeout(resolve, server.streamDelay));
         res.writeHead(200, {
           "Content-Type": "audio/wav",
           "Content-Length": audio.length,

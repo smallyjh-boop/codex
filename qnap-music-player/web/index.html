@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <title>QNAP Music</title>
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="icon.svg" />
+    <link rel="apple-touch-icon" href="icon-180.png" />
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -25,6 +25,7 @@
       <symbol id="i-close" viewBox="0 0 24 24"><path class="line" d="M6 6l12 12M18 6L6 18" /></symbol>
       <symbol id="i-menu" viewBox="0 0 24 24"><path class="line" d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle class="line" cx="16" cy="7" r="2" /><circle class="line" cx="8" cy="17" r="2" /></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle class="line" cx="11" cy="11" r="6" /><path class="line" d="M15.5 15.5 20 20" /></symbol>
+      <symbol id="i-saved" viewBox="0 0 24 24"><path class="line" d="M12 4v11M7.5 11l4.500 4.500 4.500-4.500M5 20h14" /></symbol>
     </svg>
 
     <main id="login-view" class="login" hidden>
@@ -62,6 +63,7 @@
       <div id="offline" class="offline" role="alert" hidden>
         <span id="offline-text"></span>
         <button id="offline-tailscale" class="button" type="button" hidden>打开 Tailscale</button>
+        <button id="offline-saved" class="button" type="button" hidden>只看已缓存</button>
         <button id="offline-retry" class="button" type="button">重试</button>
       </div>
 
@@ -71,6 +73,7 @@
         <button type="button" data-facet="album">专辑</button>
         <button type="button" data-facet="year">年代</button>
         <button type="button" id="only-starred" aria-pressed="false">收藏</button>
+        <button type="button" id="only-saved" aria-pressed="false" aria-label="只看已缓存">缓存</button>
       </nav>
 
       <aside id="facet-panel" class="facets" aria-label="筛选">
@@ -83,6 +86,10 @@
       <div id="scrim" class="scrim" hidden></div>
 
       <section class="songs" aria-label="歌曲">
+        <div id="saving" class="saving" hidden>
+          <span id="saving-text" role="status"></span>
+          <button id="saving-stop" class="button" type="button">停止</button>
+        </div>
         <div id="active-filters" class="chips" hidden></div>
         <div class="toolbar">
           <label class="check select-all"><input id="select-all" type="checkbox" /><span>全选</span></label>
@@ -93,6 +100,8 @@
             <button id="play-next" class="button" type="button" data-selection hidden>下一首播放</button>
             <button id="add-queue" class="button" type="button" data-selection hidden>加入队列</button>
             <button id="star-selection" class="button" type="button" data-selection hidden>收藏</button>
+            <button id="save-selection" class="button" type="button" data-selection hidden>缓存</button>
+            <button id="save-on-watch" class="button" type="button" hidden>发到手表</button>
           </div>
           <select id="sort" aria-label="排序">
             <option value="created">最近添加</option>
@@ -164,6 +173,15 @@
           <option value="128">128k</option>
         </select>
       </label>
+      <label class="setting">缓存音质
+        <select id="save-quality">
+          <option value="0">原始文件（最占空间）</option>
+          <option value="320">320k</option>
+          <option value="192">192k（省空间）</option>
+          <option value="128">128k</option>
+        </select>
+      </label>
+      <div class="setting"><span id="saved-status"></span><button id="saved-clear" class="button" type="button">全部删除</button></div>
       <div id="autoplay-setting" class="setting" hidden><label for="autoplay">打开 App 自动接着播放</label><input id="autoplay" type="checkbox" /></div>
       <section id="network-setting" hidden>
         <div class="route"><span>在家</span><span id="route-home"></span></div>

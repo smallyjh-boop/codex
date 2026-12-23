@@ -11,8 +11,8 @@ android {
         applicationId = "dev.qnapmusic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     // The screens are the web player itself, packed into the app.
@@ -39,9 +39,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core"))
     implementation("androidx.activity:activity-ktx:1.10.1")
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.media3:media3-exoplayer:1.5.1")
-    implementation("androidx.media3:media3-session:1.5.1")
-    testImplementation("junit:junit:4.13.2")
+    implementation("com.google.android.gms:play-services-wearable:19.0.0")
 }

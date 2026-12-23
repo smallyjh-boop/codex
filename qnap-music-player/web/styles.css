@@ -103,11 +103,13 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 .search svg { position: absolute; top: 9px; left: 10px; width: 18px; height: 18px; color: var(--muted); }
 .search input { width: 100%; padding-left: 36px; background: var(--panel); }
 .top .search { margin-right: auto; }
-.offline { grid-area: offline; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--picked); }
-.offline span { flex: 1; }
+.offline { grid-area: offline; flex-wrap: wrap; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--picked); }
+.offline span { flex: 1 1 160px; }
+.saving { display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.saving span { flex: 1; }
 
-.tabs { grid-area: tabs; display: flex; align-items: stretch; padding: 0 6px; background: var(--panel); border-right: 1px solid var(--line); }
-.tabs button { flex: 1 0 auto; padding: 0 7px; text-align: center; color: var(--muted); border-bottom: 2px solid transparent; }
+.tabs { grid-area: tabs; display: flex; align-items: stretch; padding: 0 6px; overflow-x: auto; scrollbar-width: none; background: var(--panel); border-right: 1px solid var(--line); }
+.tabs button { flex: 1 0 auto; padding: 0 5px; text-align: center; color: var(--muted); border-bottom: 2px solid transparent; }
 .tabs button:hover, .tabs .picked { color: var(--text); }
 .tabs button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .facets { grid-area: facets; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
@@ -136,6 +138,7 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 .title { flex: 1; min-width: 0; align-self: stretch; }
 .title b, .title small, .link { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .title b { font-weight: 500; }
+.title .saved { display: inline-block; width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; color: var(--accent); }
 .title small { color: var(--muted); font-size: 12px; }
 .facets .scroll { --row: 38px; }
 #facet-list .title small { margin-top: -2px; }
@@ -197,7 +200,7 @@ dialog form { display: grid; margin-top: 18px; }
 .route-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .route-form { gap: 10px; }
 .route-form label { display: grid; gap: 4px; }
-.toast { position: fixed; z-index: 9; bottom: calc(var(--bar) + 16px); left: 50%; max-width: 90vw; padding: 9px 16px; border-radius: 6px; color: var(--bg); background: var(--text); transform: translateX(-50%); pointer-events: none; }
+.toast { position: fixed; z-index: 9; bottom: calc(var(--bar) + 16px); left: 50%; width: max-content; max-width: 90vw; padding: 9px 16px; border-radius: 6px; color: var(--bg); background: var(--text); transform: translateX(-50%); pointer-events: none; }
 
 @media (min-width: 861px) {
   .scrim { display: none; }

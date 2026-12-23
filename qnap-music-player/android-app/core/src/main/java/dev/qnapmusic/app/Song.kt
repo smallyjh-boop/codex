@@ -17,6 +17,9 @@ data class Song(
     fun needsTranscode(cap: Int): Boolean =
         (type.isNotEmpty() && type !in PLAYABLE) || (cap > 0 && (bitRate == 0 || bitRate > cap))
 
+    fun toRow(): JSONArray =
+        JSONArray().put(id).put(title).put(artist).put(album).put(cover).put(seconds).put(type).put(bitRate)
+
     companion object {
         private val PLAYABLE = setOf(
             "audio/mpeg", "audio/mp3", "audio/flac", "audio/x-flac", "audio/mp4", "audio/m4a", "audio/x-m4a",
@@ -25,13 +28,15 @@ data class Song(
 
         fun parse(json: String): List<Song> {
             val rows = JSONArray(json)
-            return List(rows.length()) { i ->
-                val row = rows.getJSONArray(i)
-                Song(
-                    row.getString(0), row.getString(1), row.getString(2), row.getString(3),
-                    row.getString(4), row.getInt(5), row.getString(6), row.getInt(7)
-                )
-            }
+            return List(rows.length()) { of(rows.getJSONArray(it)) }
         }
+
+        fun of(row: JSONArray) = Song(
+            row.getString(0), row.getString(1), row.getString(2), row.getString(3),
+            row.getString(4), row.getInt(5), row.getString(6), row.getInt(7)
+        )
+
+        fun format(songs: Collection<Song>): String =
+            JSONArray().also { rows -> songs.forEach { rows.put(it.toRow()) } }.toString()
     }
 }

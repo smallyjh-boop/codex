@@ -4,6 +4,7 @@
   const saved = JSON.parse(localStorage.getItem("fake.phone") || "{}");
   const s = { queue: "[]", index: -1, playing: false, position: 0, repeat: "off", serial: 0, ...saved, playing: false };
   const net = { home: "", away: "", active: "none", tailscale: false, ...saved.net };
+  const files = saved.files || {}; // song id -> bytes
   const calls = [];
   const send = (event) => setTimeout(() => window.qnapEvent?.(event));
   const state = () => ({
@@ -11,7 +12,7 @@
     position: s.position, duration: 100, repeat: s.repeat, ready: true
   });
   const changed = () => {
-    localStorage.setItem("fake.phone", JSON.stringify({ ...s, net }));
+    localStorage.setItem("fake.phone", JSON.stringify({ ...s, net, files }));
     send({ type: "state", state: state() });
   };
   const command = (name, action) => (...args) => {
@@ -40,6 +41,19 @@
     seek: command("seek", (position) => (s.position = position)),
     setRepeat: command("setRepeat", (repeat) => (s.repeat = repeat)),
     setQuality: command("setQuality", () => {}),
+    saved: () => JSON.stringify({ songs: files, done: 0, total: 0 }),
+    save: command("save", (songs) => {
+      const list = JSON.parse(songs);
+      list.forEach(([id], i) => {
+        files[id] = 4000000;
+        const last = i + 1 === list.length;
+        send({ type: "saved", id, bytes: 4000000, done: last ? 0 : i + 1, total: last ? 0 : list.length, finished: last && { saved: list.length } });
+      });
+    }),
+    saveOnWatch: command("saveOnWatch", () => send({ type: "watch", status: "sent" })),
+    stopSaving: command("stopSaving", () => {}),
+    removeSaved: command("removeSaved", (ids) => JSON.parse(ids).forEach((id) => delete files[id])),
+    clearSaved: command("clearSaved", () => Object.keys(files).forEach((id) => delete files[id])),
     sync: () => send({ type: "ready", state: state() })
   };
   window.fakePhone = {

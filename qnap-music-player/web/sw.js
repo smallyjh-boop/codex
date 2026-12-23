@@ -1,4 +1,4 @@
-const CACHE_NAME = "qnap-music-shell-v4";
+const CACHE_NAME = "qnap-music-shell-v5";
 const SHELL = [
   "./",
   "./index.html",
@@ -8,8 +8,11 @@ const SHELL = [
   "./library.js",
   "./player.js",
   "./native.js",
+  "./saved.js",
   "./manifest.webmanifest",
-  "./icon.svg"
+  "./icon.svg",
+  "./icon-180.png",
+  "./icon-512.png"
 ];
 
 self.addEventListener("install", (event) => {

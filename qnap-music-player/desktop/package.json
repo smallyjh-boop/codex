@@ -1,0 +1,18 @@
+{
+  "name": "qnap-music",
+  "productName": "QNAP Music",
+  "version": "0.3.0",
+  "description": "Private QNAP music player for the PC",
+  "private": true,
+  "type": "commonjs",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test.cjs",
+    "build": "node build.js"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "45.8.2"
+  }
+}

@@ -107,6 +107,7 @@ export class Library {
     }
     return (song) => {
       if (filters.starred && !song.starred) return false;
+      if (filters.saved && !filters.saved.has(song.id)) return false;
       for (const facet of active) {
         if (!facetValues[facet](song).some((value) => filters[facet].has(value))) return false;
       }

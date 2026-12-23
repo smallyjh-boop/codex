@@ -2,15 +2,25 @@
 // screen off); the page shows it and sends commands. See android-app/.
 
 import { Player } from "./player.js";
+import { Saved } from "./saved.js";
 
 const bridge = window.QnapNative;
 const SHUFFLE_KEY = "qmp.shuffle";
 
-export const phoneApp = bridge && {
-  network: () => JSON.parse(bridge.network()),
-  setAddresses: (home, away) => JSON.parse(bridge.setAddresses(home, away)),
-  recheck: () => bridge.recheck(),
-  openTailscale: () => bridge.openTailscale()
+const app = (host) => ({
+  network: () => JSON.parse(host.network()),
+  setAddresses: (home, away) => JSON.parse(host.setAddresses(home, away)),
+  recheck: () => host.recheck(),
+  openTailscale: () => host.openTailscale()
+});
+
+export const phoneApp = bridge && app(bridge);
+
+// The PC app (see desktop/) also knows two NAS addresses, but the page itself
+// plays the music, as in a browser.
+export const pcApp = window.QnapDesktop && {
+  ...app(window.QnapDesktop),
+  onNetwork: (listener) => window.QnapDesktop.onNetwork((network) => listener(JSON.parse(network)))
 };
 
 // Same order as Song.kt.
@@ -144,6 +154,12 @@ export class NativePlayer extends Player {
       }
     } else if (event.type === "failed") {
       this.emit("failed", { song: { title: event.title }, skip: event.skip });
+    } else if (event.type === "unreachable") {
+      this.emit("unreachable", { skip: event.skip });
+    } else if (event.type === "saved") {
+      this.saved?.receive(event);
+    } else if (event.type === "watch") {
+      this.saved?.emit("watch", event.status);
     } else if (event.type === "network") {
       this.emit("network", event.network);
     }
@@ -161,4 +177,57 @@ export class NativePlayer extends Player {
   report() {}
   describe() {}
   bindMediaKeys() {}
+}
+
+// Songs saved as files by the Android app, which also downloads them with the
+// page closed.
+export class SavedOnPhone extends Saved {
+  async open() {
+    this.read();
+  }
+
+  read() {
+    const { songs, done, total } = JSON.parse(bridge.saved());
+    this.sizes = new Map(Object.entries(songs));
+    this.bytes = [...this.sizes.values()].reduce((sum, bytes) => sum + bytes, 0);
+    Object.assign(this, { done, total });
+    this.emit("change");
+    this.emit("progress");
+  }
+
+  add(songs, rate) {
+    bridge.save(JSON.stringify(songs.filter((song) => !this.has(song.id)).map(toNative)), rate);
+  }
+
+  // Songs for the watch are downloaded by the watch itself.
+  addOnWatch(songs) {
+    bridge.saveOnWatch(JSON.stringify(songs.map(toNative)));
+  }
+
+  stop() {
+    bridge.stopSaving();
+  }
+
+  async remove(ids) {
+    bridge.removeSaved(JSON.stringify(ids));
+    this.read();
+  }
+
+  async clear() {
+    bridge.clearSaved();
+    this.read();
+  }
+
+  receive({ id, bytes, done, total, finished }) {
+    if (id) {
+      this.note(id, bytes);
+      this.emit("change");
+    }
+    Object.assign(this, { done, total });
+    this.emit("progress");
+    if (finished) this.emit("finished", finished);
+  }
+
+  // The phone picks the saved copy itself.
+  prepare() {}
 }

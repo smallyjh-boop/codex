@@ -66,6 +66,8 @@ class MainActivity : ComponentActivity() {
         web.addJavascriptInterface(Bridge(this, app), "QnapNative")
         web.webViewClient = Pages()
         app.engine.onEvent = ::send
+        app.saved.listeners.add(saving)
+        app.saved.resume()
         val version = Regex("Chrome/(\\d+)").find(web.settings.userAgentString)?.groupValues?.get(1)?.toInt()
         if (version != null && version < OLDEST_WEBVIEW) {
             // The page would stay blank, so say why.
@@ -97,9 +99,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         app.engine.onEvent = null
+        app.saved.listeners.remove(saving)
         controller?.let(MediaController::releaseFuture)
         web.destroy()
         super.onDestroy()
+    }
+
+    private val saving = object : SavedSongs.Listener {
+        override fun onSaved(id: String?) = progress { if (id != null) put("id", id).put("bytes", app.saved.size(id)) }
+
+        override fun onFinished(result: SavedSongs.Result) = progress {
+            put(
+                "finished",
+                JSONObject().put("saved", result.saved).put("failed", result.failed)
+                    .put("problem", result.problem).put("stopped", result.stopped)
+            )
+        }
+
+        private fun progress(fill: JSONObject.() -> Unit) = send(
+            JSONObject().put("type", "saved").put("done", app.saved.done).put("total", app.saved.total).apply(fill)
+        )
     }
 
     fun send(event: JSONObject) = runOnUiThread {
@@ -156,7 +175,7 @@ class MainActivity : ComponentActivity() {
         const val OLDEST_WEBVIEW = 84
         val TYPES = mapOf(
             "html" to "text/html", "js" to "text/javascript", "css" to "text/css",
-            "svg" to "image/svg+xml", "webmanifest" to "application/manifest+json"
+            "svg" to "image/svg+xml", "png" to "image/png", "webmanifest" to "application/manifest+json"
         )
     }
 }

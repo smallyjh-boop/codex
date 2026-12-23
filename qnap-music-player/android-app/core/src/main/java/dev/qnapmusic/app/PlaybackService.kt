@@ -31,7 +31,7 @@ class PlaybackService : MediaSessionService() {
             .setBitmapLoader(CacheBitmapLoader(images))
             .setSessionActivity(
                 PendingIntent.getActivity(
-                    this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+                    this, 0, packageManager.getLaunchIntentForPackage(packageName), PendingIntent.FLAG_IMMUTABLE
                 )
             )
             .build()

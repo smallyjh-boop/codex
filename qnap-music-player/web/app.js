@@ -1,17 +1,22 @@
 import { SubsonicClient, SubsonicError, md5 } from "./api.js";
 import { FACETS, Library, cache, downloadSongs } from "./library.js";
 import { Player } from "./player.js";
-import { NativePlayer, phoneApp } from "./native.js";
+import { NativePlayer, SavedOnPhone, pcApp, phoneApp } from "./native.js";
+import { SavedInBrowser, estimateBytes } from "./saved.js";
 
 const $ = (id) => document.getElementById(id);
 const SESSION_KEY = "qmp.session";
 const QUALITY_KEY = "qmp.quality";
 const VOLUME_KEY = "qmp.volume";
 const AUTOPLAY_KEY = "qmp.autoplay";
+const SAVE_QUALITY_KEY = "qmp.saveQuality";
+const BIG_SAVE = 2e9; // bytes; more than this needs a second tap
 const phone = window.matchMedia("(max-width: 860px)");
 
 const library = new Library();
 const player = phoneApp ? new NativePlayer() : new Player($("audio"));
+const saved = (player.saved = phoneApp ? new SavedOnPhone() : new SavedInBrowser(player));
+const installed = phoneApp || pcApp; // knows two NAS addresses
 
 const emptyFilters = () => ({
   artist: new Set(),
@@ -19,6 +24,7 @@ const emptyFilters = () => ({
   album: new Set(),
   year: new Set(),
   starred: false,
+  saved: null,
   text: ""
 });
 
@@ -46,6 +52,9 @@ function formatTime(seconds) {
   const total = Math.max(0, Math.floor(seconds || 0));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
+
+const formatSize = (bytes) =>
+  bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.ceil(bytes / 1e6)} MB`;
 
 function toast(message) {
   $("toast").textContent = message;
@@ -120,6 +129,8 @@ class VirtualList {
 
 // --- song list
 
+const savedMark = '<svg class="saved" role="img" aria-label="已缓存"><use href="#i-saved" /></svg>';
+
 const songList = new VirtualList($("song-list"), (song, i, top) => {
   const selected = state.selected.has(song.id);
   const current = player.current?.id === song.id;
@@ -129,7 +140,7 @@ const songList = new VirtualList($("song-list"), (song, i, top) => {
       : "";
   return `<div class="row song${selected ? " selected" : ""}${current ? " current" : ""}" data-i="${i}" style="top:${top}px">
     <label class="tick"><input type="checkbox" data-act="tick" ${selected ? "checked" : ""} aria-label="选择 ${escapeHtml(song.title)}" /></label>
-    <button type="button" class="title" data-act="play"><b>${escapeHtml(song.title)}</b><small>${escapeHtml([song.artist, song.album].filter(Boolean).join(" · "))}</small></button>
+    <button type="button" class="title" data-act="play"><b>${saved.has(song.id) ? savedMark : ""}${escapeHtml(song.title)}</b><small>${escapeHtml([song.artist, song.album].filter(Boolean).join(" · "))}</small></button>
     <span class="wide">${link("artist", song.artists[0] || "", song.artist)}</span>
     <span class="wide">${link("album", song.albumId, song.album)}</span>
     <span class="wide">${link("genre", song.genres[0] || "", song.genres.join("、"))}</span>
@@ -186,12 +197,20 @@ function renderToolbar() {
   $("shuffle-list").querySelector("span").textContent = picked ? "随机所选" : "随机播放";
   $("play-list").disabled = $("shuffle-list").disabled = !total && !picked;
   document.querySelectorAll("[data-selection]").forEach((button) => (button.hidden = !picked));
+  $("save-on-watch").hidden = !picked || !phoneApp;
+  $("save-selection").textContent = selectionSaved() ? "删除缓存" : "缓存";
   document.querySelector(".toolbar").classList.toggle("picking", picked > 0);
   $("sort").value = state.sort;
   document.querySelectorAll("[data-sort]").forEach((button) => {
     const active = button.dataset.sort === state.sort;
     button.dataset.direction = active ? (state.descending ? "down" : "up") : "";
   });
+}
+
+function selectionSaved() {
+  if (!state.selected.size) return false;
+  for (const id of state.selected) if (!saved.has(id)) return false;
+  return true;
 }
 
 function toggleAll() {
@@ -267,6 +286,7 @@ function renderFacets({ keepScroll = true } = {}) {
     button.setAttribute("aria-pressed", String(name === state.facet && (!phone.matches || panelOpen())));
   });
   $("only-starred").setAttribute("aria-pressed", String(state.filters.starred));
+  $("only-saved").setAttribute("aria-pressed", String(Boolean(state.filters.saved)));
   if (phone.matches && !panelOpen()) return; // drawn when opened
   const query = $("facet-search").value.trim().toLowerCase();
   let entries = library.facet(state.facet, state.filters);
@@ -312,6 +332,117 @@ function renderFilters() {
   $("active-filters").innerHTML = chips.join("");
 }
 
+// --- songs saved on this device
+
+let bigSave = ""; // the large selection that was already warned about
+
+function saveSelection() {
+  const songs = targetSongs();
+  if (selectionSaved()) {
+    removeSaved(songs);
+    return;
+  }
+  const rate = Number($("save-quality").value);
+  const bytes = estimateBytes(songs.filter((song) => !saved.has(song.id)), rate);
+  const key = `${songs.length}|${rate}|${Math.round(bytes)}`;
+  if (bytes > BIG_SAVE && bigSave !== key) {
+    bigSave = key;
+    toast(`这些歌大约要 ${formatSize(bytes)}，再点一次“缓存”就开始。`);
+    return;
+  }
+  bigSave = "";
+  saved.add(songs, rate);
+  clearSelection();
+}
+
+async function removeSaved(songs) {
+  try {
+    await saved.remove(songs.map((song) => song.id));
+    toast(`已删除 ${number(songs.length)} 首的缓存`);
+    clearSelection();
+  } catch {
+    toast("删除缓存失败。");
+  }
+}
+
+function showSaving() {
+  $("saving").hidden = !saved.total;
+  $("saving-text").textContent = `正在缓存 ${number(saved.done)} / ${number(saved.total)} 首`;
+}
+
+function renderSaved() {
+  $("offline-saved").hidden = !saved.size;
+  $("saved-status").textContent = saved.size ? `已缓存 ${number(saved.size)} 首 · ${formatSize(saved.bytes)}` : "还没有缓存歌曲";
+  $("saved-clear").hidden = !saved.size;
+  $("saved-clear").textContent = "全部删除";
+  $("logout").textContent = saved.size ? "退出并删除缓存" : "退出登录";
+}
+
+function bindSaved() {
+  $("save-quality").value = localStorage.getItem(SAVE_QUALITY_KEY) || "320";
+  $("save-quality").addEventListener("change", () => localStorage.setItem(SAVE_QUALITY_KEY, $("save-quality").value));
+  $("save-selection").addEventListener("click", saveSelection);
+  $("save-on-watch").addEventListener("click", () => {
+    saved.addOnWatch(targetSongs());
+    clearSelection();
+  });
+  saved.addEventListener("watch", ({ detail }) =>
+    toast(
+      {
+        sent: "已发给手表，手表会自己下载。",
+        missing: "没有找到装了 QNAP Music 的手表。",
+        failed: "没有发到手表，请再试一次。"
+      }[detail]
+    )
+  );
+  $("saving-stop").addEventListener("click", () => saved.stop());
+  $("saved-clear").addEventListener("click", async () => {
+    if ($("saved-clear").textContent === "全部删除") {
+      $("saved-clear").textContent = "确定删除";
+      return;
+    }
+    await saved.clear();
+    renderSaved();
+    toast("本机缓存已删除，NAS 上的歌还在。");
+  });
+  const onlySaved = (on) => {
+    state.filters.saved = on ? saved : null;
+    refreshView();
+  };
+  $("only-saved").addEventListener("click", () => onlySaved(!state.filters.saved));
+  $("offline-saved").addEventListener("click", () => onlySaved(true));
+
+  // Many songs may finish within a second; draw once.
+  let drawing;
+  saved.addEventListener("change", () => {
+    clearTimeout(drawing);
+    drawing = setTimeout(() => {
+      if (state.filters.saved) refreshView({ keepScroll: true });
+      else {
+        songList.draw(true);
+        renderToolbar();
+      }
+      renderSaved();
+    }, 100);
+  });
+  saved.addEventListener("progress", showSaving);
+  saved.addEventListener("finished", ({ detail }) => {
+    const done = detail.saved ? `已缓存 ${number(detail.saved)} 首。` : "";
+    const problem = detail.stopped
+      ? "已停止。"
+      : detail.problem === "space"
+        ? "本机空间不够，后面的没有缓存。"
+        : detail.problem === "network"
+          ? "连不上 NAS，下次打开会接着缓存。"
+          : detail.problem === "storage"
+            ? "这个浏览器不允许保存（可能是无痕模式）。"
+            : detail.failed
+              ? `${number(detail.failed)} 首没有成功。`
+              : "";
+    toast(done + problem);
+  });
+}
+
 // --- player bar and queue
 
 function renderPlayer() {
@@ -332,6 +463,11 @@ function renderPlayer() {
   }
   document.title = `${song.title} · ${song.artist}`;
 }
+
+// The cover comes from the NAS; without it the app's icon stands in.
+$("player-cover").addEventListener("error", () => {
+  if (!$("player-cover").src.endsWith("icon.svg")) $("player-cover").src = "icon.svg";
+});
 
 function renderControls() {
   $("play").innerHTML = icon(player.playing ? "pause" : "play");
@@ -381,6 +517,10 @@ function bindPlayer() {
       rememberPosition();
     });
   }
+  player.addEventListener("unreachable", ({ detail }) => {
+    showOffline(true);
+    toast(detail.skip ? "连不上 NAS，先放已缓存的歌。" : "连不上 NAS，后面没有已缓存的歌。");
+  });
   player.addEventListener("blocked", () => toast("浏览器阻止了自动播放，请点播放按钮。"));
   player.addEventListener("failed", ({ detail }) =>
     toast(`《${detail.song.title}》播放失败${detail.skip ? "，已跳到下一首" : ""}。`)
@@ -451,11 +591,11 @@ async function loadLibrary({ force = false } = {}) {
   $("refresh").disabled = true;
   try {
     if (!library.songs.length) {
-      const saved = await cache.read(cacheKey());
+      const known = await cache.read(cacheKey());
       if (client !== state.client) return;
-      if (saved?.songs?.length) {
-        library.stamp = saved.stamp;
-        library.setSongs(saved.songs);
+      if (known?.songs?.length) {
+        library.stamp = known.stamp;
+        library.setSongs(known.songs);
         state.loading = false;
         refreshView();
         state.loading = true;
@@ -505,9 +645,9 @@ async function loadLibrary({ force = false } = {}) {
 function showOffline(offline) {
   $("offline").hidden = !offline;
   if (!offline) return;
-  const { tailscale, away } = phoneApp?.network() || {};
-  $("offline-tailscale").hidden = !phoneApp || tailscale;
-  $("offline-text").textContent = !phoneApp
+  const { tailscale, away } = installed?.network() || {};
+  $("offline-tailscale").hidden = !installed || tailscale;
+  $("offline-text").textContent = !installed
     ? "连不上 NAS。在外面请先打开 Tailscale。"
     : !away
       ? "连不上 NAS。在外面用，请在设置里填 Tailscale 地址。"
@@ -538,10 +678,11 @@ function rememberPosition() {
 
 async function restoreQueue() {
   const client = state.client;
-  const saved = await cache.read(queueKey());
-  if (!saved?.queue?.length || client !== state.client || player.current) return;
+  const last = await cache.read(queueKey());
+  if (!last?.queue?.length || client !== state.client || player.current) return;
   const [id, position] = JSON.parse(localStorage.getItem(POSITION_KEY) || "[]");
-  player.restore({ ...saved, position: saved.queue[saved.index]?.id === id ? position : 0 });
+  player.restore({ ...last, position: last.queue[last.index]?.id === id ? position : 0 });
+  if (pcApp && localStorage.getItem(AUTOPLAY_KEY) !== "off") player.start();
 }
 
 // Asks the server to rescan (administrators only), then reloads the list.
@@ -583,7 +724,8 @@ function enter(client) {
   $("password").value = "";
   loadLibrary();
   if (phoneApp) player.resume({ autoplay: localStorage.getItem(AUTOPLAY_KEY) !== "off" });
-  else restoreQueue();
+  // Known first, so a restored song plays from this device.
+  saved.open(client).then(() => phoneApp || client !== state.client || restoreQueue());
 }
 
 function showLogin(message = "") {
@@ -598,8 +740,8 @@ async function login(event) {
   $("login-error").hidden = true;
   $("login-submit").disabled = true;
   try {
-    if (phoneApp) saveAddresses($("address-home").value, $("address-away").value);
-    const server = phoneApp ? window.location.origin : $("server-url").value.trim() || window.location.origin;
+    if (installed) saveAddresses($("address-home").value, $("address-away").value);
+    const server = installed ? window.location.origin : $("server-url").value.trim() || window.location.origin;
     const username = $("username").value.trim();
     const client = new SubsonicClient({ baseUrl: server, username, password: $("password").value });
     localStorage.setItem("qmp.server", server);
@@ -622,7 +764,7 @@ async function login(event) {
 }
 
 function saveAddresses(home, away) {
-  const { error } = phoneApp.setAddresses(home, away);
+  const { error } = installed.setAddresses(home, away);
   if (error === "empty") throw new Error("请至少填一个 NAS 地址。");
   if (error) throw new Error(`${error === "home" ? "在家" : "在外面"}的地址不对，例如 192.168.1.10。`);
 }
@@ -655,6 +797,7 @@ function logout() {
   library.setSongs([]);
   library.stamp = "";
   cache.clear();
+  saved.clear();
   openPanel(false);
   showLogin();
   $("password").focus();
@@ -769,6 +912,7 @@ function bindMenu() {
   $("open-menu").addEventListener("click", () => {
     $("library-status").textContent = `共 ${number(library.songs.length)} 首歌曲`;
     $("account").textContent = state.client.username;
+    renderSaved();
     $("menu").showModal();
   });
   $("refresh").addEventListener("click", refreshLibrary);
@@ -785,14 +929,14 @@ function goBack() {
   return true;
 }
 
-// Parts that exist only in the phone app: two NAS addresses and auto-play.
-function bindPhoneApp() {
-  if (!phoneApp) return;
+// Parts that exist only in the phone and PC apps: two NAS addresses and auto-play.
+function bindInstalled() {
+  if (!installed) return;
   for (const id of ["nas-addresses", "autoplay-setting", "network-setting"]) $(id).hidden = false;
   $("web-address").hidden = true;
-  $("volume").hidden = true; // the phone's own volume keys
+  $("volume").hidden = Boolean(phoneApp); // the phone's own volume keys
 
-  const render = (network = phoneApp.network()) => {
+  const render = (network) => {
     const text = (address, ms, name) =>
       !address ? "没有填" : `${network.active === name ? "使用中 · " : ""}${ms >= 0 ? `${ms} 毫秒` : ms === undefined ? "检测中" : "连不上"}`;
     $("route-home").textContent = text(network.home, network.homeMs, "home");
@@ -800,10 +944,17 @@ function bindPhoneApp() {
     $("route").hidden = false;
     $("route").textContent = { home: "在家", away: "Tailscale", none: "未连接" }[network.active];
   };
-  const network = phoneApp.network();
+  const network = installed.network();
   $("address-home").value = $("edit-home").value = network.home;
   $("address-away").value = $("edit-away").value = network.away;
   render(network);
+  if (pcApp) {
+    player.away = network.active === "away";
+    pcApp.onNetwork((now) => {
+      player.away = now.active === "away";
+      player.emit("network", now);
+    });
+  }
   player.addEventListener("network", ({ detail }) => {
     render(detail);
     if (!state.client) return;
@@ -817,17 +968,17 @@ function bindPhoneApp() {
   );
   $("route-check").addEventListener("click", () => {
     $("route-home").textContent = $("route-away").textContent = "检测中";
-    phoneApp.recheck();
+    installed.recheck();
   });
-  $("route-tailscale").addEventListener("click", () => phoneApp.openTailscale());
-  $("offline-tailscale").addEventListener("click", () => phoneApp.openTailscale());
+  $("route-tailscale").addEventListener("click", () => installed.openTailscale());
+  $("offline-tailscale").addEventListener("click", () => installed.openTailscale());
   $("route-edit").addEventListener("click", () => ($("route-form").hidden = !$("route-form").hidden));
   $("route-form").addEventListener("submit", (event) => {
     event.preventDefault();
     try {
       saveAddresses($("edit-home").value, $("edit-away").value);
       $("route-form").hidden = true;
-      phoneApp.recheck();
+      installed.recheck();
     } catch (error) {
       toast(error.message);
     }
@@ -864,7 +1015,8 @@ bindPlayer();
 bindList();
 bindFacets();
 bindMenu();
-bindPhoneApp();
+bindSaved();
+bindInstalled();
 bindKeys();
 $("offline-retry").addEventListener("click", () => loadLibrary());
 
@@ -872,7 +1024,7 @@ const session = savedSession();
 if (session) resume(session);
 else showLogin();
 
-if (!phoneApp && "serviceWorker" in navigator && window.isSecureContext) {
+if (!installed && "serviceWorker" in navigator && window.isSecureContext) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 if (md5("a") !== "0cc175b9c0f1b6a831c399e269772661") console.error("MD5 self-test failed");

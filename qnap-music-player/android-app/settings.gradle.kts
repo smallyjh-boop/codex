@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "QnapMusic"
-include(":app")
+include(":core", ":app", ":wear")
