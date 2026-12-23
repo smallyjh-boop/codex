@@ -25,11 +25,7 @@ const playlists = new Playlists();
 const installed = phoneApp || pcApp; // knows two NAS addresses
 
 const emptyFilters = () => ({
-  artist: new Set(),
-  genre: new Set(),
-  album: new Set(),
-  year: new Set(),
-  folder: new Set(),
+  ...Object.fromEntries(FACETS.map((name) => [name, new Set()])),
   list: null, // a playlist or suggestion: { name, songs, ids, playlist }
   starred: false,
   saved: null,
@@ -41,7 +37,10 @@ const state = {
   filters: emptyFilters(),
   sort: "created",
   descending: false,
-  facet: "artist",
+  facet: "sorts",
+  letter: "",
+  tidy: null, // what the server says about tidying the library
+  admin: false,
   view: [], // songs currently listed
   picking: false, // choosing several songs; nothing is selected otherwise
   facetPicking: false,
@@ -245,6 +244,7 @@ function renderToolbar() {
   $("take-from-list").hidden = !picked || !list?.playlist || list.playlist.readonly;
   $("save-as-list").hidden = !list || Boolean(list.playlist) || picked > 0;
   $("sort").querySelector('[value="list"]').hidden = !list;
+  $("edit-selection").hidden = !picked || !state.admin || !state.tidy;
   $("save-on-watch").hidden = !picked || !phoneApp;
   $("save-selection").textContent = selectionSaved() ? "删除缓存" : "缓存";
   document.querySelector(".toolbar").classList.toggle("picking", picked > 0);
@@ -316,10 +316,11 @@ async function star(songs, starred) {
 
 // --- categories
 
-const facetNames = { artist: "歌手", genre: "类型", album: "专辑", year: "年代", folder: "目录" };
+const facetNames = { sorts: "分类", kind: "内容", language: "语种", genre: "风格", year: "年代", artist: "歌手", album: "专辑", folder: "目录" };
+const SORTS = ["kind", "language", "genre", "year"]; // short enough to show whole
 
 const facetList = new VirtualList($("facet-list"), (entry, i, top) => {
-  const active = state.filters[state.facet].has(entry.value);
+  const active = state.filters[state.facet]?.has(entry.value); // no such filter while the short categories show
   return `<div class="row${active ? " selected" : ""}" data-i="${i}" style="top:${top}px">
     ${tickMark(active, `同时选择 ${entry.label}`)}
     <button type="button" class="title" data-act="only"><b>${escapeHtml(entry.label)}</b>${entry.detail ? `<small>${escapeHtml(entry.detail)}</small>` : ""}</button>
@@ -330,7 +331,7 @@ const facetList = new VirtualList($("facet-list"), (entry, i, top) => {
 function renderFacets({ keepScroll = true } = {}) {
   document.querySelectorAll("#facet-tabs [data-facet]").forEach((button) => {
     const name = button.dataset.facet;
-    const picked = state.filters[name].size;
+    const picked = (name === "sorts" ? SORTS : [name]).reduce((sum, item) => sum + state.filters[item].size, 0);
     button.textContent = picked ? `${facetNames[name]} ${picked}` : facetNames[name];
     button.classList.toggle("picked", picked > 0);
     button.setAttribute("aria-pressed", String(name === state.facet && (!phone.matches || panelOpen())));
@@ -338,6 +339,16 @@ function renderFacets({ keepScroll = true } = {}) {
   $("only-starred").setAttribute("aria-pressed", String(state.filters.starred));
   $("only-saved").setAttribute("aria-pressed", String(Boolean(state.filters.saved)));
   if (phone.matches && !panelOpen()) return; // drawn when opened
+  const sorts = state.facet === "sorts";
+  $("facet-panel").classList.toggle("sorting", sorts);
+  $("sorts").hidden = !sorts;
+  $("facet-list").hidden = sorts;
+  $("letters").hidden = state.facet !== "artist";
+  $("facet-done").textContent = `看 ${number(state.view.length)} 首`;
+  if (sorts) {
+    renderSorts();
+    return;
+  }
   const query = $("facet-search").value.trim().toLowerCase();
   let entries = library.facet(state.facet, state.filters);
   if (query) {
@@ -345,8 +356,34 @@ function renderFacets({ keepScroll = true } = {}) {
   }
   $("facet-search").placeholder = `查找${facetNames[state.facet]}`;
   $("facet-search").setAttribute("aria-label", `查找${facetNames[state.facet]}`);
-  $("facet-done").textContent = `看 ${number(state.view.length)} 首`;
+  if (state.facet === "artist") {
+    const letters = new Set(entries.map((entry) => library.letter(entry.label)));
+    if (!letters.has(state.letter)) state.letter = "";
+    $("letters").innerHTML = [...letters]
+      .sort()
+      .map((letter) => `<button type="button" data-letter="${letter}" aria-pressed="${letter === state.letter}">${letter}</button>`)
+      .join("");
+    if (state.letter) entries = entries.filter((entry) => library.letter(entry.label) === state.letter);
+  }
   facetList.show(entries, { keepScroll });
+}
+
+const wide = new Set(); // categories shown with all their choices
+function renderSorts() {
+  const { filters } = state;
+  const any = filters.list || filters.starred || filters.saved || filters.text.trim();
+  $("sorts").innerHTML = SORTS.map((name) => {
+    const entries = library.facet(name, filters).filter((entry) => entry.value || name !== "year");
+    entries.sort((a, b) => !a.value - !b.value); // "未分类" last
+    if (entries.length < 2 && !filters[name].size) return "";
+    const shown = wide.has(name) ? entries : entries.filter((entry, i) => i < 13 || filters[name].has(entry.value));
+    const chips = shown.map((entry) => {
+      const on = filters[name].has(entry.value) || (name === "kind" && !any && !filters.kind.size && entry.value === "歌曲");
+      return `<button type="button" data-facet="${name}" data-value="${escapeHtml(entry.value)}" aria-pressed="${on}">${escapeHtml(entry.label)}<small>${number(entry.count)}</small></button>`;
+    });
+    if (shown.length < entries.length) chips.push(`<button type="button" class="link" data-more="${name}">全部 ${entries.length} 个</button>`);
+    return `<h3>${facetNames[name]}</h3><div>${chips.join("")}</div>`;
+  }).join("") || '<p class="hint">这些歌都在同一个分类里。</p>';
 }
 
 const panelOpen = () => $("facet-panel").classList.contains("open");
@@ -809,6 +846,8 @@ async function saveLibrary() {
   if (state.client) await cache.write(cacheKey(), { songs: library.songs, stamp: library.stamp });
 }
 
+let tidying;
+
 // Shows the cached list at once, then updates it if the server rescanned.
 async function loadLibrary({ force = false } = {}) {
   if (state.loading) return;
@@ -834,7 +873,9 @@ async function loadLibrary({ force = false } = {}) {
     const [status, server] = await Promise.all([client.scanStatus(), client.serverStatus()]);
     showFolders(server);
     // Once a day everything is read again, for play counts from other devices.
-    const stamp = `2|${status.count}|${status.lastScan}|${server?.tracks || 0}|${server?.hidden.length || 0}|${new Date().toDateString()}`;
+    state.admin = Boolean(server?.admin);
+    showTidy(server?.tidy);
+    const stamp = `3|${server?.tidy?.version || ""}|${status.count}|${status.lastScan}|${server?.tracks || 0}|${server?.hidden.length || 0}|${new Date().toDateString()}`;
     if (force || !library.songs.length || stamp !== library.stamp) {
       const songs = await downloadSongs(client, status.count, (loaded, total, firstPage) => {
         if (client !== state.client) return;
@@ -872,6 +913,8 @@ async function loadLibrary({ force = false } = {}) {
       refreshView({ keepScroll: true });
       renderPlayer();
       if ($("offline").hidden && library.songs.length) syncPlaylists();
+      clearTimeout(tidying);
+      if (state.tidy?.busy) tidying = setTimeout(loadLibrary, 4000); // better names are on their way
       home.render();
     }
   }
@@ -1044,6 +1087,85 @@ function bindAccounts() {
 }
 
 // The folders are set on the NAS, in the .env file.
+function showTidy(tidy) {
+  state.tidy = tidy || null;
+  const { songs, named, nameless, doubles } = tidy?.report || {};
+  $("tidy-status").hidden = !songs;
+  $("doubles-setting").hidden = !doubles;
+  if (songs) {
+    $("tidy-status").textContent =
+      `曲库整理：从文件名认出 ${number(named)} 首的歌手，还有 ${number(nameless)} 首不知道歌手` + (doubles ? `，重复 ${number(doubles)} 首。` : "。");
+  }
+}
+
+// Correcting what the tidying got wrong; for the administrator.
+let editing = [];
+let before = {};
+const editValues = () => ({
+  title: $("edit-song").value.trim(),
+  artist: $("edit-artist").value.trim(),
+  album: $("edit-album").value.trim(),
+  style: $("edit-style").value,
+  language: $("edit-language").value,
+  kind: $("edit-kind").value
+});
+function openEdit() {
+  editing = targetSongs();
+  const [song] = editing;
+  const one = editing.length === 1;
+  const same = (value) => (editing.every((item) => value(item) === value(song)) ? value(song) : "");
+  $("edit-title").textContent = one ? "改歌曲信息" : `改 ${number(editing.length)} 首歌的信息`;
+  $("edit-name").hidden = !one;
+  $("edit-song").value = one ? song.title : "";
+  $("edit-artist").value = same((item) => item.artists.join(" & "));
+  $("edit-album").value = same((item) => item.album);
+  const fill = (id, list, value) => {
+    $(id).innerHTML = ["", ...list].map((name) => `<option value="${name}">${name || "不改"}</option>`).join("");
+    $(id).value = value;
+  };
+  fill("edit-style", state.tidy.styles, same((item) => item.genres[0] || ""));
+  fill("edit-language", state.tidy.languages, same((item) => item.language));
+  fill("edit-kind", state.tidy.kinds, same((item) => item.kind));
+  before = editValues();
+  $("edit-dialog").showModal();
+}
+
+async function saveEdit(values) {
+  const buttons = $("edit-dialog").querySelectorAll("button");
+  buttons.forEach((button) => (button.disabled = true));
+  try {
+    await state.client.editSongs(editing.map((song) => song.id), values);
+    $("edit-dialog").close();
+    clearSelection();
+    await loadLibrary({ force: true });
+    toast("已改好");
+  } catch (error) {
+    toast(errorMessage(error));
+  } finally {
+    buttons.forEach((button) => (button.disabled = false));
+  }
+}
+
+function bindEdit() {
+  $("edit-selection").addEventListener("click", openEdit);
+  $("edit-cancel").addEventListener("click", () => $("edit-dialog").close());
+  $("edit-reset").addEventListener("click", () => saveEdit({ reset: true }));
+  $("edit-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    // Only what was changed is fixed by hand; the rest keeps improving by itself.
+    const changed = Object.entries(editValues()).filter(([key, value]) => value && value !== before[key]);
+    if (changed.length) saveEdit(Object.fromEntries(changed));
+    else $("edit-dialog").close();
+  });
+  library.hideDoubles = localStorage.getItem("qmp.doubles") !== "show";
+  $("hide-doubles").checked = library.hideDoubles;
+  $("hide-doubles").addEventListener("change", () => {
+    library.hideDoubles = $("hide-doubles").checked;
+    localStorage.setItem("qmp.doubles", library.hideDoubles ? "hide" : "show");
+    refreshView();
+  });
+}
+
 function showFolders(server) {
   $("folders-status").hidden = !server?.folders.length;
   if (!server?.folders.length) return;
@@ -1164,9 +1286,10 @@ function bindList() {
     else if (action === "play") player.play(state.view, index);
     else if (action === "star") star([state.view[index]], !state.view[index].starred);
     else {
-      state.facet = control.dataset.facet;
-      state.filters[state.facet].clear();
-      chooseFacet(state.facet, control.dataset.value);
+      const { facet, value } = control.dataset;
+      state.facet = SORTS.includes(facet) ? "sorts" : facet;
+      state.filters[facet].clear();
+      chooseFacet(facet, value);
     }
   });
 
@@ -1253,6 +1376,22 @@ function bindFacets() {
     state.filters.starred = !state.filters.starred;
     refreshView();
   });
+  $("letters").addEventListener("click", (event) => {
+    const { letter } = event.target.closest("button")?.dataset || {};
+    if (!letter) return;
+    state.letter = letter === state.letter ? "" : letter;
+    renderFacets({ keepScroll: false });
+  });
+  $("sorts").addEventListener("click", (event) => {
+    const { facet, value, more } = event.target.closest("button")?.dataset || {};
+    if (more) {
+      wide.add(more);
+      renderSorts();
+    } else if (facet === "kind" && value === "歌曲" && !state.filters.text.trim()) {
+      state.filters.kind.clear();
+      refreshView();
+    } else if (facet) chooseFacet(facet, value, { add: state.facetPicking || event.ctrlKey || event.metaKey });
+  });
   $("facet-search").addEventListener("input", () => renderFacets({ keepScroll: false }));
   $("facet-multi").addEventListener("click", () => {
     state.facetPicking = !state.facetPicking;
@@ -1276,6 +1415,7 @@ function bindFacets() {
     if (!chip) return;
     if ("clear" in chip.dataset) {
       FACETS.forEach((name) => state.filters[name].clear());
+      state.letter = "";
       closeList();
     } else if ("list" in chip.dataset) closeList();
     else state.filters[chip.dataset.facet].delete(chip.dataset.value);
@@ -1306,6 +1446,7 @@ function bindMenu() {
 // Closes whatever is open; false when there is nothing left to close.
 function goBack() {
   if ($("menu").open) $("menu").close();
+  else if ($("edit-dialog").open) $("edit-dialog").close();
   else if ($("name-dialog").open) $("name-dialog").close();
   else if ($("pick-dialog").open) $("pick-dialog").close();
   else if (panelOpen()) openPanel(false);
@@ -1404,6 +1545,7 @@ $("server-url").value = localStorage.getItem("qmp.server") || window.location.or
 $("username").value = localStorage.getItem("qmp.username") || "";
 $("login-form").addEventListener("submit", login);
 bindPages();
+bindEdit();
 bindAccounts();
 bindPlayer();
 bindList();

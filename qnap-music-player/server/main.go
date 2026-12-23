@@ -1,7 +1,7 @@
 // The server of QNAP Music, one program for everything: it serves the player,
 // runs Navidrome (library, playlists, conversion) behind it, creates the first
-// account, adds the configured music folders, and makes CUE albums and rare
-// formats playable.
+// account, adds the configured music folders, makes CUE albums and rare formats
+// playable, and tidies the information about the songs.
 package main
 
 import (
@@ -19,9 +19,10 @@ import (
 )
 
 type server struct {
-	nav    *navidrome
-	tracks *tracks
-	web    http.Handler
+	nav     *navidrome
+	tracks  *tracks
+	catalog *catalog
+	web     http.Handler
 }
 
 func env(name, fallback string) string {
@@ -43,7 +44,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	s := &server{nav: nav, web: web, tracks: newTracks(data, folders, nav)}
+	s := &server{nav: nav, web: web, tracks: newTracks(data, folders, nav), catalog: newCatalog(data, nav)}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	go s.keepUp(ctx)
@@ -80,8 +81,14 @@ func (s *server) keepUp(ctx context.Context) {
 			if !errors.Is(err, errNoAdmin) {
 				log.Print("音乐目录：", err)
 			}
-		} else if err := s.tracks.update(ctx); err != nil {
-			log.Print("整轨与特殊格式：", err)
+		} else {
+			if err := s.tracks.update(ctx); err != nil {
+				log.Print("整轨与特殊格式：", err)
+			}
+			if err := s.catalog.update(ctx); err != nil {
+				log.Print("曲库整理：", err)
+				wait = time.Minute
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -146,12 +153,28 @@ func (s *server) rest(w http.ResponseWriter, r *http.Request) {
 	case "qnapStatus":
 		s.status(w, r)
 		return
+	case "qnapEdit":
+		s.edit(w, r)
+		return
 	case "stream", "download":
 		if s.tracks.serve(w, r) {
 			return
 		}
+	case "getGenres":
+		if s.genres(w, r) {
+			return
+		}
+	case "getSongsByGenre":
+		if s.songsByStyle(w, r) {
+			return
+		}
 	case "startScan":
+		s.catalog.expect(true)
 		defer s.nav.poke()
+	}
+	if strings.Contains(songMethods, " "+method+" ") {
+		s.catalog.serve(w, r, s.nav.proxy)
+		return
 	}
 	s.nav.proxy.ServeHTTP(w, r)
 }
@@ -165,8 +188,10 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	s.nav.learnAdmin(query)
 	found, hidden := s.tracks.summary()
+	_, admin := s.nav.isAdmin(query)
 	reply(map[string]any{"status": "ok", "version": apiVersion, "qnapStatus": map[string]any{
-		"folders": s.nav.folderList(), "tracks": found, "hidden": hidden,
+		"admin":   admin,
+		"folders": s.nav.folderList(), "tracks": found, "hidden": hidden, "tidy": s.catalog.summary(),
 	}})
 }
 

@@ -168,31 +168,32 @@ await Promise.all([
     check("能滚动到这一页的最后一首", true);
 
     const facet = (name) => page.locator("#facet-list .title").filter({ hasText: name });
+    const chip = (name) => page.locator("#sorts button").filter({ hasText: name });
+    await page.click('#facet-tabs [data-facet="artist"]');
     await page.fill("#facet-search", "Test Artist");
     await facet("Test Artist").first().click();
     await t.count("3 首");
     check("点歌手直接显示该歌手的歌（含合唱）", (await t.titles()).join() === "Sunrise,Lights,Road", await t.titles());
-    await page.click('[data-facet="genre"]');
+    await page.click('#facet-tabs [data-facet="sorts"]');
     check(
       "其他分类只列出剩余的选项和数量",
-      (await page.locator("#facet-list .row").allInnerTexts()).map((s) => s.replace(/\s+/g, "")).join() === "Pop2,Rock1"
+      (await page.locator('#sorts [data-facet="genre"]').allInnerTexts()).map((s) => s.replace(/\s+/g, "")).join() === "Pop2,Rock1"
     );
-    await facet("Rock").click();
+    await chip("Rock").click();
     await t.count("1 首");
     check("歌手和类型可以叠加", (await t.titles()).join() === "Sunrise");
     await page.click("#facet-multi");
-    await page.locator("#facet-list .title").first().click();
+    await chip("Pop").click();
     await t.count("3 首");
     check("同一分类可以多选", (await page.locator("#active-filters button").count()) === 4);
     await page.click("#facet-multi");
     await page.click("[data-clear]");
     await t.ready();
     check("清除筛选后恢复全部", await page.locator("#active-filters").isHidden());
-    await page.click('#facet-tabs [data-facet="year"]');
-    await facet("1990").click();
+    await chip("1990").click();
     await t.count("1 首");
     check("按年代筛选", (await t.titles()).join() === "Sunrise");
-    await facet("1990").click();
+    await chip("1990").click();
     await t.ready();
 
     await t.search("night test", "2 首");
@@ -209,6 +210,50 @@ await Promise.all([
     const up = (await t.titles())[0];
     await page.click('.columns [data-sort="title"]');
     check("点列标题排序，再点反向", up === "Bulk 0" && (await t.titles())[0] === "Bulk 2999", up);
+  }),
+
+  group("整理", 4184, { mock: { tidy: true } }, async (t) => {
+    const { page } = t;
+    await t.login();
+    await t.count("3,010 首");
+    const chip = (name) => page.locator("#sorts button").filter({ hasText: name });
+    check("有声书和重复的歌平时不列出", (await t.text("#sorts")).includes("有声书1"));
+    await chip("有声书").click();
+    await t.count("1 首");
+    check("点“有声书”就能看到", (await t.titles()).join() === "第一集");
+    await chip("歌曲").click();
+    await t.count("3,010 首");
+    await chip("华语").click();
+    await chip("民谣").click();
+    await t.count("1 首");
+    check("语种和风格可以叠加", (await t.titles()).join() === "成都");
+    await page.click("[data-clear]");
+    await t.search("第一集", "1 首");
+    check("搜索不受内容分类限制", true);
+    await t.search("晴天", "1 首");
+    await page.click("#open-menu");
+    check("设置里说明整理结果", (await t.text("#tidy-status")).includes("认出 3 首的歌手"));
+    await page.click("#hide-doubles");
+    await page.click("#menu .primary");
+    await t.count("2 首");
+    check("可以显示重复的歌", true);
+
+    await page.fill("#search", "");
+    await t.count("3,011 首");
+    await page.click('#facet-tabs [data-facet="artist"]');
+    await page.click('[data-letter="Z"]');
+    check("歌手按拼音首字母跳", (await page.locator("#facet-list b").allTextContents()).join() === "周杰伦,赵雷", await page.locator("#facet-list b").allTextContents());
+
+    await t.search("无名", "1 首");
+    await t.pick(0);
+    await page.click("#edit-selection");
+    await page.fill("#edit-artist", "许巍");
+    await page.selectOption("#edit-style", "民谣");
+    await page.click("#edit-save");
+    await t.toast("已改好");
+    await t.search("许巍", "1 首");
+    const sent = t.server.requests.find((r) => r.method === "qnapEdit");
+    check("改歌曲信息只发改过的几项", sent.artist === "许巍" && sent.style === "民谣" && !sent.title && !sent.kind, JSON.stringify(sent));
   }),
 
   group("批量", 4177, {}, async (t) => {
@@ -349,6 +394,8 @@ await Promise.all([
       el.dispatchEvent(new Event("change"));
     });
     await page.waitForFunction(() => document.querySelector("#time").textContent.startsWith("0:3"));
+    // The time on screen changes at once; the request follows.
+    for (let i = 0; i < 30 && !streams("song-ape").some((r) => r.timeOffset); i += 1) await page.waitForTimeout(100);
     check("转码歌曲可拖动进度", streams("song-ape").some((r) => r.timeOffset === "30"));
     await page.click("#play");
     check("可以暂停", await page.evaluate(() => document.querySelector("#audio").paused));

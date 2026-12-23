@@ -152,7 +152,7 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
             add(Row("歌单") { openChoices("歌单", { nas.playlists() }) { nas.playlistSongs(it.id) } })
             add(Row("收藏") { openSongs("收藏") { nas.favourites() } })
             add(Row("歌手") { openChoices("歌手", { nas.artists() }) { nas.artistSongs(it.id) } })
-            add(Row("类型") { openChoices("类型", { nas.genres() }) { nas.genreSongs(it.id) } })
+            add(Row("风格") { openChoices("风格", { nas.genres() }) { nas.genreSongs(it.id) } })
             add(Row("随机 50 首") { openSongs("随机 50 首") { nas.random() } })
             add(Row("搜索", "说歌名或歌手") { askForText() })
             add(Row("连接耳机") { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) })

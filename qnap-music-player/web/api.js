@@ -224,6 +224,14 @@ export class SubsonicClient {
     }
   }
 
+  // Changes the information shown for songs; the files stay as they are.
+  async editSongs(ids, values) {
+    const SIZE = 150; // keeps the address short enough
+    for (let i = 0; i < ids.length; i += SIZE) {
+      await this.request("qnapEdit", { id: ids.slice(i, i + SIZE), more: i + SIZE < ids.length, ...values });
+    }
+  }
+
   // Accounts: { admin, users }; order: { action, username, current, password }.
   async accounts(order) {
     const url = this.endpoint("ping");

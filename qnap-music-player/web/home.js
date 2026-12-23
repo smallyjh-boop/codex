@@ -19,7 +19,7 @@ export function createHome({ state, library, playlists, ui }) {
   let today = [];
 
   const currentTaste = () => {
-    if (!taste || taste.songs !== library.songs || Date.now() - taste.now > 600_000) taste = new Taste(library.songs);
+    if (!taste || taste.songs !== library.music || Date.now() - taste.now > 600_000) taste = new Taste(library.music);
     return taste;
   };
 
