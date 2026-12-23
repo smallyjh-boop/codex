@@ -4,6 +4,7 @@ import (
 	"math"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -46,6 +47,9 @@ type facts struct {
 	Year     int      `json:"year,omitempty"`
 	Double   bool     `json:"double,omitempty"` // a better copy is in the library
 	Off      bool     `json:"off,omitempty"`    // its folder is switched off
+	Cover    bool     `json:"cover,omitempty"`  // there is one on the internet
+	Online   string   `json:"online,omitempty"` // where the information comes from
+	Scenes   []string `json:"scenes,omitempty"`
 }
 
 // edit holds what the owner set by hand; it always wins.
@@ -65,12 +69,15 @@ type report struct {
 	Nameless int `json:"nameless"` // songs still without an artist
 	Styled   int `json:"styled"`
 	Doubles  int `json:"doubles"`
+	Online   int `json:"online"` // found on the internet
+	AI       int `json:"ai"`     // sorted by the model
 }
 
 var (
 	styles    = []string{"流行", "民谣", "摇滚", "电子舞曲", "说唱", "爵士蓝调", "古典轻音乐", "民歌草原", "戏曲", "国风", "影视", "儿歌"}
 	languages = []string{"华语", "粤语", "闽南语", "英语", "日语", "韩语", "纯音乐", "其他"}
 	kinds     = []string{"歌曲", "有声书", "串烧", "伴奏"}
+	scenes    = []string{"开车", "运动", "安静", "睡前", "聚会", "怀旧"}
 )
 
 type rule struct {
@@ -125,6 +132,39 @@ var (
 	extras      = regexp.MustCompile(`[(（\[【].*?[)）\]】]`)
 )
 
+const artistMark = "artist:" // in the edits: for all songs of an artist
+
+var styleScenes = map[string][]string{"电子舞曲": {"开车", "运动", "聚会"}, "摇滚": {"开车", "运动"}, "说唱": {"运动", "聚会"},
+	"古典轻音乐": {"安静", "睡前"}, "爵士蓝调": {"安静"}, "民谣": {"安静"}, "民歌草原": {"开车"}}
+
+var (
+	carRule   = regexp.MustCompile(`车载|汽车|自驾`)
+	nightRule = regexp.MustCompile(`(?i)晚安|摇篮|催眠|睡眠|助眠|lullaby`)
+	oldRule   = regexp.MustCompile(`怀旧|老歌|经典老|怀念`)
+)
+
+// scenesOf says when a song fits, by rules; the model adds to it where it was asked.
+func scenesOf(fact facts, path string, more []string) []string {
+	if fact.Kind != "" {
+		return nil
+	}
+	yes := map[string]bool{}
+	for _, one := range append(slices.Clone(styleScenes[fact.Style]), more...) {
+		yes[one] = true
+	}
+	around := repair(path) + fact.Album
+	yes["开车"] = yes["开车"] || carRule.MatchString(around)
+	yes["睡前"] = yes["睡前"] || nightRule.MatchString(fact.Title+around)
+	yes["怀旧"] = yes["怀旧"] || fact.Year > 0 && fact.Year < 2000 || oldRule.MatchString(around)
+	var list []string
+	for _, one := range scenes {
+		if yes[one] {
+			list = append(list, one)
+		}
+	}
+	return list
+}
+
 type draft struct {
 	song   rawSong
 	fact   facts
@@ -151,7 +191,13 @@ func (s side) pick(least int, share float64) int {
 	return -1
 }
 
-func tidyAll(songs []rawSong, edits map[string]edit) (map[string]facts, report) {
+// learned is what others said: sources on the internet and the model.
+type learned struct {
+	online             map[string]found
+	aiArtists, aiSongs map[string]aiFact
+}
+
+func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]facts, report) {
 	drafts := make([]draft, len(songs))
 	known := map[string]int{} // artists, by how many songs name them
 	spelling := map[string]map[string]int{}
@@ -169,6 +215,8 @@ func tidyAll(songs []rawSong, edits map[string]edit) (map[string]facts, report) 
 		drafts[i] = begin(song)
 		if drafts[i].good {
 			note(drafts[i].fact.Artists)
+		} else if one := more.online[song.ID]; one.State == isSure {
+			note(one.Artists)
 		}
 	}
 	sure := func(text string) bool {
@@ -250,6 +298,16 @@ func tidyAll(songs []rawSong, edits map[string]edit) (map[string]facts, report) 
 	for i := range drafts {
 		d := &drafts[i]
 		at := -1
+		if one := more.online[d.song.ID]; one.State == isSure && one.Fix {
+			d.fact.Title, d.fact.Artists, d.parts = one.Title, one.Artists, nil
+		} else if one := more.aiSongs[d.song.ID]; one.Artist != "" && len(d.parts) == 2 {
+			for i := range d.parts {
+				if keyOf(d.parts[i]) == keyOf(one.Artist) {
+					d.fact.Title, d.fact.Artists, d.parts = d.parts[1-i], persons(d.parts[i]), nil
+					break
+				}
+			}
+		}
 		switch {
 		case len(d.parts) == 2:
 			if at = decide(d); at >= 0 {
@@ -329,8 +387,50 @@ func tidyAll(songs []rawSong, edits map[string]edit) (map[string]facts, report) 
 	for i := range drafts {
 		d := &drafts[i]
 		change := edits[d.song.ID]
+		web := more.online[d.song.ID]
+		if web.State == isSure {
+			if d.fact.Album == "" {
+				d.fact.Album = web.Album
+			}
+			if d.fact.Year == 0 {
+				d.fact.Year = web.Year
+			}
+			d.fact.Cover, d.fact.Online = web.Cover != "", web.Source
+			result.Online++
+		}
 		applyNames(&d.fact, change)
 		classify(d, habit)
+		if web.State == isSure || web.State == isNear {
+			if d.fact.Style == "" && d.fact.Kind == "" {
+				d.fact.Style = web.Style
+			}
+			if web.Language != "" && d.fact.Kind == "" && !slices.Contains([]string{"日语", "韩语"}, d.fact.Language) {
+				d.fact.Language = web.Language
+			}
+		}
+		var guess aiFact
+		if len(d.fact.Artists) > 0 {
+			guess = more.aiArtists[keyOf(d.fact.Artists[0])]
+		}
+		if one, ok := more.aiSongs[d.song.ID]; ok && guess.Style == "" {
+			guess = one
+		}
+		if d.fact.Style == "" && d.fact.Kind == "" && guess.Style != "" {
+			d.fact.Style = guess.Style
+			if guess.Language != "" && web.Language == "" {
+				d.fact.Language = guess.Language
+			}
+			result.AI++
+		}
+		if len(d.fact.Artists) > 0 { // "all songs of this artist"
+			whole := edits[artistMark+keyOf(d.fact.Artists[0])]
+			if whole.Style != "" {
+				d.fact.Style = whole.Style
+			}
+			if whole.Language != "" {
+				d.fact.Language = whole.Language
+			}
+		}
 		if change.Style != "" {
 			d.fact.Style = change.Style
 		}
@@ -343,6 +443,7 @@ func tidyAll(songs []rawSong, edits map[string]edit) (map[string]facts, report) 
 		if d.fact.Kind == "歌曲" {
 			d.fact.Kind = ""
 		}
+		d.fact.Scenes = scenesOf(d.fact, d.song.Path, guess.Scenes)
 	}
 	markDoubles(drafts)
 	for i := range drafts {

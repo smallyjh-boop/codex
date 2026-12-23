@@ -22,8 +22,12 @@ type server struct {
 	nav     *navidrome
 	tracks  *tracks
 	catalog *catalog
+	online  *online
+	ai      *ai
+	updates *updater
 	web     http.Handler
 	stop    func()
+	ctx     context.Context
 }
 
 func env(name, fallback string) string {
@@ -38,6 +42,8 @@ func main() {
 	data := env("DATA_DIR", "/data")
 	folders := configuredFolders()
 	watchLogs()
+	updates := newUpdater(data)
+	updates.takeOver()
 	restoreIfAsked(data)
 	nav, err := startNavidrome(data, folders)
 	if err != nil {
@@ -48,9 +54,24 @@ func main() {
 		log.Fatal(err)
 	}
 	s := &server{nav: nav, web: web, tracks: newTracks(data, nav), catalog: newCatalog(data, nav)}
+	s.online = newOnline(data, nav, s.catalog)
+	s.ai = newAI(data, s.catalog, s.online)
+	s.updates = updates
+	s.catalog.more = func() learned {
+		more := learned{online: s.online.snapshot()}
+		more.aiArtists, more.aiSongs = s.ai.answers()
+		return more
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	s.stop = stop
+	s.stop, updates.stop = stop, stop
+	s.ctx = ctx
+	go s.ai.more(ctx)
+	go updates.follow(ctx, func() bool {
+		nav.mu.Lock()
+		defer nav.mu.Unlock()
+		return !nav.choices.UpdateManual
+	})
 	go s.keepUp(ctx)
 	go daily(ctx, data, func() bool { return nav.adminName() != "" })
 
@@ -79,6 +100,7 @@ func (s *server) keepUp(ctx context.Context) {
 		}
 		time.Sleep(300 * time.Millisecond)
 	}
+	looking := false
 	for {
 		s.nav.mu.Lock()
 		wait := time.Duration(s.nav.choices.ScanHours) * time.Hour
@@ -99,6 +121,11 @@ func (s *server) keepUp(ctx context.Context) {
 			if err := s.catalog.update(ctx); err != nil && ctx.Err() == nil {
 				log.Print("曲库整理：", err)
 				wait, timed = time.Minute, false
+			} else if !looking {
+				looking = true
+				go s.online.run(ctx)
+			} else {
+				s.online.poke()
 			}
 		}
 		select {
@@ -168,6 +195,20 @@ func (s *server) rest(w http.ResponseWriter, r *http.Request) {
 	case "qnapStatus":
 		s.status(w, r)
 		return
+	case "qnapApp":
+		s.app(w, r)
+		return
+	case "qnapWish":
+		s.wish(w, r)
+		return
+	case "getLyricsBySongId":
+		if s.lyrics(w, r) {
+			return
+		}
+	case "getCoverArt":
+		if s.cover(w, r) {
+			return
+		}
 	case "qnapAdmin":
 		s.admin(w, r)
 		return
@@ -175,6 +216,7 @@ func (s *server) rest(w http.ResponseWriter, r *http.Request) {
 		s.edit(w, r)
 		return
 	case "stream", "download":
+		s.updates.lastPlay.Store(time.Now().Unix())
 		if s.tracks.serve(w, r) {
 			return
 		}
