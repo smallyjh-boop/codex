@@ -3,7 +3,7 @@
 
 import { isLocal } from "./local.js";
 import { TODAY } from "./playlists.js";
-import { Taste, daily, fromWish, fromWords, shelves } from "./recommend.js";
+import { PER_LIST, Taste, allowed, daily, fromWish, fromWords, more, portrait, proposals, shelves, similar } from "./recommend.js";
 
 const $ = (id) => document.getElementById(id);
 const localDate = () => {
@@ -18,6 +18,7 @@ export function createHome({ state, library, playlists, ui }) {
   let taste = null;
   let drawnFor = ""; // library and day the suggestions were made for
   let today = [];
+  let smart = { key: "", lists: [] }; // what the AI service made for today
 
   const currentTaste = () => {
     if (!taste || taste.songs !== library.music || Date.now() - taste.now > 600_000) taste = new Taste(library.music);
@@ -45,6 +46,67 @@ export function createHome({ state, library, playlists, ui }) {
     <button type="button" class="title" data-act="open"><b>${escapeHtml(list.name)}</b><small>${escapeHtml(list.detail)}</small></button>
   </article>`;
 
+  // --- the AI service, when the owner of the NAS has set one up
+
+  // Lets it choose from songs that the rules found; [] when it cannot.
+  async function choose(kind, songs, { wait = 60, ...params } = {}) {
+    const { client } = state;
+    songs = songs.filter((song) => !isLocal(song.id)).slice(0, 200);
+    if (!state.picks || songs.length < 10) return [];
+    let timer;
+    try {
+      const late = new Promise((_, fail) => (timer = setTimeout(() => fail(new Error("late")), wait * 1000)));
+      const lists = await Promise.race([client.pick({ kind, id: songs.map((song) => song.id), about: portrait(currentTaste()), ...params }), late]);
+      if (client !== state.client) return [];
+      return lists.map((list) => ({ ...list, songs: list.ids.map((id) => library.byId.get(id)).filter((song) => song && allowed(song)) })).filter((list) => list.songs.length);
+    } catch {
+      return []; // the rules' choice is still there
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Today's list and a few with a theme, once a day; the NAS remembers them for
+  // the other devices.
+  async function askForToday() {
+    const day = localDate();
+    const key = `${day}|${state.client.username}`;
+    if (!state.picks || smart.key === key) return;
+    const { songs, known } = proposals(currentTaste(), key);
+    const lists = await choose("day", songs, { known, day, wait: 150 });
+    if (!lists.length) return;
+    smart = { key, lists };
+    drawnFor = "";
+    renderHome();
+  }
+
+  // The chosen songs; the rules fill up what is missing.
+  function todaysSongs(seed) {
+    const plain = daily(currentTaste(), seed);
+    const first = smart.key === seed ? smart.lists[0].songs : [];
+    if (first.length < 10) return plain;
+    const used = new Set(first);
+    return [...first, ...plain.filter((song) => !used.has(song))].slice(0, PER_LIST);
+  }
+
+  async function alike(song) {
+    const name = `和《${song.title}》相似`;
+    const [list] = await choose("like", similar(currentTaste(), song, 150).slice(1), { seed: song.id, count: 40, wait: 45 });
+    if (!list || list.songs.length < 5) return { name, songs: similar(currentTaste(), song) };
+    return { name, songs: [song, ...list.songs.filter((item) => item !== song)] };
+  }
+
+  // What follows when the queue ends. The rules' first songs come at once: with
+  // the screen off this page may not live to hear the answer of the AI service.
+  async function goOn(queue, add) {
+    const found = more(currentTaste(), queue, 80);
+    if (!state.picks) return add(found.slice(0, 15));
+    const first = found.slice(0, 3);
+    if (!add(first)) return;
+    const [list] = await choose("next", found.slice(3), { seed: queue.slice(-5).map((song) => song.id), count: 12, wait: 45 });
+    add(list?.songs.length >= 5 ? list.songs : found.slice(3, 15));
+  }
+
   // --- start page
 
   function renderHome() {
@@ -57,8 +119,10 @@ export function createHome({ state, library, playlists, ui }) {
     drawnFor = key;
     const seed = `${localDate()}|${state.client.username}`;
     const stored = playlists.all.find((list) => playlists.isToday(list) && list.comment.endsWith(localDate()));
-    today = stored?.songs.length ? stored.songs : daily(currentTaste(), seed);
-    shown = [{ name: TODAY, detail: reason(), songs: today }, ...shelves(currentTaste(), seed)];
+    today = stored?.songs.length ? stored.songs : todaysSongs(seed);
+    const [first, ...themes] = smart.key === seed ? smart.lists : [];
+    const detail = first?.detail && first.songs[0]?.id === today[0]?.id ? first.detail : reason();
+    shown = [{ name: TODAY, detail, songs: today }, ...themes.filter((list) => list.name && list.songs.length >= 5), ...shelves(currentTaste(), seed)];
     $("today").innerHTML = `<div class="mosaic">${covers(today, 4)}</div>
       <div class="today-text"><h2>${TODAY}</h2><p>${escapeHtml(shown[0].detail)}</p>
         <div class="today-actions">
@@ -72,8 +136,12 @@ export function createHome({ state, library, playlists, ui }) {
   // Once a day the list goes to the NAS, so the phone, PC and watch agree.
   async function shareToday() {
     if (!library.songs.length || !library.stamp || state.client.alone) return;
-    const choose = () => daily(currentTaste(), `${localDate()}|${state.client.username}`).filter((song) => !isLocal(song.id));
-    const songs = await playlists.today(localDate(), choose);
+    const asked = askForToday();
+    const songs = await playlists.today(localDate(), async () => {
+      await asked;
+      return state.client ? todaysSongs(`${localDate()}|${state.client.username}`).filter((song) => !isLocal(song.id)) : [];
+    });
+    if (!songs.length) return;
     if (songs.map((song) => song.id).join() === today.map((song) => song.id).join()) return;
     drawnFor = "";
     renderHome();
@@ -92,12 +160,19 @@ export function createHome({ state, library, playlists, ui }) {
     const text = $("ask").value.trim();
     if (!text) return;
     let { songs, said, missing } = fromWords(currentTaste(), text);
+    let name = "";
     // The AI service is only asked about what the rules do not understand.
     if (missing.length && state.ai) {
       $("ask").setAttribute("aria-busy", "true");
       try {
-        const wish = fromWish(currentTaste(), await state.client.wish(text));
-        if (wish.songs.length) ({ songs, said, missing } = { ...wish, missing: [] });
+        const meant = await state.client.wish(text);
+        const wish = fromWish(currentTaste(), meant);
+        // Conditions only go so far: it then listens, so to say, to what they found.
+        const wide = state.picks ? fromWish(currentTaste(), { ...meant, count: 200 }).songs : [];
+        const from = wide.length >= 10 ? wide : proposals(currentTaste(), String(Math.random())).songs;
+        const [list] = await choose("wish", from, { text, count: meant.count || 30, wait: 60 });
+        if (list) ({ songs, name, missing } = { ...list, missing: [] });
+        else if (wish.songs.length) ({ songs, said, missing } = { ...wish, missing: [] });
       } catch {
         // the rules' answer is still there
       } finally {
@@ -110,7 +185,7 @@ export function createHome({ state, library, playlists, ui }) {
     }
     $("ask").blur();
     if (missing.length) ui.toast(`没听懂“${missing.join("、")}”，按其他条件挑的。`);
-    ui.open({ name: said.join(" · ") || text, songs });
+    ui.open({ name: name || said.join(" · ") || text, songs });
   });
 
   // --- playlists
@@ -255,10 +330,13 @@ export function createHome({ state, library, playlists, ui }) {
       taste = null;
       drawnFor = "";
       shown = [];
+      smart = { key: "", lists: [] };
       $("today").hidden = true;
       $("shelves").innerHTML = "";
     },
     taste: currentTaste,
+    alike,
+    goOn,
     shareToday,
     addTo,
     saveAs: (name, songs) => editName(null, songs, name),

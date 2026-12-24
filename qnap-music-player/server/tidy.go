@@ -182,6 +182,7 @@ func scenesOf(fact facts, path string, more []string) []string {
 }
 
 type draft struct {
+	own    []string // artists as the files, the rules and the owner say
 	song   rawSong
 	fact   facts
 	stem   string
@@ -211,7 +212,8 @@ func (s side) pick(least int, share float64) int {
 type learned struct {
 	online             map[string]found
 	aiArtists, aiSongs map[string]aiFact
-	apart              map[string]bool // pairs that are not the same song, see pairOf
+	aiNames            map[string]string // key of a name -> how this artist is usually called
+	apart              map[string]bool   // pairs that are not the same song, see pairOf
 }
 
 func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]facts, report) {
@@ -388,6 +390,17 @@ func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]f
 			}
 			seen[name] = true
 		}
+		d.own = list
+		list = slices.Clone(list)
+		for i, name := range list {
+			if other := more.aiNames[keyOf(name)]; other != "" {
+				if one := best[keyOf(other)]; one != "" {
+					other = one
+				}
+				list[i] = other
+			}
+		}
+		list = unique(list)
 		d.fact.Artists = list
 		d.fact.Style = match(genreRules, d.fact.Style)
 		if d.fact.Style != "" {
@@ -420,6 +433,9 @@ func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]f
 			result.Online++
 		}
 		applyNames(&d.fact, change)
+		if change.Artist != "" {
+			d.own = d.fact.Artists
+		}
 		classify(d, habit)
 		if web.State == isSure || web.State == isNear {
 			if d.fact.Style == "" && d.fact.Kind == "" {
@@ -558,6 +574,16 @@ func applyNames(fact *facts, change edit) {
 	}
 }
 
+func unique(list []string) []string {
+	var kept []string
+	for _, one := range list {
+		if !slices.Contains(kept, one) {
+			kept = append(kept, one)
+		}
+	}
+	return kept
+}
+
 func classify(d *draft, habit map[string]map[string]int) {
 	fact := &d.fact
 	folder := filepath.ToSlash(d.song.Path)
@@ -678,7 +704,9 @@ func markDoubles(drafts []draft, apart map[string]bool) {
 		if len(d.fact.Artists) == 0 || d.song.off || d.song.Duration < 30 || keyOf(d.fact.Title) == "" {
 			continue
 		}
-		names := append([]string{}, d.fact.Artists...)
+		// Which names mean the same artist may be the model's guess, and doubles can
+		// be cleared by themselves: a guess must never move a file.
+		names := append([]string{}, d.own...)
 		sort.Strings(names)
 		key := strings.ToLower(spaces.ReplaceAllString(simple.Replace(d.fact.Title), "")) + "|" + keyOf(strings.Join(names, "")) + "|" + d.fact.Kind
 		groups[key] = append(groups[key], d)

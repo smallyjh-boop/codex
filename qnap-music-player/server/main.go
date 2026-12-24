@@ -61,7 +61,7 @@ func main() {
 	s.updates = updates
 	s.catalog.more = func() learned {
 		more := learned{online: s.online.snapshot()}
-		more.aiArtists, more.aiSongs = s.ai.answers()
+		more.aiArtists, more.aiSongs, more.aiNames = s.ai.answers()
 		return more
 	}
 	s.copies = newCopies(data, nav, s.catalog, s.tracks)
@@ -206,6 +206,9 @@ func (s *server) rest(w http.ResponseWriter, r *http.Request) {
 	case "qnapApp":
 		s.app(w, r)
 		return
+	case "qnapPick":
+		s.pick(w, r)
+		return
 	case "qnapWish":
 		s.wish(w, r)
 		return
@@ -266,7 +269,7 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 	// Phone and PC programs from before 0.6 want a list of folders.
 	reply(map[string]any{"status": "ok", "version": apiVersion, "qnapStatus": map[string]any{
 		"admin":   admin,
-		"folders": []string{}, "tracks": found, "hidden": hidden, "tidy": s.catalog.summary(), "ai": s.ai.ready(), "newer": s.updates.appVersion(),
+		"folders": []string{}, "tracks": found, "hidden": hidden, "tidy": s.catalog.summary(), "ai": s.ai.ready(), "picks": s.ai.picks(), "newer": s.updates.appVersion(),
 	}})
 }
 

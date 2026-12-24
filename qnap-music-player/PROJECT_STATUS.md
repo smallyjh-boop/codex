@@ -176,3 +176,12 @@ sound. Not tested on the NAS.
 - `Finder.kt` and `server/who.go`: a NAS with a new address is found again and has to prove itself before it gets the login.
 - Tested: the relay with both ends in one process, the search with a false NAS beside the right one, the watch screens drawn on
   the computer. Not tested: real Bluetooth between a phone and a watch, and whether the phone keeps the app awake long enough.
+
+## 0.9.7
+
+- `server/pick.go` (`qnapPick`): the rules in `web/recommend.js` propose up to 200 songs, the model picks from them: today's list
+  and three themes (once a day for each listener), one sentence, songs like this one, and what follows the queue. The rules
+  answer when the model cannot.
+- `ai.go`: artists under another name are joined (`names` in `ai.json`). `markDoubles` ignores this, so that a guess never moves
+  a file.
+- Tested with a pretended model only; how good a real one chooses is not known.

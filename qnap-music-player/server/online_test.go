@@ -37,7 +37,7 @@ func setUp(t *testing.T, web fakeWeb, songs []rawSong) (*online, *ai) {
 	a := newAI(data, c, o)
 	c.more = func() learned {
 		more := learned{online: o.snapshot()}
-		more.aiArtists, more.aiSongs = a.answers()
+		more.aiArtists, more.aiSongs, more.aiNames = a.answers()
 		return more
 	}
 	c.raw = songs
@@ -220,6 +220,7 @@ func TestAI(t *testing.T) {
 	if err := a.order(context.Background(), "ai-set", form); err != nil {
 		t.Fatal(err)
 	}
+	a.state.Names = map[string]string{keyOf("无名甲"): "", keyOf("乙队"): ""} // see TestAINames
 	if n := len(a.waiting()); n != 2 {
 		t.Fatalf("%d to ask, want one artist and one song", n)
 	}

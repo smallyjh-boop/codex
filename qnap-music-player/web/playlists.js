@@ -113,10 +113,17 @@ export class Playlists extends EventTarget {
 
   // The first device of the day chooses; the others show the same songs.
   async today(date, choose) {
-    const list = this.all.find((item) => this.isToday(item));
-    if (list?.comment === MARK + date && list.songs.length) return list.songs;
-    const songs = choose();
-    if (!songs.length) return songs;
+    const find = () => this.all.find((item) => this.isToday(item));
+    const chosen = (list) => list?.comment === MARK + date && list.songs.length > 0;
+    if (chosen(find())) return find().songs;
+    const { client } = this;
+    const begun = Date.now();
+    const songs = await choose();
+    if (!songs.length || client !== this.client) return [];
+    // Choosing may have taken long: did another device do it meanwhile?
+    if (Date.now() - begun > 1000) await this.refresh();
+    const list = find();
+    if (chosen(list)) return list.songs;
     const ids = songs.map((song) => song.id);
     const id = await this.client.createPlaylist(TODAY, ids, list?.id);
     await this.client.changePlaylist(id, { comment: MARK + date });

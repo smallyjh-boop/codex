@@ -108,13 +108,18 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     $("ai-key").value = "";
     $("ai-key").placeholder = ai.hasKey ? "已填，不改就空着" : "";
     const set = Boolean(ai.url && ai.model);
-    const left = ai.artists + ai.songs;
+    const left = ai.artists + ai.songs + (ai.names || 0);
+    $("ai-picks").checked = Boolean(ai.picks);
+    $("ai-picks-setting").hidden = !set;
+    state.picks = set && Boolean(ai.picks);
     $("ai-actions").hidden = !set;
     $("ai-try").hidden = $("ai-run").hidden = ai.busy || !left;
     $("ai-stop").hidden = !ai.auto;
     $("ai-forget").hidden = ai.busy || !ai.done;
     $("ai-state").textContent = [
-      left ? `还有 ${number(ai.artists)} 位歌手、${number(ai.songs)} 首没有歌手的歌定不了风格，大约要 ${number(Math.ceil(ai.estimate / 10_000))} 万 token` : "没有要问 AI 的歌",
+      left
+        ? `还有 ${number(ai.artists)} 位歌手、${number(ai.songs)} 首没有歌手的歌定不了风格${ai.names ? `，${number(ai.names)} 个歌手名没核对` : ""}，大约要 ${number(Math.ceil(ai.estimate / 10_000))} 万 token`
+        : "没有要问 AI 的歌",
       set && `这个月用了 ${(ai.tokens / 10_000).toFixed(1)} 万，上限 ${number(ai.limit / 10)} 万`,
       ai.busy && "正在归类",
       online.busy && left && "网上还没核对完，等核对完再归类更省钱",
@@ -354,6 +359,7 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
   $("ai-try").addEventListener("click", async () => {
     if (await change("ai-try", {}, "试好了，到“分类”里看看对不对。")) reload();
   });
+  $("ai-picks").addEventListener("change", () => change($("ai-picks").checked ? "ai-picks-on" : "ai-picks-off", {}, "已改好"));
   $("ai-run").addEventListener("click", () => change("ai-run", {}, "开始了，可以关掉这个页面。"));
   $("ai-stop").addEventListener("click", () => change("ai-stop", {}, "已停止"));
   $("ai-forget").addEventListener("click", async () => {
