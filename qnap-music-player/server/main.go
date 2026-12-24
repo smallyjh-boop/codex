@@ -67,6 +67,10 @@ func main() {
 		return more
 	}
 	s.copies = newCopies(data, nav, s.catalog, s.tracks)
+	s.copies.moved = func(ids map[string]string) error {
+		s.online.moved(ids)
+		return s.ai.moved(ids)
+	}
 	s.copies.changed = func() { s.catalog.expect(true); nav.poke() }
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
@@ -79,6 +83,7 @@ func main() {
 		return !nav.choices.UpdateManual
 	})
 	go s.keepUp(ctx)
+	go s.copies.finish(ctx)
 	go s.copies.follow(ctx, updates.quiet)
 	go daily(ctx, data, func() bool { return nav.adminName() != "" })
 
@@ -198,7 +203,13 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) {
 // rest passes the Subsonic API on, except for what this program does itself.
 func (s *server) rest(w http.ResponseWriter, r *http.Request) {
 	method := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/rest/"), ".view")
+	if query := r.URL.Query(); s.copies.known(query) { // a queue or a phone from before the files were renamed
+		r.URL.RawQuery = query.Encode()
+	}
 	switch method {
+	case "qnapMoved":
+		s.moved(w, r)
+		return
 	case "qnapStatus":
 		s.status(w, r)
 		return

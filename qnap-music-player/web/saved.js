@@ -218,6 +218,27 @@ export class SavedInBrowser extends Saved {
     this.emit("change");
   }
 
+  // pairs: [song id from before, id now], after files were renamed on the NAS.
+  async move(pairs) {
+    await this.transaction(["files", "sizes"], "readwrite", (files, sizes) => {
+      for (const [from, to] of pairs) {
+        files.get(from).onsuccess = ({ target: { result: file } }) => {
+          if (!file) return;
+          files.put(file, to);
+          sizes.put(file.size, to);
+          files.delete(from);
+          sizes.delete(from);
+        };
+      }
+    });
+    for (const [from, to] of pairs) {
+      const bytes = this.sizes.get(from) || 0;
+      this.forget(from);
+      this.note(to, bytes);
+    }
+    this.emit("change");
+  }
+
   async clear() {
     this.stop();
     this.cleared += 1;

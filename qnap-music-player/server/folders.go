@@ -48,6 +48,7 @@ type choices struct { // qnap/settings.json
 	BinDays      *int             `json:"binDays,omitempty"`     // after that cleared files are deleted, 0: never
 	NoMixes      []string         `json:"noMixes,omitempty"`     // accounts without playlists made for them
 	Keep         []string         `json:"keep,omitempty"`        // files put back from the bin, never cleared by themselves
+	NameKeep     []string         `json:"nameKeep,omitempty"`    // files that keep their names
 	Limits       map[string][]int `json:"limits"`                // account -> libraries it may hear; missing: all
 }
 
@@ -67,7 +68,7 @@ func (n *navidrome) choose(change func(*choices) error) error {
 	defer n.mu.Unlock()
 	next := n.choices
 	next.Folders, next.Off, next.Apart, next.Keep = slices.Clone(next.Folders), slices.Clone(next.Off), slices.Clone(next.Apart), slices.Clone(next.Keep)
-	next.NoMixes = slices.Clone(next.NoMixes)
+	next.NoMixes, next.NameKeep = slices.Clone(next.NoMixes), slices.Clone(next.NameKeep)
 	limits := map[string][]int{}
 	for name, ids := range next.Limits {
 		limits[name] = ids

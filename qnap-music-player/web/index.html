@@ -298,6 +298,7 @@
         <button type="button" class="go" data-tab="info" data-admin hidden><span>补全歌曲信息</span><small id="now-info"></small><svg><use href="#i-on" /></svg></button>
         <button type="button" class="go" data-tab="ai" data-admin hidden><span>AI</span><small id="now-ai"></small><svg><use href="#i-on" /></svg></button>
         <button type="button" class="go" data-tab="clean" data-admin hidden><span>清理重复</span><small id="now-clean"></small><svg><use href="#i-on" /></svg></button>
+        <button type="button" class="go" data-tab="names" data-admin hidden><span>整理文件名</span><small id="now-names">歌手 - 歌名</small><svg><use href="#i-on" /></svg></button>
         <div class="setting"><span id="library-status"></span><button id="refresh" class="button" type="button">更新曲库</button></div>
         <h3 data-admin hidden>管理</h3>
         <button type="button" class="go" data-tab="people" data-admin hidden><span>家人账号</span><small id="now-people"></small><svg><use href="#i-on" /></svg></button>
@@ -473,6 +474,19 @@
           <div id="clean-pager" class="route-actions" hidden><button id="clean-back" class="button" type="button" data-act="back">上一页</button><span id="clean-page"></span><button id="clean-on" class="button" type="button" data-act="on">下一页</button></div>
         </section>
         <div id="doubles-more" class="route-actions" hidden><button id="doubles-list" class="button" type="button">下载重复清单</button></div>
+      </section>
+      <section data-panel="names" hidden>
+        <section id="names" hidden>
+          <p class="hint">把文件名统一成“歌手 - 歌名”。文件夹不动，歌的内容不动；同名的歌词和封面跟着改。你点了才会改，改了还能改回。</p>
+          <p id="names-said" role="status" hidden></p>
+          <p id="names-locked" class="hint" hidden></p>
+          <div id="names-which" class="route-actions" role="group" aria-label="看哪些"></div>
+          <p class="hint"><span id="names-hint"></span><span id="names-sum"></span></p>
+          <div id="names-list"></div>
+          <div id="names-do" class="route-actions"></div>
+          <div id="names-pager" class="route-actions" hidden><button id="names-back" class="button" type="button" data-act="back">上一页</button><span id="names-page"></span><button id="names-on" class="button" type="button" data-act="on">下一页</button></div>
+          <section id="names-past" hidden><h3>改过的</h3><div id="names-rounds"></div></section>
+        </section>
       </section>
       <section data-panel="people" hidden>
         <div id="account-list"></div>

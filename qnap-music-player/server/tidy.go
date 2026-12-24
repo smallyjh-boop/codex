@@ -218,6 +218,7 @@ type learned struct {
 	aiNames            map[string]string // key of a name -> how this artist is usually called
 	apart              map[string]bool   // pairs that are not the same song, see pairOf
 	same               map[string]bool   // pairs that are, says the model
+	pins               map[string]pin    // names of songs whose files were renamed after them
 }
 
 func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]facts, report) {
@@ -236,6 +237,9 @@ func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]f
 	}
 	for i, song := range songs {
 		drafts[i] = begin(song)
+		if one, ok := more.pins[song.ID]; ok {
+			drafts[i].fact.Title, drafts[i].fact.Artists, drafts[i].parts = one.Title, slices.Clone(one.Artists), nil
+		}
 		if drafts[i].good {
 			note(drafts[i].fact.Artists)
 		} else if one := more.online[song.ID]; one.State == isSure {
@@ -321,7 +325,9 @@ func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]f
 	for i := range drafts {
 		d := &drafts[i]
 		at := -1
-		if one := more.online[d.song.ID]; one.State == isSure && one.Fix {
+		if _, ok := more.pins[d.song.ID]; ok {
+			// as it was when the owner agreed to the name
+		} else if one := more.online[d.song.ID]; one.State == isSure && one.Fix {
 			d.fact.Title, d.fact.Artists, d.parts, d.guess = one.Title, one.Artists, nil, one.Guess
 		} else if one := more.aiSongs[d.song.ID]; one.Artist != "" && !one.Guess && len(d.parts) == 2 {
 			for i := range d.parts {
