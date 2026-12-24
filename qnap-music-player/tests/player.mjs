@@ -229,6 +229,11 @@ await Promise.all([
     await page.click('#facet-tabs [data-facet="sorts"]');
     check("换一类重新选：别的分类照总数列", (await t.text("#sorts")).includes("Rock"));
     await page.click("#facet-stack");
+    await page.click('#facet-tabs [data-facet="artist"]');
+    await page.fill("#wall-search", "Test Artist");
+    await facet("Test Artist").first().click();
+    await t.count("3 首");
+    await page.click('#facet-tabs [data-facet="sorts"]');
     check(
       "叠加条件时只列出剩余的选项和数量",
       (await page.locator('#sorts [data-facet="genre"]').allInnerTexts()).map((s) => s.replace(/\s+/g, "")).join() === "Pop2,Rock1"
@@ -263,11 +268,16 @@ await Promise.all([
     await page.selectOption("#wall-sort", "name");
     const names = await page.locator("#tiles .title b").allTextContents();
     check("专辑可以按名字排", names[0] === [...names].sort((a, b) => new Intl.Collator("zh-Hans-CN", { numeric: true, sensitivity: "base" }).compare(a, b))[0], names.slice(0, 4));
+    await page.click('#facet-tabs [data-facet="sorts"]');
+    await t.ready();
+    const every = () => page.getAttribute("#show-all", "aria-pressed");
+    check("回到“分类”：不带歌手，第一项“全部”亮着", (await page.locator("#sorts button").first().getAttribute("id")) === "show-all" && (await every()) === "true" && (await page.getAttribute('#facet-tabs [data-facet="artist"]', "aria-pressed")) === "false");
+    await chip("Rock").click();
+    await t.count("1 首");
+    check("选了分类，“全部”就不亮", (await every()) === "false");
     await page.click("#show-all");
     await t.ready();
-    check("“全部”：不带条件，收起侧栏并亮起", (await page.locator("#facet-panel").isHidden()) && (await page.getAttribute("#show-all", "aria-pressed")) === "true" && (await page.getAttribute('#facet-tabs [data-facet="artist"]', "aria-pressed")) === "false");
-    await page.click('#facet-tabs [data-facet="sorts"]');
-    check("点“分类”再展开", await page.locator("#sorts").isVisible());
+    check("点“全部”清掉条件", (await every()) === "true" && (await page.locator("#sorts [aria-pressed=true]").count()) === 1);
 
     await t.search("night test", "2 首");
     check("搜索同时匹配歌手和专辑", (await t.titles()).join() === "Lights,Road");
@@ -291,11 +301,12 @@ await Promise.all([
     await t.login();
     await t.count("3,010 首");
     const chip = (name) => page.locator("#sorts button").filter({ hasText: name });
+    check("一打开就停在“分类”里的“全部”", (await page.getAttribute("#show-all", "aria-pressed")) === "true" && (await page.getAttribute('#facet-tabs [data-facet="sorts"]', "aria-pressed")) === "true");
     check("有声书和重复的歌平时不列出", (await t.text("#sorts")).includes("有声书1"));
     await chip("有声书").click();
     await t.count("1 首");
     check("点“有声书”就能看到", (await t.titles()).join() === "第一集");
-    await chip("歌曲").click();
+    await page.click("#show-all");
     await t.count("3,010 首");
     await page.click("#facet-stack");
     await chip("华语").click();

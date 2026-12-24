@@ -46,7 +46,7 @@ const state = {
   filters: emptyFilters(),
   sort: "created",
   descending: false,
-  facet: "sorts",
+  facet: "sorts", // which side panel is open; none beside artists and albums
   letter: "",
   wall: "", // "artist" or "album": their tiles are shown instead of songs
   inside: false, // only the albums of the artist that is open
@@ -362,19 +362,19 @@ const facetList = new VirtualList($("facet-list"), (entry, i, top) => {
 
 function renderFacets({ keepScroll = true } = {}) {
   const head = opened();
-  const here = panelOpen() || state.facet ? "" : state.inside ? "artist" : state.wall || head?.kind;
+  const picks = ["artist", "album"].find((name) => state.filters[name].size);
+  if (!state.facet && !state.wall && !picks) state.facet = "sorts"; // left the artists or albums, by a search say
+  const here = state.facet ? "" : state.inside ? "artist" : state.wall || head?.kind || picks;
   document.querySelectorAll("#facet-tabs [data-facet]").forEach((button) => {
     const name = button.dataset.facet;
     const picked = (name === "sorts" ? SORTS : [name]).reduce((sum, item) => sum + state.filters[item].size, 0);
     const page = name === "artist" || name === "album";
     button.textContent = picked > (page ? 1 : 0) ? `${facetNames[name]} ${picked}` : facetNames[name];
     button.classList.toggle("picked", picked > 0);
-    const on = page ? here === name : name === state.facet && (!phone.matches || panelOpen());
+    const on = page ? here === name : name === state.facet;
     button.setAttribute("aria-pressed", String(on));
   });
-  // “全部” is a choice like the others: every song, and no panel beside them.
   $("app-view").classList.toggle("whole", !state.facet);
-  $("show-all").setAttribute("aria-pressed", String(!filtered() && !state.wall && (phone.matches ? !panelOpen() : !state.facet)));
   $("facet-stack").setAttribute("aria-pressed", String(state.stack));
   $("only-saved").setAttribute("aria-pressed", String(Boolean(state.filters.saved)));
   if (!state.facet || (phone.matches && !panelOpen())) return; // drawn when opened
@@ -404,18 +404,21 @@ const wide = new Set(); // categories shown with all their choices
 function renderSorts() {
   const { filters } = state;
   const any = filters.list || filters.saved || filters.text.trim();
-  $("sorts").innerHTML = SORTS.map((name) => {
+  const every = `<div class="every"><button type="button" id="show-all" aria-pressed="${!filtered()}">全部<small>${number(library.facet("kind", emptyFilters()).find((entry) => entry.value === "歌曲")?.count || 0)}</small></button></div>`;
+  $("sorts").innerHTML = every + SORTS.map((name) => {
     const entries = library.facet(name, around()).filter((entry) => entry.value || (name !== "year" && name !== "scene"));
     entries.sort((a, b) => !a.value - !b.value); // "未分类" last
     if (entries.length < 2 && !filters[name].size) return "";
     const shown = wide.has(name) ? entries : entries.filter((entry, i) => i < 13 || filters[name].has(entry.value));
-    const chips = shown.map((entry) => {
-      const on = filters[name].has(entry.value) || (name === "kind" && !any && !filters.kind.size && entry.value === "歌曲");
+    // The usual kind is what “全部” lists; it is a choice of its own only within a search or a list.
+    const spare = name === "kind" && !any && !filters.kind.has("歌曲");
+    const chips = shown.filter((entry) => !spare || entry.value !== "歌曲").map((entry) => {
+      const on = filters[name].has(entry.value);
       return `<button type="button" data-facet="${name}" data-value="${escapeHtml(entry.value)}" aria-pressed="${on}">${escapeHtml(entry.label)}<small>${number(entry.count)}</small></button>`;
     });
     if (shown.length < entries.length) chips.push(`<button type="button" class="link" data-more="${name}">全部 ${entries.length} 个</button>`);
     return `<h3>${facetNames[name]}</h3><div>${chips.join("")}</div>`;
-  }).join("") || '<p class="hint">这些歌都在同一个分类里。</p>';
+  }).join("");
 }
 
 const filtered = () => FACETS.some((name) => state.filters[name].size) || Boolean(state.filters.list || state.filters.saved || state.filters.text.trim());
@@ -1802,6 +1805,7 @@ function bindFacets() {
       const page = button.dataset.facet;
       if (page === "artist" || page === "album") return showWall(page);
       const same = state.facet === button.dataset.facet;
+      if (!state.facet && !state.stack) for (const name of ["artist", "album"]) state.filters[name].clear();
       Object.assign(state, { wall: "", inside: false, trail: [] });
       refreshView();
       state.facet = button.dataset.facet;
@@ -1810,14 +1814,6 @@ function bindFacets() {
       else renderFacets({ keepScroll: false });
     })
   );
-  $("show-all").addEventListener("click", () => {
-    closeList();
-    state.filters = emptyFilters();
-    $("search").value = "";
-    Object.assign(state, { letter: "", facet: "", wall: "", inside: false, trail: [] });
-    if (panelOpen()) openPanel(false);
-    refreshView();
-  });
   $("facet-stack").addEventListener("click", () => {
     state.stack = !state.stack;
     localStorage.setItem(STACK_KEY, state.stack ? "1" : "");
@@ -1826,12 +1822,16 @@ function bindFacets() {
   });
   $("sorts").addEventListener("click", (event) => {
     const { facet, value, more } = event.target.closest("button")?.dataset || {};
-    if (more) {
+    if (event.target.closest("#show-all")) {
+      closeList();
+      state.filters = emptyFilters();
+      $("search").value = "";
+      Object.assign(state, { letter: "", trail: [] });
+      if (panelOpen()) openPanel(false);
+      refreshView();
+    } else if (more) {
       wide.add(more);
       renderSorts();
-    } else if (facet === "kind" && value === "歌曲" && !state.filters.text.trim()) {
-      state.filters.kind.clear();
-      refreshView();
     } else if (facet) chooseFacet(facet, value, { add: true });
   });
   $("facet-search").addEventListener("input", () => renderFacets({ keepScroll: false }));

@@ -193,6 +193,7 @@ ul.hint { margin: 0 0 12px; padding-left: 20px; }
 .sorts button small { margin-left: 5px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .sorts button:hover { background: var(--hover); }
 .sorts button[aria-pressed="true"] { border-color: var(--accent); background: var(--picked); font-weight: 600; }
+.sorts .every { margin-bottom: 18px; }
 .sorts .link { border: 0; color: var(--accent); }
 .letters { display: flex; flex-wrap: wrap; padding: 0 8px 6px; }
 .letters button { min-width: 23px; height: 26px; border-radius: 13px; color: var(--muted); font-size: 12px; text-align: center; }

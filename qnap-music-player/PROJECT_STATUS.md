@@ -227,3 +227,7 @@ sound. Not tested on the NAS.
 - `server/bin.go`: files older than `binDays` (30) in the bin are deleted after `doubt` found nothing wrong with the one kept:
   ffprobe compares, ffmpeg decodes it to the end. Reasons are stored with the file (`doubt` in `recycled.json`).
 - Tried with files made by ffmpeg; not on the owner's library.
+
+## 0.9.13
+
+- “全部” (`#show-all`) is the first choice in `#sorts`, no longer a tab. `.app.whole` is only for artists and albums.
