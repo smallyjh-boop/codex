@@ -121,46 +121,39 @@ function centre() {
       list: list.slice(at, at + 20), count: list.length, drop: groups.length, dropSize: 1e8, locked: ["/share/Old"]
     };
   };
-  let files = Array.from({ length: 23 }, (_, i) => ({ id: `n${i}`, folder: "/share/Music/老歌", from: `${String(i + 1).padStart(2, "0")}.歌曲${i}-周杰伦[320k].mp3`, to: `周杰伦 - 歌曲${i}.mp3` }));
-  let doubtful = [
-    { id: "d1", folder: "/share/Music", from: "未知1.mp3", to: "王菲 - 红豆.mp3", why: "歌手是 AI 猜的，要你看一眼", yes: true },
-    { id: "d2", folder: "/share/Music", from: "录音003.mp3", to: "", why: "不知道歌手" }
-  ];
-  let rounds = [];
+  const names = {
+    auto: true,
+    ready: Array.from({ length: 23 }, (_, i) => ({ id: `n${i}`, from: `${String(i + 1).padStart(2, "0")}.歌曲${i}-周杰伦[320k].mp3`, to: `周杰伦 - 歌曲${i}.mp3` })),
+    open: [
+      { id: "d1", from: "未知1.mp3", to: "王菲 - 红豆.mp3", why: "文件名、标签和网上对不上，先保留原名", yes: true },
+      { id: "d2", from: "录音003.mp3", to: "", why: "不知道歌手" }
+    ],
+    done: []
+  };
   let naming = null; // what comes when the work is done
   const renaming = (form) => {
     const order = form.get("do");
     const ids = form.getAll("id");
-    let said = "";
-    let job = "";
+    let [job, said] = ["", ""];
     if (naming) [said, naming] = [naming(), null];
-    const take = (picked) => {
-      job = "正在改文件名";
-      naming = () => {
-        files = files.filter((one) => !picked.includes(one));
-        doubtful = doubtful.filter((one) => !picked.includes(one));
-        rounds = [{ id: String(rounds.length + 1), when: "2026-01-02T03:04:05Z", count: picked.length, picked }, ...rounds];
-        return `改好了 ${picked.length} 首的文件名。`;
-      };
+    const start = (name, work) => ([job, naming] = [name, work]);
+    const move = (from, to, wanted) => {
+      const picked = names[from].filter(wanted);
+      names[from] = names[from].filter((one) => !picked.includes(one));
+      names[to] = [...picked, ...names[to]];
+      return picked.length;
     };
-    if (order === "names-some") take([...files, ...doubtful].filter((one) => ids.includes(one.id)));
-    if (order === "names-all") take(files);
-    if (order === "names-keep") {
-      doubtful = [...files.filter((one) => ids.includes(one.id)).map((one) => ({ ...one, why: "你说过不改", keep: true })), ...doubtful];
-      files = files.filter((one) => !ids.includes(one.id));
-    }
-    if (order === "names-back") {
-      const one = rounds.find((item) => item.id === form.get("round"));
-      job = "正在改回原名";
-      naming = () => {
-        rounds = rounds.filter((item) => item !== one);
-        files = [...one.picked, ...files];
-        return `${one.count} 首改回了原来的文件名。`;
-      };
-    }
-    const chosen = form.get("open") === "true" ? doubtful : files;
+    const chosen = (one) => ids.includes(one.id);
+    if (order === "names-auto-now") start("正在自动改文件名", () => `改了 ${move("ready", "done", () => true)} 首。`);
+    if (order === "names-some") start("正在改文件名", () => `改好了 ${move("open", "done", chosen)} 首的文件名。`);
+    if (order === "names-back") start("正在改回原名", () => `${move("done", "open", chosen)} 首改回了原来的文件名。`);
+    if (order === "names-back-all") start("正在改回原名", () => `${move("done", "ready", () => true)} 首改回了原来的文件名，自动改名已关掉。`);
+    if (order === "names-back-all" || order === "names-auto-off") names.auto = false;
+    if (order === "names-auto-on") names.auto = true;
+    if (order === "names-keep") move("ready", "open", chosen);
+    const list = names[form.get("page")].filter((one) => `${one.from} ${one.to}`.includes(form.get("text")));
     const at = Number(form.get("offset"));
-    return { busy: { job, done: 0, total: job ? 5 : 0, said }, ready: files.length, open: doubtful.length, fine: 1200, version: "1", list: chosen.slice(at, at + 20), count: chosen.length, rounds: rounds.map(({ picked, ...one }) => one), locked: [] };
+    return { busy: { job, done: 0, total: job ? 5 : 0, said }, auto: names.auto, said, at: "2026-01-02T03:04:05Z", halted: "", ready: names.ready.length, open: names.open.length, done: names.done.length, fine: 1200, list: list.slice(at, at + 20), count: list.length, locked: [] };
   };
   return (form) => {
     if (/^(copies|bin-)/.test(form.get("do"))) return cleaning(form);
@@ -232,14 +225,14 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
     )
   );
   // What our own server adds to the songs (server/catalog.go).
-  const report = { version: 1, busy: false, styles: ["流行", "民谣"], languages: ["华语", "英语"], kinds: ["歌曲", "有声书", "串烧"] };
+  const report = { version: 1, busy: false, styles: ["流行", "民谣"], languages: ["华语", "英语"], kinds: ["歌曲", "串烧", "伴奏"] };
   if (tidy) {
     const add = (id, title, artist, qnap, extra) =>
       songs.push(song(id, title, artist, "整理", { qnap: { kind: "歌曲", language: "华语", double: false, ...qnap }, ...extra }));
     add("t-1", "晴天", "周杰伦", {}, { genres: [{ name: "流行" }] });
     add("t-2", "晴天", "周杰伦", { double: true }, { genres: [{ name: "流行" }] });
     add("t-3", "成都", "赵雷", {}, { genres: [{ name: "民谣" }] });
-    add("t-4", "第一集", "单田芳", { kind: "有声书" });
+    add("t-4", "劲爆串烧", "DJ阿掏", { kind: "串烧" });
     add("t-5", "无名", "", {});
   }
   for (const one of songs) if (one.duration === 1) one.duration = seconds;

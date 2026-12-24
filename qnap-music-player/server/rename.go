@@ -19,8 +19,8 @@ import (
 	"unicode"
 )
 
-// 整理文件名: names files "歌手 - 歌名", after the owner has seen the list. Folders and
-// contents stay as they are, and every round can be taken back.
+// 整理文件名: names files "歌手 - 歌名"; proof.go decides which, and when. Folders and
+// contents stay as they are, and everything can be taken back.
 //
 // Navidrome knows a file without a title tag by its name: under a new name it is a
 // new song, without its favourites, plays and playlists. Such a file gets the new
@@ -38,7 +38,8 @@ type renamed struct {
 	Blind   bool     `json:"blind,omitempty"` // Navidrome takes its title from the file name
 	Done    bool     `json:"done,omitempty"`
 	Back    bool     `json:"back,omitempty"`
-	Why     string   `json:"why,omitempty"` // it was left as it is
+	Undo    bool     `json:"undo,omitempty"` // only these go back, if there are any
+	Why     string   `json:"why,omitempty"`  // it was left as it is
 }
 
 type round struct {
@@ -51,13 +52,17 @@ type round struct {
 type pin struct {
 	Title   string   `json:"title"`
 	Artists []string `json:"artists"`
+	Parts   []string `json:"parts,omitempty"` // of the old name; they show how names are written in that folder
 }
 
 // nameBook is qnap/names.json.
 type nameBook struct {
 	Rounds []round           `json:"rounds"`
-	Moved  map[string]string `json:"moved"` // ids from before -> ids now, for queues and songs saved on phones
-	Pins   map[string]pin    `json:"pins"`  // what the renamed songs are called, so that no rule reads the new name differently
+	Moved  map[string]string `json:"moved"`            // ids from before -> ids now, for queues and songs saved on phones
+	Held   map[string]bool   `json:"held,omitempty"`   // files that got their old names back
+	Proved bool              `json:"proved,omitempty"` // the first files went well
+	Halted string            `json:"halted,omitempty"` // or not, then nothing goes on by itself
+	Pins   map[string]pin    `json:"pins"`             // what the renamed songs are called, so that no rule reads the new name differently
 }
 
 const (
@@ -71,7 +76,7 @@ const (
 func (s *copies) namesFile() string { return filepath.Join(filepath.Dir(s.binFile), "names.json") }
 
 func (s *copies) loadNames() {
-	s.names = nameBook{Pins: map[string]pin{}, Moved: map[string]string{}}
+	s.names = nameBook{Pins: map[string]pin{}, Moved: map[string]string{}, Held: map[string]bool{}}
 	raw, err := os.ReadFile(s.namesFile())
 	if err != nil {
 		return
@@ -83,6 +88,9 @@ func (s *copies) loadNames() {
 	}
 	if s.names.Pins == nil {
 		s.names.Pins = map[string]pin{}
+	}
+	if s.names.Held == nil {
+		s.names.Held = map[string]bool{}
 	}
 	if s.names.Moved == nil {
 		s.names.Moved = map[string]string{}
@@ -152,6 +160,7 @@ func (s *copies) propose() (ready, open []proposal, fine int, version string) {
 	found, songs := s.catalog.found, s.catalog.raw
 	version = s.catalog.version
 	s.catalog.mu.Unlock()
+	proved := s.prover(songs)
 	fixed := s.fixture()
 	left := map[string]bool{}
 	s.nav.mu.Lock()
@@ -161,6 +170,7 @@ func (s *copies) propose() (ready, open []proposal, fine int, version string) {
 	s.nav.mu.Unlock()
 	tried := map[string]string{}
 	s.mu.Lock()
+	held := maps.Clone(s.names.Held)
 	for _, one := range s.names.Rounds {
 		for _, item := range one.List {
 			tried[item.From] = item.Why
@@ -176,9 +186,10 @@ func (s *copies) propose() (ready, open []proposal, fine int, version string) {
 	for _, song := range list {
 		fact, ok := found[song.ID]
 		path := song.full()
-		if !ok || fact.Off || fact.Kind == "有声书" || fixed(song) != "" { // chapters are in order by their names
+		if !ok || fact.Off || fixed(song) != "" {
 			continue
 		}
+		fact, doubt := proved(song, fact)
 		name, why := nameFor(fact)
 		one := proposal{song: song, fact: fact, why: why}
 		if name != "" {
@@ -191,10 +202,12 @@ func (s *copies) propose() (ready, open []proposal, fine int, version string) {
 			switch {
 			case left[path]:
 				one.why, one.keep = "你说过不改", true
+			case held[path]:
+				one.why, one.keep = "改回过原名，不再自动改", true
 			case taken[key] && key != strings.ToLower(path):
 				one.why = "这个文件夹里已经有同名的文件"
-			case fact.Guess:
-				one.why, one.yes = "歌手是 AI 猜的，要你看一眼", true
+			case doubt != "":
+				one.why, one.yes = doubt, true
 			case tried[path] != "":
 				one.why, one.yes = "上次没改成："+tried[path], true
 			default:
@@ -208,6 +221,16 @@ func (s *copies) propose() (ready, open []proposal, fine int, version string) {
 		}
 	}
 	return ready, open, fine, version
+}
+
+// prune forgets old rounds of which nothing is left to take back; it needs the lock.
+func (s *copies) prune() {
+	old := len(s.names.Rounds) - keepRounds
+	at := 0
+	s.names.Rounds = slices.DeleteFunc(slices.Clone(s.names.Rounds), func(one round) bool {
+		at++
+		return at <= old && one.Open == "" && !slices.ContainsFunc(one.List, func(item renamed) bool { return item.Done })
+	})
 }
 
 // --- doing it
@@ -396,11 +419,20 @@ func (s *copies) relocate(ctx context.Context, part []*renamed, back bool) error
 	}
 	s.mu.Lock()
 	for _, one := range moving {
+		next := pin{Title: one.Title, Artists: one.Artists, Parts: s.names.Pins[one.New].Parts}
+		from, _ := where(one)
+		if past := s.names.Pins[old[one]].Parts; past != nil {
+			next.Parts = past
+		} else if song, ok := before[from]; ok && next.Parts == nil {
+			if parts := begin(song).parts; len(parts) == 2 {
+				next.Parts = parts
+			}
+		}
 		if old[one] != "" {
 			delete(s.names.Pins, old[one])
 		}
 		if !back && one.New != "" {
-			s.names.Pins[one.New] = pin{one.Title, one.Artists}
+			s.names.Pins[one.New] = next
 		} else {
 			delete(s.names.Pins, one.New)
 		}
@@ -429,7 +461,7 @@ func (s *copies) relocate(ctx context.Context, part []*renamed, back bool) error
 			}
 		}
 		s.unlinkBeside(from, to)
-		one.Done, one.Back = !back, back
+		one.Done, one.Back, one.Undo = !back, back, false
 	}
 	if _, err := look(); err != nil {
 		log.Print("改文件名：", err)
@@ -483,6 +515,12 @@ func (s *copies) carry(ids, paths map[string]string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for from, to := range paths {
+		if s.names.Held[from] {
+			delete(s.names.Held, from)
+			s.names.Held[to] = true
+		}
+	}
 	touched := false
 	for i, one := range s.bin {
 		if to := paths[one.Kept]; to != "" {
@@ -562,6 +600,14 @@ func (a *ai) moved(ids map[string]string) error {
 	if len(a.state.Same) > 0 {
 		a.state.Same = same
 	}
+	files := maps.Clone(a.state.Files)
+	for from, to := range ids {
+		if old, ok := files[from]; ok {
+			files[to] = old
+			delete(files, from)
+		}
+	}
+	a.state.Files = files
 	return a.save()
 }
 
@@ -617,9 +663,10 @@ func (s *copies) rename(outer context.Context, number int64) func(ctx context.Co
 		one.List = slices.Clone(one.List)
 		s.mu.Unlock()
 		back := one.Open == "back"
+		some := slices.ContainsFunc(one.List, func(item renamed) bool { return item.Undo })
 		var todo []*renamed
 		for i := range one.List {
-			if item := &one.List[i]; back && item.Done || !back && !item.Done && !item.Back && item.Why == "" {
+			if item := &one.List[i]; back && item.Done && (item.Undo || !some) || !back && !item.Done && !item.Back && item.Why == "" {
 				todo = append(todo, item)
 			}
 		}
@@ -728,58 +775,66 @@ func (s *copies) nameOrder(ctx context.Context, order string, form url.Values) e
 	switch order {
 	case "names":
 		return nil
-	case "names-all", "names-some":
-		ready, open, _, version := s.propose()
-		if form.Get("version") != version {
-			return errors.New("名单刚更新过，请再看一遍。")
-		}
-		wanted := map[string]bool{}
-		for _, id := range ids {
-			wanted[id] = true
-		}
-		if order == "names-some" {
-			for _, one := range open {
-				if one.yes && wanted[one.song.ID] {
-					ready = append(ready, one)
-				}
+	case "names-some":
+		ready, open, _, _ := s.propose()
+		var some []proposal
+		for _, one := range append(ready, open...) {
+			if slices.Contains(ids, one.song.ID) && (one.why == "" || one.yes) {
+				some = append(some, one)
 			}
-			ready = slices.DeleteFunc(ready, func(one proposal) bool { return !wanted[one.song.ID] })
 		}
-		if len(ready) == 0 {
-			return errors.New("没有要改的。")
-		}
-		next := round{ID: time.Now().UnixMilli(), When: time.Now().Format(binTime), Open: "on"}
-		for _, one := range ready {
-			from := one.song.full()
-			next.List = append(next.List, renamed{ID: one.song.ID, From: from, To: one.to, Title: one.fact.Title, Artists: one.fact.Artists,
-				Blind: one.song.Title == stemOf(from)})
+		if len(some) == 0 {
+			return errors.New("这首现在改不了，请看原因。")
 		}
 		return s.start(ctx, renameJob, func(inner context.Context) error {
-			s.mu.Lock()
-			s.names.Rounds = append(s.names.Rounds, next)
-			if extra := len(s.names.Rounds) - keepRounds; extra > 0 {
-				s.names.Rounds = slices.Clone(s.names.Rounds[extra:])
-			}
-			s.mu.Unlock()
+			next := s.newRound(some)
 			if err := s.saveNames(); err != nil {
 				return err
 			}
-			return s.rename(ctx, next.ID)(inner)
+			return s.rename(ctx, next)(inner)
 		})
 	case "names-back":
-		number, _ := strconv.ParseInt(form.Get("round"), 10, 64)
+		number, at := int64(0), -1
+		s.mu.Lock()
+		for _, one := range slices.Backward(s.names.Rounds) { // its latest name
+			if at = slices.IndexFunc(one.List, func(item renamed) bool { return item.Done && slices.Contains(ids, first(item.New, item.ID)) }); at >= 0 {
+				number = one.ID
+				break
+			}
+		}
+		s.mu.Unlock()
+		if at < 0 {
+			return errors.New("没有这首歌的改名记录。")
+		}
 		return s.start(ctx, backJob, func(inner context.Context) error {
-			s.mu.Lock()
-			for i := range s.names.Rounds {
-				if s.names.Rounds[i].ID == number {
-					s.names.Rounds[i].Open = "back"
-				}
-			}
-			s.mu.Unlock()
-			if err := s.saveNames(); err != nil {
-				return err
-			}
-			return s.rename(ctx, number)(inner)
+			return s.takeBack(ctx, inner, number, func(item renamed) bool { return slices.Contains(ids, first(item.New, item.ID)) }, true)
+		})
+	case "names-back-all":
+		if err := s.nav.choose(func(c *choices) error { c.ManualNames = true; return nil }); err != nil {
+			return err
+		}
+		s.stopNames()
+		return s.start(ctx, backJob, func(inner context.Context) error { return s.allBack(ctx, inner) })
+	case "names-auto-on", "names-auto-off":
+		on := order == "names-auto-on"
+		if err := s.nav.choose(func(c *choices) error { c.ManualNames = !on; return nil }); err != nil {
+			return err
+		}
+		if !on {
+			s.stopNames()
+			return nil
+		}
+		s.mu.Lock()
+		s.names.Halted = ""
+		s.mu.Unlock()
+		return s.saveNames()
+	case "names-auto-now":
+		if !s.namesWanted() {
+			return errors.New("先打开自动改名。")
+		}
+		return s.start(ctx, namesJob, func(inner context.Context) error {
+			_, err := s.renameAll(ctx, inner, func() bool { return true })
+			return err
 		})
 	case "names-keep", "names-free":
 		return s.nav.choose(func(c *choices) error {
@@ -799,37 +854,64 @@ func (s *copies) nameOrder(ctx context.Context, order string, form url.Values) e
 	return errors.New("请求不对。")
 }
 
+// namesView shows what is waiting, what keeps its name and why, or what was renamed.
 func (s *copies) namesView(form url.Values) map[string]any {
 	const size = 20
 	offset, _ := strconv.Atoi(form.Get("offset"))
 	offset = max(0, offset)
-	ready, open, fine, version := s.propose()
+	wanted := strings.ToLower(strings.TrimSpace(form.Get("text")))
+	auto, locked := s.namesWanted(), s.locked()
+	// The page asks every two seconds while files are renamed; that need not be exact.
 	s.mu.Lock()
-	busy := map[string]any{"job": s.job, "done": s.done, "total": s.total, "said": s.said}
-	rounds := []map[string]any{}
-	for _, one := range slices.Backward(s.names.Rounds) {
-		count := 0
-		for _, item := range one.List {
-			count += yes(item.Done)
-		}
-		if count > 0 {
-			rounds = append(rounds, map[string]any{"id": strconv.FormatInt(one.ID, 10), "when": one.When, "count": count})
-		}
+	last := s.shownNames
+	if s.job == "" || time.Since(s.shownAt) > 20*time.Second {
+		last = nil
 	}
 	s.mu.Unlock()
+	if last == nil {
+		ready, open, fine, _ := s.propose()
+		last = func() ([]proposal, []proposal, int) { return ready, open, fine }
+		s.mu.Lock()
+		s.shownNames, s.shownAt = last, time.Now()
+		s.mu.Unlock()
+	}
+	ready, open, fine := last()
+	list, count, total := []map[string]any{}, 0, 0
+	add := func(from, to string, more map[string]any) {
+		if !strings.Contains(strings.ToLower(from+" "+to), wanted) {
+			return
+		}
+		if count++; count > offset && len(list) < size {
+			more["from"], more["to"] = from, to
+			list = append(list, more)
+		}
+	}
+	page := form.Get("page")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, one := range slices.Backward(s.names.Rounds) {
+		for _, item := range one.List {
+			if item.Done {
+				if total++; page == "done" {
+					add(filepath.Base(item.From), filepath.Base(item.To), map[string]any{"id": first(item.New, item.ID)})
+				}
+			}
+		}
+	}
 	chosen := ready
-	if form.Get("open") == "true" {
+	if page == "open" {
 		chosen = open
 	}
-	list := []map[string]any{}
-	for _, one := range chosen[min(offset, len(chosen)):min(offset+size, len(chosen))] {
-		path := one.song.full()
-		to := ""
-		if one.to != "" {
-			to = filepath.Base(one.to)
+	if page != "done" {
+		for _, one := range chosen {
+			path, to := one.song.full(), ""
+			if one.to != "" {
+				to = filepath.Base(one.to)
+			}
+			add(filepath.Base(path), to, map[string]any{"id": one.song.ID, "why": one.why, "yes": one.yes, "keep": one.keep})
 		}
-		list = append(list, map[string]any{"id": one.song.ID, "folder": s.nav.hostPath(filepath.Dir(path) + "/"), "from": filepath.Base(path), "to": to, "why": one.why, "yes": one.yes, "keep": one.keep})
 	}
-	return map[string]any{"busy": busy, "ready": len(ready), "open": len(open), "fine": fine, "version": version,
-		"list": list, "count": len(chosen), "rounds": rounds, "locked": s.locked()}
+	return map[string]any{"busy": map[string]any{"job": s.job, "done": s.done, "total": s.total, "said": s.said},
+		"auto": auto, "said": s.namesSaid, "at": s.namesAt.UTC().Format(time.RFC3339), "halted": s.names.Halted,
+		"ready": len(ready), "open": len(open), "fine": fine, "done": total, "list": list, "count": count, "locked": locked}
 }

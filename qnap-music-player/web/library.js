@@ -6,7 +6,7 @@ import { genre, known, repair } from "./text.js";
 const PAGE = 1000;
 const PARALLEL = 4;
 export const FACETS = ["kind", "language", "genre", "scene", "quality", "year", "artist", "album", "folder"];
-const SONG = "歌曲"; // the usual kind; audiobooks, long mixes and backing tracks are apart
+const SONG = "歌曲"; // the usual kind; long mixes and backing tracks are apart
 
 // Marks in front of a name; written out for the old browsers of e-readers.
 const NOT_LETTERS = /^[\s\u0021-\u002f\u003a-\u0040\u005b-\u0060\u007b-\u00bf\u2000-\u206f\u20a0-\u20cf\u2100-\u2bff\u3000-\u3004\u3008-\u3020\u30fb\ufe30-\ufe6b\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]+/;

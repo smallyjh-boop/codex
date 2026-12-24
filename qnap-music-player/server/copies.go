@@ -65,19 +65,24 @@ type copies struct {
 	probe func(ctx context.Context, path string) (measure, error)
 	play  func(ctx context.Context, path string) (float64, error)
 
-	mu      sync.Mutex
-	job     string // what is going on, or empty
-	done    int
-	total   int
-	halt    context.CancelFunc
-	said    string // how the last job ended
-	checked bool
-	same    [][]string // songs whose files are equal byte for byte, the one to keep first
-	bin     []binned
-	names   nameBook
-	auto    string // how the last cleaning by itself ended, and when
-	autoAt  time.Time
-	handed  map[string]bool // listener and song whose plays were counted over; a second try must not add them again
+	mu         sync.Mutex
+	job        string // what is going on, or empty
+	done       int
+	total      int
+	halt       context.CancelFunc
+	said       string // how the last job ended
+	checked    bool
+	same       [][]string // songs whose files are equal byte for byte, the one to keep first
+	bin        []binned
+	names      nameBook
+	namesSaid  string // by the last automatic renaming
+	namesAt    time.Time
+	shownNames func() (ready, open []proposal, fine int) // the last list, for the settings page
+	shownAt    time.Time
+	judged     func() map[string]aiName // what the model says about files
+	auto       string                   // how the last cleaning by itself ended, and when
+	autoAt     time.Time
+	handed     map[string]bool // listener and song whose plays were counted over; a second try must not add them again
 }
 
 func newCopies(data string, nav *navidrome, c *catalog, t *tracks) *copies {

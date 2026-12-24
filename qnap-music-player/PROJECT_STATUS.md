@@ -241,3 +241,11 @@ sound. Not tested on the NAS.
 - `server/rename.go`, `web/names.js`: files are named “歌手 - 歌名” after the owner has seen the list; every round can be taken back.
 - Navidrome 0.65.0 gives a file without a title tag a new id under a new name. So the new name is a hard link first, favourites, plays, playlists and edits are handed over, then the old name goes. `names.json` keeps the rounds, the agreed names (`pins`) and old id → new id (`moved`), which `rest()` follows.
 - Run with the real Navidrome 0.65.0 and 402 made-up files, two accounts: stars, ratings, plays and a playlist were the same after renaming, after `kill -9` in the middle and a restart, and after taking it back. Not tried on the owner's library or on a NAS file system.
+
+## 0.9.16
+
+- `server/proof.go`: files are renamed by themselves (`manualNames` in settings.json switches it off). File name, tags and the internet have to agree; `askFile` in `ai.go` asks the model about the rest, and its answer needs one of the three behind it. The first 50 are a trial with a comparison of stars, ratings, plays and playlists for every account.
+- `pin.Parts` keeps how a file was written before, because the rules learn from a folder which side of “A-B” is the artist.
+- “有声书” is gone; the rules for 伴奏, 串烧 and styles are stricter, in `server/tidy.go` and `web/tidy.js` alike. Written from the rules and made-up names, not checked against the owner's library.
+- Run with the real Navidrome 0.65.0, 403 made-up files and two accounts, with `kill -9` in the middle: nothing lost, all names back afterwards.
+- Upgrades: the NAS looks every 15 minutes and installs after 8 quiet ones; `#upgrade-bar` stays in the app and in open pages until used or put off. Android still asks before it installs an app; the watch app has no upgrade of its own.

@@ -87,7 +87,7 @@ type report struct {
 var (
 	styles    = []string{"流行", "民谣", "摇滚", "电子舞曲", "说唱", "爵士蓝调", "古典轻音乐", "民歌草原", "戏曲", "国风", "影视", "儿歌"}
 	languages = []string{"华语", "粤语", "闽南语", "英语", "日语", "韩语", "纯音乐", "其他"}
-	kinds     = []string{"歌曲", "有声书", "串烧", "伴奏"}
+	kinds     = []string{"歌曲", "串烧", "伴奏"}
 	scenes    = []string{"开车", "运动", "安静", "睡前", "聚会", "怀旧"}
 )
 
@@ -105,6 +105,7 @@ func rules(list ...string) []rule {
 }
 
 func match(list []rule, text string) string {
+	text = waltz.ReplaceAllString(text, "古典")
 	if text != "" {
 		for _, item := range list {
 			if item.words.MatchString(text) {
@@ -118,26 +119,28 @@ func match(list []rule, text string) string {
 var (
 	// Used for genres; more particular ones first.
 	genreRules = rules(
-		`儿歌|儿童|童谣|children|kids|nursery`, "儿歌",
+		`儿歌|儿童|童谣|\bchildren|\bkids?\b|nursery`, "儿歌",
 		`戏曲|京剧|越剧|豫剧|黄梅戏|昆曲|粤剧|评剧|秦腔|opera, chinese`, "戏曲",
-		`影视|原声|soundtrack|\bost\b|score|musical|主题曲`, "影视",
+		`影视|原声(带|大碟|音乐)|^原声$|soundtrack|\bost\b|\bscore\b|\bmusicals?\b|主题曲`, "影视",
 		`国风|古风|中国风`, "国风",
-		`草原|民歌|民族|红歌|革命|军旅|world|ethnic|celtic|藏族|蒙古`, "民歌草原",
-		`hip.?hop|\brap\b|说唱|嘻哈|trap`, "说唱",
-		`jazz|blues|爵士|蓝调|r&b|rnb|soul|funk|bossa|swing`, "爵士蓝调",
-		`民谣|folk|country|acoustic|singer.?songwriter|乡村|校园`, "民谣",
-		`rock|metal|punk|摇滚|grunge|朋克|金属|britpop`, "摇滚",
-		`dance|electro|techno|house|trance|disco|dubstep|edm|\bdj\b|remix|舞曲|电子|电音|嗨曲|迪高|的士高|慢摇|酒吧|工体`, "电子舞曲",
-		`classical|古典|new ?age|instrumental|轻音乐|纯音乐|钢琴|古筝|古琴|二胡|萨克斯|吉他|easy listening|ambient|orchestra|交响|piano|chamber|baroque|器乐|民乐`, "古典轻音乐",
-		`pop|流行|ballad|情歌|经典老歌|成名曲|金曲`, "流行")
+		`草原|民歌|民族|红歌|革命|军旅|^world$|world music|\bethnic|celtic|藏族|蒙古`, "民歌草原",
+		`hip.?hop|\brap\b|说唱|嘻哈|\btrap\b`, "说唱",
+		`\bjazz|\bblues\b|爵士|蓝调|\br&b|\brnb\b|\bsoul\b|\bfunk|\bbossa|\bswing\b`, "爵士蓝调",
+		`民谣|弹唱|\bfolk|\bcountry\b|\bacoustic\b|singer.?songwriter|乡村|校园`, "民谣",
+		`rock\b|\bmetal|metal\b|\bpunk|摇滚|\bgrunge|朋克|金属|britpop`, "摇滚",
+		`\bdance\b|\belectro|\btechno|\bhouse\b|\btrance\b|\bdisco\b|dubstep|\bedm\b|\bdj\b|\bremix|舞曲|电子|电音|嗨曲|迪高|的士高|慢摇|酒吧|工体`, "电子舞曲",
+		`\bclassical|古典|\bnew ?age\b|\binstrumental|轻音乐|纯音乐|钢琴|古筝|古琴|二胡|萨克斯|吉他|easy listening|\bambient|\borchestra|交响|\bpiano|\bchamber\b|\bbaroque|器乐|民乐`, "古典轻音乐",
+		`\bpop|pop\b|流行|\bballad|情歌|经典老歌|成名曲|金曲`, "流行")
 	titleRules = rules(
 		`\bdj\b|dj版|dj[\p{Han}]|remix|舞曲|慢摇|电音`, "电子舞曲",
-		`(电视剧|电影|影视|动画|动漫).{0,14}(曲|歌)|\bost\b|原声`, "影视")
+		`(电视剧|电影|影视|动画|动漫).{0,14}(曲|歌)|\bost\b|原声(带|大碟)`, "影视")
 	folderRules = append(rules(`车载|汽车`, ""), genreRules...)
-	bookRule    = regexp.MustCompile(`(?i)有声|听书|评书|小说|广播剧|相声|讲座|audiobook|speech|第\s*[0-9一二三四五六七八九十百]+\s*[集回章]`)
-	backRule    = regexp.MustCompile(`(?i)伴奏|karaoke|\binstrumental\b.*(version|ver)|卡拉ok`)
-	mixRule     = regexp.MustCompile(`(?i)串烧|连续|慢摇|medley|megamix|nonstop|non-stop|dj`)
-	playRule    = regexp.MustCompile(`(?i)钢琴|古筝|古琴|二胡|萨克斯|笛|葫芦丝|纯音乐|轻音乐|交响|协奏|奏鸣|伴奏|instrumental`)
+	waltz       = regexp.MustCompile(`(?:圆|小步|匈牙利|波兰|西班牙|斯拉夫)舞曲`) // not for dancing in a club
+	alone       = regexp.MustCompile(`[无非含]伴奏`)                   // "无伴奏大提琴组曲" is the music itself
+	backRule    = regexp.MustCompile(`(?i)伴奏|karaoke|\binstrumental\b.*(version|ver)|卡拉ok版`)
+	backFolder  = regexp.MustCompile(`^伴奏|伴奏(带|曲|集|版|音乐)?$`) // a folder "卡拉OK金曲" is full of songs
+	mixRule     = regexp.MustCompile(`(?i)串烧|连续(播放|舞曲|混音)|慢摇|medley|megamix|non-?stop|\bdj|dj版`)
+	playRule    = regexp.MustCompile(`(?i)钢琴|古筝|古琴|二胡|萨克斯|笛子|竹笛|长笛|葫芦丝|纯音乐|轻音乐|交响|协奏|奏鸣|伴奏|instrumental`)
 	yueRule     = regexp.MustCompile(`粤语|粤曲|广东歌|cantonese|cantopop|[嘅唔佢咗啲嘢喺冇哋嚟]`)
 	minRule     = regexp.MustCompile(`(?i)闽南|台语|taiwanese`)
 	extras      = regexp.MustCompile(`[(（\[【].*?[)）\]】]`)
@@ -189,6 +192,7 @@ type draft struct {
 	fact   facts
 	stem   string
 	parts  []string // of the name, where the artist is still open
+	past   []string // the same before the file was renamed
 	dir    string
 	good   bool // the artist comes from the tag
 	reason bool // something was cleaned
@@ -238,7 +242,7 @@ func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]f
 	for i, song := range songs {
 		drafts[i] = begin(song)
 		if one, ok := more.pins[song.ID]; ok {
-			drafts[i].fact.Title, drafts[i].fact.Artists, drafts[i].parts = one.Title, slices.Clone(one.Artists), nil
+			drafts[i].fact.Title, drafts[i].fact.Artists, drafts[i].parts, drafts[i].past = one.Title, slices.Clone(one.Artists), nil, one.Parts
 		}
 		if drafts[i].good {
 			note(drafts[i].fact.Artists)
@@ -270,19 +274,23 @@ func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]f
 	}
 	for i := range drafts {
 		d := &drafts[i]
-		if len(d.parts) != 2 {
+		parts := d.parts
+		if d.past != nil {
+			parts = d.past
+		}
+		if len(parts) != 2 {
 			continue
 		}
 		if dirs[d.dir] == nil {
 			dirs[d.dir] = &side{}
 		}
-		left, right := keyOf(d.parts[0]), keyOf(d.parts[1])
+		left, right := keyOf(parts[0]), keyOf(parts[1])
 		add(uses, left, right)
 		add(uses, right, left)
 		add(leftOf, d.dir, left)
 		add(rightOf, d.dir, right)
 		sizes[d.dir]++
-		if a, b := sure(d.parts[0]), sure(d.parts[1]); a != b {
+		if a, b := sure(parts[0]), sure(parts[1]); a != b {
 			if a {
 				dirs[d.dir].left++
 				all.left++
@@ -492,7 +500,7 @@ func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]f
 		if change.Language != "" {
 			d.fact.Language = change.Language
 		}
-		if change.Kind != "" {
+		if slices.Contains(kinds, change.Kind) {
 			d.fact.Kind = change.Kind
 		}
 		if d.fact.Kind == "歌曲" {
@@ -616,24 +624,23 @@ func classify(d *draft, habit map[string]map[string]int) {
 		}
 	}
 
+	// The nearest folder says most; a folder named after its use says nothing.
+	place := match(folderRules, fact.Album)
+	parts := strings.Split(folder, "/")
+	for i := len(parts) - 1; place == "" && i >= 0; i-- {
+		place = match(folderRules, repair(parts[i]))
+	}
+	long := first(fact.Style, star.style, place) // symphonies and operas take their time
+
 	switch minutes := d.song.Duration / 60; {
-	case bookRule.MatchString(around) || bookRule.MatchString(fact.Title) && star.name == "":
-		fact.Kind = "有声书"
-	case backRule.MatchString(fact.Title) || backRule.MatchString(around):
+	case backRule.MatchString(alone.ReplaceAllString(fact.Title, "")),
+		backFolder.MatchString(alone.ReplaceAllString(fact.Album, "")),
+		backFolder.MatchString(alone.ReplaceAllString(repair(parts[len(parts)-1]), "")):
 		fact.Kind = "伴奏"
-	case minutes >= 20 && fact.Style != "古典轻音乐" && star.style != "古典轻音乐",
+	case minutes >= 20 && long != "古典轻音乐" && long != "戏曲",
 		minutes >= 10 && mixRule.MatchString(fact.Title+" "+around):
 		fact.Kind = "串烧"
 	}
-	if fact.Kind == "有声书" {
-		fact.Style = ""
-		fact.Language = "其他"
-		if hasHan(fact.Title + around) {
-			fact.Language = "华语"
-		}
-		return
-	}
-
 	if fact.Style == "" {
 		fact.Style = match(titleRules, fact.Title)
 	}
@@ -656,11 +663,7 @@ func classify(d *draft, habit map[string]map[string]int) {
 		fact.Style = star.style
 	}
 	if fact.Style == "" {
-		fact.Style = match(folderRules, fact.Album)
-	}
-	// The nearest folder says most; a folder named after its use says nothing.
-	for parts := strings.Split(folder, "/"); fact.Style == "" && len(parts) > 0; parts = parts[:len(parts)-1] {
-		fact.Style = match(folderRules, repair(parts[len(parts)-1]))
+		fact.Style = place
 	}
 	fact.Language = languageOf(fact, star, around)
 }

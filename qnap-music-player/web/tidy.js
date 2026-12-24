@@ -7,7 +7,7 @@ import { repair } from "./text.js";
 
 export const STYLES = ["流行", "民谣", "摇滚", "电子舞曲", "说唱", "爵士蓝调", "古典轻音乐", "民歌草原", "戏曲", "国风", "影视", "儿歌"];
 export const LANGUAGES = ["华语", "粤语", "闽南语", "英语", "日语", "韩语", "纯音乐", "其他"];
-export const KINDS = ["歌曲", "有声书", "串烧", "伴奏"];
+export const KINDS = ["歌曲", "串烧", "伴奏"];
 const SCENES = ["开车", "运动", "安静", "睡前", "聚会", "怀旧"];
 
 // Written without \p{…}, which the browsers of e-readers do not know.
@@ -131,32 +131,34 @@ const rules = (...list) => {
   for (let i = 0; i < list.length; i += 2) made.push([list[i], list[i + 1]]);
   return made;
 };
-const match = (list, text) => (text && (list.find(([words]) => words.test(text)) || ["", ""])[1]) || "";
+const waltz = /(?:圆|小步|匈牙利|波兰|西班牙|斯拉夫)舞曲/g; // not for dancing in a club
+const match = (list, text) => (text && (list.find(([words]) => words.test(text.replace(waltz, "古典"))) || ["", ""])[1]) || "";
 
 // More particular ones first.
 const genreRules = rules(
-  /儿歌|儿童|童谣|children|kids|nursery/i, "儿歌",
+  /儿歌|儿童|童谣|\bchildren|\bkids?\b|nursery/i, "儿歌",
   /戏曲|京剧|越剧|豫剧|黄梅戏|昆曲|粤剧|评剧|秦腔|opera, chinese/i, "戏曲",
-  /影视|原声|soundtrack|\bost\b|score|musical|主题曲/i, "影视",
+  /影视|原声(带|大碟|音乐)|^原声$|soundtrack|\bost\b|\bscore\b|\bmusicals?\b|主题曲/i, "影视",
   /国风|古风|中国风/i, "国风",
-  /草原|民歌|民族|红歌|革命|军旅|world|ethnic|celtic|藏族|蒙古/i, "民歌草原",
-  /hip.?hop|\brap\b|说唱|嘻哈|trap/i, "说唱",
-  /jazz|blues|爵士|蓝调|r&b|rnb|soul|funk|bossa|swing/i, "爵士蓝调",
-  /民谣|folk|country|acoustic|singer.?songwriter|乡村|校园/i, "民谣",
-  /rock|metal|punk|摇滚|grunge|朋克|金属|britpop/i, "摇滚",
-  /dance|electro|techno|house|trance|disco|dubstep|edm|\bdj\b|remix|舞曲|电子|电音|嗨曲|迪高|的士高|慢摇|酒吧|工体/i, "电子舞曲",
-  /classical|古典|new ?age|instrumental|轻音乐|纯音乐|钢琴|古筝|古琴|二胡|萨克斯|吉他|easy listening|ambient|orchestra|交响|piano|chamber|baroque|器乐|民乐/i, "古典轻音乐",
-  /pop|流行|ballad|情歌|经典老歌|成名曲|金曲/i, "流行"
+  /草原|民歌|民族|红歌|革命|军旅|^world$|world music|\bethnic|celtic|藏族|蒙古/i, "民歌草原",
+  /hip.?hop|\brap\b|说唱|嘻哈|\btrap\b/i, "说唱",
+  /\bjazz|\bblues\b|爵士|蓝调|\br&b|\brnb\b|\bsoul\b|\bfunk|\bbossa|\bswing\b/i, "爵士蓝调",
+  /民谣|弹唱|\bfolk|\bcountry\b|\bacoustic\b|singer.?songwriter|乡村|校园/i, "民谣",
+  /rock\b|\bmetal|metal\b|\bpunk|摇滚|\bgrunge|朋克|金属|britpop/i, "摇滚",
+  /\bdance\b|\belectro|\btechno|\bhouse\b|\btrance\b|\bdisco\b|dubstep|\bedm\b|\bdj\b|\bremix|舞曲|电子|电音|嗨曲|迪高|的士高|慢摇|酒吧|工体/i, "电子舞曲",
+  /\bclassical|古典|\bnew ?age\b|\binstrumental|轻音乐|纯音乐|钢琴|古筝|古琴|二胡|萨克斯|吉他|easy listening|\bambient|\borchestra|交响|\bpiano|\bchamber\b|\bbaroque|器乐|民乐/i, "古典轻音乐",
+  /\bpop|pop\b|流行|\bballad|情歌|经典老歌|成名曲|金曲/i, "流行"
 );
 const titleRules = rules(
   /\bdj\b|dj版|dj[\u3400-\u4dbf\u4e00-\u9fff]|remix|舞曲|慢摇|电音/i, "电子舞曲",
-  /(电视剧|电影|影视|动画|动漫).{0,14}(曲|歌)|\bost\b|原声/i, "影视"
+  /(电视剧|电影|影视|动画|动漫).{0,14}(曲|歌)|\bost\b|原声(带|大碟)/i, "影视"
 );
 const folderRules = [[/车载|汽车/, ""], ...genreRules];
-const bookRule = /有声|听书|评书|小说|广播剧|相声|讲座|audiobook|speech|第\s*[0-9一二三四五六七八九十百]+\s*[集回章]/i;
-const backRule = /伴奏|karaoke|\binstrumental\b.*(version|ver)|卡拉ok/i;
-const mixRule = /串烧|连续|慢摇|medley|megamix|nonstop|non-stop|dj/i;
-const playRule = /钢琴|古筝|古琴|二胡|萨克斯|笛|葫芦丝|纯音乐|轻音乐|交响|协奏|奏鸣|伴奏|instrumental/i;
+const alone = /[无非含]伴奏/g; // "无伴奏大提琴组曲" is the music itself
+const backRule = /伴奏|karaoke|\binstrumental\b.*(version|ver)|卡拉ok版/i;
+const backFolder = /^伴奏|伴奏(带|曲|集|版|音乐)?$/; // a folder "卡拉OK金曲" is full of songs
+const mixRule = /串烧|连续(播放|舞曲|混音)|慢摇|medley|megamix|non-?stop|\bdj|dj版/i;
+const playRule = /钢琴|古筝|古琴|二胡|萨克斯|笛子|竹笛|长笛|葫芦丝|纯音乐|轻音乐|交响|协奏|奏鸣|伴奏|instrumental/i;
 const yueRule = /粤语|粤曲|广东歌|cantonese|cantopop|[嘅唔佢咗啲嘢喺冇哋嚟]/;
 const minRule = /闽南|台语|taiwanese/i;
 const extras = /[(（[【].*?[)）\]】]/g;
@@ -193,15 +195,14 @@ function classify({ song, fact }, habit) {
   const around = `${folder} ${fact.album} ${repair(song.genre)}`;
   const star = fact.artists.map((name) => singers.get(keyOf(name))).find(Boolean);
   const minutes = song.duration / 60;
-  if (bookRule.test(around) || (bookRule.test(fact.title) && !star)) fact.kind = "有声书";
-  else if (backRule.test(fact.title) || backRule.test(around)) fact.kind = "伴奏";
-  else if ((minutes >= 20 && fact.style !== "古典轻音乐" && star?.style !== "古典轻音乐") || (minutes >= 10 && mixRule.test(`${fact.title} ${around}`))) {
+  // The nearest folder says most; a folder named after its use says nothing.
+  let place = match(folderRules, fact.album);
+  const parts = folder.split("/").reverse();
+  for (const part of parts) place = place || match(folderRules, repair(part));
+  const long = fact.style || star?.style || place; // symphonies and operas take their time
+  if (backRule.test(fact.title.replace(alone, "")) || [fact.album, repair(parts[0])].some((name) => backFolder.test(name.replace(alone, "")))) fact.kind = "伴奏";
+  else if ((minutes >= 20 && long !== "古典轻音乐" && long !== "戏曲") || (minutes >= 10 && mixRule.test(`${fact.title} ${around}`))) {
     fact.kind = "串烧";
-  }
-  if (fact.kind === "有声书") {
-    fact.style = "";
-    fact.language = hasHan(fact.title + around) ? "华语" : "其他";
-    return;
   }
   fact.style = fact.style || match(titleRules, fact.title);
   if (!fact.style && fact.artists.length) {
@@ -209,9 +210,7 @@ function classify({ song, fact }, habit) {
     const total = styles.reduce((sum, [, count]) => sum + count, 0);
     if (total >= 3 && styles[0][1] >= 0.6 * total) fact.style = styles[0][0];
   }
-  fact.style = fact.style || star?.style || match(folderRules, fact.album);
-  // The nearest folder says most; a folder named after its use says nothing.
-  for (const part of folder.split("/").reverse()) fact.style = fact.style || match(folderRules, repair(part));
+  fact.style = fact.style || star?.style || place;
   fact.language = languageOf(fact, star, around);
 }
 
@@ -417,7 +416,7 @@ export function tidyAll(songs, edits = {}) {
     const whole = (fact.artists.length && edits[artistKey(fact.artists[0])]) || {};
     fact.style = change.style || whole.style || fact.style;
     fact.language = change.language || whole.language || fact.language;
-    fact.kind = change.kind || fact.kind;
+    if (KINDS.includes(change.kind)) fact.kind = change.kind;
     if (fact.kind === "歌曲") fact.kind = "";
     fact.scenes = scenesOf(fact, song.path);
     found.set(song.id, fact);

@@ -93,11 +93,18 @@
         <button id="open-menu" class="icon" type="button" aria-label="设置"><svg><use href="#i-menu" /></svg></button>
       </header>
 
+      <div class="bars">
+      <div id="upgrade-bar" class="offline" role="status" hidden>
+        <span id="upgrade-text"></span>
+        <button id="upgrade-go" class="button" type="button"></button>
+        <button id="upgrade-later" class="button" type="button">以后再说</button>
+      </div>
       <div id="offline" class="offline" role="alert" hidden>
         <span id="offline-text"></span>
         <button id="offline-tailscale" class="button" type="button" hidden>打开 Tailscale</button>
         <button id="offline-saved" class="button" type="button" hidden>只看本机的</button>
         <button id="offline-retry" class="button" type="button">重试</button>
+      </div>
       </div>
 
       <section id="home-view" class="page" aria-label="推荐" hidden>
@@ -298,7 +305,7 @@
         <button type="button" class="go" data-tab="info" data-admin hidden><span>补全歌曲信息</span><small id="now-info"></small><svg><use href="#i-on" /></svg></button>
         <button type="button" class="go" data-tab="ai" data-admin hidden><span>AI</span><small id="now-ai"></small><svg><use href="#i-on" /></svg></button>
         <button type="button" class="go" data-tab="clean" data-admin hidden><span>清理重复</span><small id="now-clean"></small><svg><use href="#i-on" /></svg></button>
-        <button type="button" class="go" data-tab="names" data-admin hidden><span>整理文件名</span><small id="now-names">歌手 - 歌名</small><svg><use href="#i-on" /></svg></button>
+        <button type="button" class="go" data-tab="names" data-admin hidden><span>自动改文件名</span><small id="now-names">歌手 - 歌名</small><svg><use href="#i-on" /></svg></button>
         <div class="setting"><span id="library-status"></span><button id="refresh" class="button" type="button">更新曲库</button></div>
         <h3 data-admin hidden>管理</h3>
         <button type="button" class="go" data-tab="people" data-admin hidden><span>家人账号</span><small id="now-people"></small><svg><use href="#i-on" /></svg></button>
@@ -477,15 +484,18 @@
       </section>
       <section data-panel="names" hidden>
         <section id="names" hidden>
-          <p class="hint">把文件名统一成“歌手 - 歌名”。文件夹不动，歌的内容不动；同名的歌词和封面跟着改。你点了才会改，改了还能改回。</p>
+          <label class="setting" for="names-auto"><span class="what"><b>自动改文件名</b><small>统一成“歌手 - 歌名”。文件名、标签和网上查到的对得上才改；对不上的由 AI 判断；还定不下来就保留原名，以后再查。文件夹和歌的内容不动，歌词跟着改，收藏和歌单都保留。</small></span><input id="names-auto" type="checkbox" /></label>
           <p id="names-said" role="status" hidden></p>
           <p id="names-locked" class="hint" hidden></p>
-          <div id="names-which" class="route-actions" role="group" aria-label="看哪些"></div>
-          <p class="hint"><span id="names-hint"></span><span id="names-sum"></span></p>
-          <div id="names-list"></div>
-          <div id="names-do" class="route-actions"></div>
-          <div id="names-pager" class="route-actions" hidden><button id="names-back" class="button" type="button" data-act="back">上一页</button><span id="names-page"></span><button id="names-on" class="button" type="button" data-act="on">下一页</button></div>
-          <section id="names-past" hidden><h3>改过的</h3><div id="names-rounds"></div></section>
+          <div class="setting"><b id="names-done"></b><button id="names-now" class="button" type="button" data-act="now" hidden>现在就改</button><button id="names-undo" class="button" type="button" data-act="all" hidden>全部改回原名</button></div>
+          <details>
+            <summary>详情</summary>
+            <div id="names-which" class="route-actions" role="group" aria-label="看哪些"></div>
+            <input id="names-find" type="search" placeholder="查找文件名" aria-label="查找文件名" />
+            <div id="names-list"></div>
+            <div id="names-pager" class="route-actions" hidden><button id="names-back" class="button" type="button" data-act="before">上一页</button><span id="names-page"></span><button id="names-on" class="button" type="button" data-act="on">下一页</button></div>
+            <p id="names-sum" class="hint"></p>
+          </details>
         </section>
       </section>
       <section data-panel="people" hidden>
@@ -499,7 +509,7 @@
       <section data-panel="upgrade" hidden>
         <div class="setting"><label for="update-auto">有新版时自动升级</label><input id="update-auto" type="checkbox" /></div>
         <div class="setting"><span class="what"><b id="update-version"></b><small id="update-state"></small></span><button id="update-check" class="button" type="button">检查新版</button></div>
-        <p class="hint">没人听歌的时候才升级，升级前自动备份。新版启动不了会自己退回原来的。</p>
+        <p class="hint">每 15 分钟查一次新版，8 分钟没人点新歌就装，升级前自动备份。新版启动不了会自己退回原来的。</p>
         <div id="app-links" hidden><p class="hint">安卓手机、墨水屏电纸书用同一个 App；以后的新版在 App 里点“升级”。</p><div class="route-actions"><a class="button" id="link-android" download>下载安卓 App</a><a class="button" id="link-watch" download>下载手表 App</a></div></div>
       </section>
       <section data-panel="backup" hidden>

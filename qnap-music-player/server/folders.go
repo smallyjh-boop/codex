@@ -49,6 +49,7 @@ type choices struct { // qnap/settings.json
 	NoMixes      []string         `json:"noMixes,omitempty"`     // accounts without playlists made for them
 	Keep         []string         `json:"keep,omitempty"`        // files put back from the bin, never cleared by themselves
 	NameKeep     []string         `json:"nameKeep,omitempty"`    // files that keep their names
+	ManualNames  bool             `json:"manualNames,omitempty"` // files keep their names until the owner says so
 	Limits       map[string][]int `json:"limits"`                // account -> libraries it may hear; missing: all
 }
 

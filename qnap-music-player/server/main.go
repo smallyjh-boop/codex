@@ -67,6 +67,7 @@ func main() {
 		return more
 	}
 	s.copies = newCopies(data, nav, s.catalog, s.tracks)
+	s.copies.judged, s.ai.unclear = s.ai.named, s.copies.unclear
 	s.copies.moved = func(ids map[string]string) error {
 		s.online.moved(ids)
 		return s.ai.moved(ids)
@@ -84,6 +85,7 @@ func main() {
 	})
 	go s.keepUp(ctx)
 	go s.copies.finish(ctx)
+	go s.copies.followNames(ctx, updates.quiet)
 	go s.copies.follow(ctx, updates.quiet)
 	go daily(ctx, data, func() bool { return nav.adminName() != "" })
 

@@ -38,6 +38,14 @@ type aiFact struct {
 	Pressed  bool     `json:"pressed,omitempty"` // asked for the likeliest style
 }
 
+// aiName is what the model says a file is, after it has seen all that is known.
+type aiName struct {
+	Asked  string `json:"asked"` // the question, a new one is asked again
+	Artist string `json:"artist,omitempty"`
+	Title  string `json:"title,omitempty"`
+	At     int64  `json:"at"`
+}
+
 type aiState struct {
 	URL      string            `json:"url"`
 	Key      string            `json:"key"` // stays on the NAS
@@ -52,6 +60,7 @@ type aiState struct {
 	Names    map[string]string `json:"names"`   // artist -> the usual name, or "" when it is fine
 	NoPicks  bool              `json:"noPicks"` // suggestions by the rules alone
 	Same     map[string]bool   `json:"same"`    // two files, see pairOf -> the same song?
+	Files    map[string]aiName `json:"files"`   // songs whose names contradict each other
 	Retry    *int              `json:"retry"`   // how often a poor answer is asked for again
 }
 
@@ -66,6 +75,7 @@ type ai struct {
 	busy    bool
 	problem string
 	heard   map[string]json.RawMessage // sentences understood before
+	unclear func() []aiItem            // files whose names need a judge, see proof.go
 	nudge   chan struct{}              // ends a rest
 	dayLock sync.Mutex
 	days    map[string]remembered // the lists of today, see pick.go
@@ -103,6 +113,9 @@ func newAI(data string, c *catalog, o *online) *ai {
 	}
 	if a.state.Limit == 0 || a.state.Limit == oldLimit && a.state.Retry == nil {
 		a.state.Limit = limitTokens
+	}
+	if a.state.Files == nil {
+		a.state.Files = map[string]aiName{}
 	}
 	o.judge = func() bool {
 		a.mu.Lock()
@@ -149,6 +162,7 @@ const (
 	askWhose         // whose song is it, when nobody knows?
 	askPress         // the likeliest style, when it did not know at first
 	askSame          // are two files the same song?
+	askFile          // which of the names is right?
 )
 
 type aiItem struct {
@@ -166,6 +180,8 @@ type aiItem struct {
 	Choices []string `json:"choices,omitempty"`
 	A       string   `json:"a,omitempty"` // two files
 	B       string   `json:"b,omitempty"`
+	Tag     string   `json:"tag,omitempty"` // what the tags say
+	Web     string   `json:"web,omitempty"` // what the internet says
 }
 
 // waiting lists what only a model can still settle.
@@ -235,7 +251,11 @@ func (a *ai) waiting() []aiItem {
 			list[at].Songs = append(list[at].Songs, fact.Title)
 		}
 	}
-	return slices.Concat(same, whose, names, list, loose, press)
+	var files []aiItem
+	if a.unclear != nil {
+		files = a.unclear()
+	}
+	return slices.Concat(same, whose, names, loose, files, list, press)
 }
 
 var errNoAI = errors.New("还没有填 AI 接口。")
@@ -823,6 +843,8 @@ func (a *ai) settle(ctx context.Context, items []aiItem) error {
 		return a.alike(ctx, items)
 	case askChoice:
 		return a.decide(ctx, items)
+	case askFile:
+		return a.name(ctx, items)
 	}
 	return a.sort(ctx, items)
 }
@@ -976,6 +998,8 @@ func (a *ai) skip(item aiItem) error {
 		a.state.Names[item.key] = ""
 	case askSame:
 		a.state.Same[item.key] = false
+	case askFile:
+		a.state.Files[item.id] = aiName{Asked: item.key, At: time.Now().Unix()}
 	case askWhose, askPress:
 		old := a.state.Songs[item.id]
 		old.Named, old.Pressed = old.Named || item.what == askWhose, old.Pressed || item.what == askPress
