@@ -71,10 +71,10 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 .button svg { width: 16px; height: 16px; }
 .button:not(.primary):hover:enabled { background: var(--hover); }
 .button.primary { border-color: var(--accent); color: var(--on-accent); background: var(--accent); }
-.button.primary:hover:enabled { filter: brightness(1.08); }
+.button.primary:hover:enabled { opacity: 0.92; }
 
 .icon { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 6px; }
-.icon:hover { background: var(--hover); }
+.icon:not(.play):hover { background: var(--hover); }
 .icon[aria-pressed="true"] { color: var(--accent); }
 .star { color: var(--muted); }
 .star[aria-pressed="true"] { color: var(--love); }
@@ -277,7 +277,7 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 .controls, .extras { display: flex; align-items: center; gap: 4px; }
 .extras { justify-content: flex-end; gap: 12px; }
 .play { width: 46px; height: 46px; border-radius: 50%; color: var(--on-accent); background: var(--accent); }
-.play:hover { background: var(--accent); filter: brightness(1.08); }
+.play:hover { background: var(--accent); }
 .play svg { width: 24px; height: 24px; }
 #repeat i { display: none; position: absolute; font: 700 9px/1 system-ui; }
 #repeat.one i { display: block; }
@@ -494,7 +494,7 @@ a.button { color: inherit; text-decoration: none; }
 .icon { border-radius: 50%; }
 .icon svg { width: 22px; height: 22px; }
 .song .icon svg { width: 19px; height: 19px; }
-.icon:hover { background: var(--soft); }
+.icon:not(.play):hover { background: var(--soft); }
 button, .button { transition: background-color 0.15s, color 0.15s, transform 0.1s; -webkit-tap-highlight-color: transparent; }
 .button:active, .icon:active, .sorts button:active { transform: scale(0.96); }
 button:disabled { opacity: 0.35; }

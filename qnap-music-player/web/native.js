@@ -26,6 +26,7 @@ const app = (host) => ({
   version: () => host.version?.() || "",
   crash: () => host.crash?.() || "",
   stopped: () => host.stopped?.() || "",
+  told: () => Boolean(host.told?.()),
   upgrade: (sum) => host.upgrade(sum),
   setEqualizer: (gains) => host.setEqualizer?.(JSON.stringify(gains))
 });

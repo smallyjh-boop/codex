@@ -241,8 +241,10 @@ class Engine(
 
     // --- loading
 
-    private fun cap(): Int =
-        quality.toIntOrNull() ?: if (network.active == Network.Place.AWAY) 192 else 0
+    private fun cap(): Int {
+        val wanted = quality.toIntOrNull() ?: if (network.active == Network.Place.AWAY) 192 else 0
+        return if (wanted == 0 && crashes.bare) 320 else wanted
+    }
 
     private fun item(song: Song, file: Uri?, transcode: Boolean, startSeconds: Int = 0): MediaItem {
         val query = mutableListOf("id" to song.id)

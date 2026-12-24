@@ -141,7 +141,11 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
 
     /** The same once, right after it happened; empty otherwise. */
     @JavascriptInterface
-    fun stopped(): String = app.crashes.news()
+    fun stopped(): String = activity.why.also { activity.why = "" }
+
+    /** The first screen has said it already. */
+    @JavascriptInterface
+    fun told() = true
 
     @JavascriptInterface
     fun playAt(index: Int, autoplay: Boolean, serial: Int) = onMain { engine.playAt(index, autoplay, serial) }

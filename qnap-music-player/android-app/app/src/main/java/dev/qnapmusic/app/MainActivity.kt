@@ -7,7 +7,10 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.view.View
 import android.view.ViewGroup
 import android.view.Gravity
 import android.webkit.RenderProcessGoneDetail
@@ -15,7 +18,10 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -33,6 +39,7 @@ import org.json.JSONObject
 /** Shows the player screens, which are packed in the app and open without the NAS. */
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
+    private val main = Handler(Looper.getMainLooper())
     private var controller: ListenableFuture<MediaController>? = null
     private val app get() = application as MusicApp
 
@@ -63,10 +70,51 @@ class MainActivity : ComponentActivity() {
         send(JSONObject().put("type", "local").put("picked", done))
     }.start()
 
-    @SuppressLint("SetJavaScriptEnabled")
+    /** What the first screen already said about the last stop, see [Bridge.stopped]. */
+    var why = ""
+
+    override fun onStop() {
+        app.crashes.opened()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (app.crashes.pending) tellWhy() else start()
+    }
+
+    // Drawn without the web page: that may be what stopped the app.
+    private fun tellWhy() {
+        why = app.crashes.news()
+        val space = (24 * resources.displayMetrics.density).toInt()
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(Color.WHITE)
+            fitsSystemWindows = true
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(space, space, space, space)
+                addView(TextView(context).apply {
+                    text = getString(R.string.stopped, why)
+                    textSize = 18f
+                    setTextColor(Color.BLACK)
+                    setTextIsSelectable(true)
+                })
+                addView(Button(context).apply {
+                    setText(R.string.go_on)
+                    textSize = 20f
+                    setOnClickListener { start() }
+                })
+            })
+        })
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun start() {
+        app.crashes.opening()
+        main.postDelayed(app.crashes::opened, 20_000)
         web = WebView(this)
+        // The usual way is the graphics chip, whose driver runs inside this app.
+        if (app.crashes.bare) web.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
         web.setBackgroundColor(getColor(R.color.background))
         val root = FrameLayout(this)
         root.addView(web, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -118,9 +166,11 @@ class MainActivity : ComponentActivity() {
         }
 
         // Connecting starts the service that owns the notification and lock-screen controls.
-        controller = MediaController.Builder(
-            this, SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        ).buildAsync()
+        if (!app.crashes.bare) {
+            controller = MediaController.Builder(
+                this, SessionToken(this, ComponentName(this, PlaybackService::class.java))
+            ).buildAsync()
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -136,7 +186,8 @@ class MainActivity : ComponentActivity() {
         app.engine.onEvent = null
         app.saved.listeners.remove(saving)
         controller?.let(MediaController::releaseFuture)
-        web.destroy()
+        main.removeCallbacksAndMessages(null)
+        if (::web.isInitialized) web.destroy()
         super.onDestroy()
     }
 
@@ -157,7 +208,7 @@ class MainActivity : ComponentActivity() {
     }
 
     fun send(event: JSONObject) = runOnUiThread {
-        if (!isDestroyed && web.isAttachedToWindow) web.evaluateJavascript("window.qnapEvent && window.qnapEvent($event)", null)
+        if (!isDestroyed && ::web.isInitialized && web.isAttachedToWindow) web.evaluateJavascript("window.qnapEvent && window.qnapEvent($event)", null)
     }
 
     private inner class Pages : WebViewClient() {

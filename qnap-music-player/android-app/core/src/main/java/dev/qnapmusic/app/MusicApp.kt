@@ -22,6 +22,7 @@ open class MusicApp : Application() {
     override fun onCreate() {
         super.onCreate()
         crashes = Crashes(this)
+        crashes.survive()
         network = Network(this)
         account = Account(this)
         finder = Finder(this, network, account)
