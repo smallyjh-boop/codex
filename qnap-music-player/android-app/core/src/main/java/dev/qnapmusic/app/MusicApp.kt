@@ -7,6 +7,8 @@ open class MusicApp : Application() {
         private set
     lateinit var account: Account
         private set
+    lateinit var finder: Finder
+        private set
     lateinit var saved: SavedSongs
         private set
     lateinit var local: LocalMusic
@@ -22,6 +24,7 @@ open class MusicApp : Application() {
         crashes = Crashes(this)
         network = Network(this)
         account = Account(this)
+        finder = Finder(this, network, account)
         saved = SavedSongs(this, network, account)
         local = LocalMusic(this)
         engine = Engine(this, network, account, saved, crashes)

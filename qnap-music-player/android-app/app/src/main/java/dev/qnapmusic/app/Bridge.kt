@@ -29,6 +29,7 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
         }
         if (values.all { it.isEmpty() }) return JSONObject().put("error", "empty").toString()
         network.setAddresses(values[0], values[1])
+        watch.sendAccount()
         return network.toJson().toString()
     }
 

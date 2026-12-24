@@ -14,12 +14,22 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Song, previous / play / next, progress around the edge. The bezel changes the volume. */
+/**
+ * Song, previous / play / next, favourite and more; progress around the edge.
+ * The bezel changes the volume.
+ */
 class PlayerScreen(activity: WatchActivity) : Screen(activity) {
     private val engine = activity.app.engine
     private val title = text(17f, R.color.text, 2)
     private val artist = text(13f, R.color.muted, 1)
-    private val time = text(13f, R.color.muted, 1)
+    private val time = text(12f, R.color.muted, 1)
+    private val like = button(R.drawable.ic_like, 40, false, "收藏") { activity.toggleLike() }
+    private val clock = object : Runnable {
+        override fun run() {
+            progress()
+            postDelayed(this, 1000)
+        }
+    }
     private val ring = Ring(activity)
     private val play = button(R.drawable.ic_play, 60, true, "播放") {
         if (engine.state().getBoolean("playing")) engine.pause() else engine.play()
@@ -37,13 +47,18 @@ class PlayerScreen(activity: WatchActivity) : Screen(activity) {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(activity.dp(26), 0, activity.dp(26), 0)
+            addView(time)
             addView(title)
             addView(artist)
             addView(controls, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = activity.dp(8)
-                bottomMargin = activity.dp(6)
+                topMargin = activity.dp(6)
+                bottomMargin = activity.dp(4)
             })
-            addView(time)
+            addView(LinearLayout(activity).apply {
+                gravity = Gravity.CENTER
+                addView(like)
+                addView(button(R.drawable.ic_more, 40, false, "更多") { activity.openMore() })
+            })
         }
         addView(column, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         isFocusableInTouchMode = true
@@ -54,6 +69,16 @@ class PlayerScreen(activity: WatchActivity) : Screen(activity) {
         requestFocus()
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        post(clock)
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(clock)
+        super.onDetachedFromWindow()
+    }
+
     override fun refresh() {
         val song = engine.current
         title.text = song?.title ?: "没有在播放"
@@ -61,9 +86,18 @@ class PlayerScreen(activity: WatchActivity) : Screen(activity) {
         val playing = engine.state().getBoolean("playing")
         play.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
         play.contentDescription = if (playing) "暂停" else "播放"
+        val liked = song != null && song.id in activity.app.likes
+        like.imageTintList = ColorStateList.valueOf(activity.getColor(if (liked) R.color.accent else R.color.text))
+        like.contentDescription = if (liked) "取消收藏" else "收藏"
+        progress()
+    }
+
+    private fun progress() {
+        if (!isShown) return
+        val song = engine.current
         val position = engine.positionMs / 1000
         val duration = engine.durationMs / 1000
-        val source = if (song != null && activity.app.saved.has(song.id)) "手表里" else "在线"
+        val source = if (song != null && activity.app.saved.has(song.id)) "手表里" else activity.route()
         time.text = if (song == null) "" else "%d:%02d / %d:%02d · %s".format(
             position / 60, position % 60, duration / 60, duration % 60, source
         )

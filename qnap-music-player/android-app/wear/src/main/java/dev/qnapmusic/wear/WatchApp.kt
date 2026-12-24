@@ -20,10 +20,38 @@ class WatchApp : MusicApp() {
             engine.setQuality(value.toString())
         }
 
+    lateinit var phone: Phone
+        private set
+
     override fun onCreate() {
         super.onCreate()
+        phone = Phone(this)
         engine.setQuality(rate.toString())
         saved.listeners.add(WifiForSaving(this))
+    }
+
+    /** Ids of favourite songs, as far as known. */
+    @Volatile
+    var likes: Set<String> = emptySet()
+
+    /**
+     * What the phone says, which comes again and again. Only news counts: this
+     * watch may have found a newer address itself, or be signed out on purpose.
+     */
+    @Synchronized
+    fun fromPhone(home: String, away: String, user: String, token: String, salt: String) {
+        val news = listOf(home, away, user, token, salt).hashCode()
+        if (token.isEmpty() || prefs.getInt("phone", 0) == news) return
+        prefs.edit().putInt("phone", news).apply()
+        signIn(home, away, user, token, salt)
+        network.changed()
+    }
+
+    /** Signs in as on the phone, also after signing out here. */
+    fun likePhone() {
+        prefs.edit().remove("phone").apply()
+        phone.askForAccount()
+        PhoneListener.catchUp(this)
     }
 
     fun signIn(home: String, away: String, user: String, token: String, salt: String) {
@@ -46,7 +74,7 @@ class WatchApp : MusicApp() {
 
 /**
  * Next to the phone a watch keeps its Wi-Fi off and goes through Bluetooth.
- * Ask for Wi-Fi while songs are being saved; without it Bluetooth still works.
+ * Ask for Wi-Fi while songs are being saved; without it they come through the phone.
  */
 private class WifiForSaving(private val app: WatchApp) : SavedSongs.Listener {
     private val manager = app.getSystemService(ConnectivityManager::class.java)
@@ -58,10 +86,12 @@ private class WifiForSaving(private val app: WatchApp) : SavedSongs.Listener {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 manager.bindProcessToNetwork(network)
+                app.network.changed() // at home this is much faster than through the phone
             }
 
             override fun onLost(network: Network) {
                 manager.bindProcessToNetwork(null)
+                app.network.changed()
             }
         }
         val wifi = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
