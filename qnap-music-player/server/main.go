@@ -202,6 +202,7 @@ func (s *server) rest(w http.ResponseWriter, r *http.Request) {
 		return
 	case "qnapWho":
 		s.who(w, r)
+		return
 	case "qnapApp":
 		s.app(w, r)
 		return
