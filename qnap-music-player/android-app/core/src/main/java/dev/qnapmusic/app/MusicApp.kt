@@ -2,7 +2,8 @@ package dev.qnapmusic.app
 
 import android.app.Application
 
-open class MusicApp : Application() {
+/** [kind] is the NAS's name for this app, see [Installer]. */
+open class MusicApp(private val kind: String = "android") : Application() {
     lateinit var network: Network
         private set
     lateinit var account: Account
@@ -14,6 +15,8 @@ open class MusicApp : Application() {
     lateinit var local: LocalMusic
         private set
     lateinit var engine: Engine
+        private set
+    lateinit var installer: Installer
         private set
 
     lateinit var crashes: Crashes
@@ -29,5 +32,6 @@ open class MusicApp : Application() {
         saved = SavedSongs(this, network, account)
         local = LocalMusic(this)
         engine = Engine(this, network, account, saved, crashes)
+        installer = Installer(this, kind)
     }
 }

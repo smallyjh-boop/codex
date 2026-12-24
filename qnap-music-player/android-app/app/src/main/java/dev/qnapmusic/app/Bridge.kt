@@ -13,7 +13,7 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
     private val network get() = app.network
 
     private val watch = WatchLink(app)
-    private val upgrade = Upgrade(activity, app)
+    private val upgrade = activity.upgrade
 
     private fun onMain(action: () -> Unit) = activity.runOnUiThread(action)
 
@@ -193,9 +193,20 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
 
     /** Fetches the newest app from the NAS and has Android ask whether to install it. */
     @JavascriptInterface
-    fun upgrade(sum: String) = upgrade.start(sum) { status, percent ->
+    fun upgrade(sum: String) = upgrade.start(sum, ::upgrading)
+
+    /** The same with the browser, for devices whose installer does not come up. */
+    @JavascriptInterface
+    fun upgradeInBrowser() = upgrade.browse(::upgrading)
+
+    @JavascriptInterface
+    fun allowUpgrade() = upgrade.allow(::upgrading)
+
+    @JavascriptInterface
+    fun upgradeReport(): String = upgrade.report()
+
+    private fun upgrading(status: String, percent: Int) =
         activity.send(JSONObject().put("type", "upgrade").put("status", status).put("percent", percent))
-    }
 
     /** Asks for a "state" event (and "ready" if the saved queue is loaded). */
     @JavascriptInterface

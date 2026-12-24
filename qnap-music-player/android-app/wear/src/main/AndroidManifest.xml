@@ -3,6 +3,8 @@
     <uses-feature android:name="android.hardware.type.watch" />
     <!-- Wi-Fi is much faster than the phone's Bluetooth link for saving songs. -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- The nightly look for a newer version goes on after a restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- To find the system's list of earphones. -->
     <queries>
@@ -31,6 +33,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".UpgradeJob"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- Account and songs sent by the phone app; works with this app closed. -->
         <service android:name=".PhoneListener" android:exported="true">
             <intent-filter>

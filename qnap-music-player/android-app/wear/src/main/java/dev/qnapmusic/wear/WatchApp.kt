@@ -5,11 +5,12 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import dev.qnapmusic.app.Installer
 import dev.qnapmusic.app.MusicApp
 import dev.qnapmusic.app.SavedSongs
 import dev.qnapmusic.app.Song
 
-class WatchApp : MusicApp() {
+class WatchApp : MusicApp("watch") {
     private val prefs by lazy { getSharedPreferences("watch", Context.MODE_PRIVATE) }
 
     /** Highest bitrate of saved and streamed songs; originals are too large for a watch. */
@@ -28,7 +29,16 @@ class WatchApp : MusicApp() {
         phone = Phone(this)
         engine.setQuality(rate.toString())
         saved.listeners.add(WifiForSaving(this))
+        UpgradeJob.plan(this)
     }
+
+    /** The screen is on this app. */
+    @Volatile
+    var shown = false
+
+    /** A newer version on the NAS, as far as known. */
+    @Volatile
+    var newest: Installer.Release? = null
 
     /** Ids of favourite songs, as far as known. */
     @Volatile

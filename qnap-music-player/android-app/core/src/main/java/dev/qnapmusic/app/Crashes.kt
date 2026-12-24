@@ -33,9 +33,11 @@ class Crashes(private val context: Context) {
         private set
 
     init {
+        // Being replaced by a newer version stops the app, too.
+        val renewed = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0)
         // Crashes in the sound system leave no exception, only a song that never got going.
         val started = maxOf(prefs.getLong(STARTED, 0), prefs.getLong(OPENED, 0))
-        if (started != 0L && prefs.getString(NEWS, "").isNullOrEmpty()) {
+        if (started > renewed && prefs.getString(NEWS, "").isNullOrEmpty()) {
             val why = if (Build.VERSION.SDK_INT >= 30) fromSystem(started) else {
                 val doing = if (prefs.getLong(STARTED, 0) != 0L) "刚开始播放" else "刚打开"
                 "${time(started)} ${doing}就停了。${fromLog(started).ifEmpty { "系统没有说明原因" }}"
@@ -44,7 +46,7 @@ class Crashes(private val context: Context) {
         }
         // Later in a song nothing else tells of a crash in native code.
         val before = prefs.getLong(BEFORE, 0)
-        if (OLD && before != 0L && !pending) {
+        if (OLD && before > renewed && !pending) {
             val why = fromLog(before)
             if (why.isNotEmpty()) prefs.edit().putString(NEWS, "上次播放中途停了。$why").commit()
         }

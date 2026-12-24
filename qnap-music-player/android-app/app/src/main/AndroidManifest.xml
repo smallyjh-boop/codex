@@ -5,9 +5,6 @@
         <package android:name="com.tailscale.ipn" />
     </queries>
 
-    <!-- Newer versions of this app come from the NAS. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
     <!-- Music that is on the phone; asked for when the listener wants it. -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
