@@ -70,6 +70,11 @@ try {
   await run(`document.querySelector('[data-view="songs"]').click()`);
   check("歌曲列出来", await until('document.querySelectorAll("#song-list .row").length > 5'));
   await picture("old-songs");
+  await run(`document.querySelector('#facet-tabs [data-facet="sorts"]').click()`);
+  const sheet = await run('(() => { const box = document.querySelector("#facet-panel").getBoundingClientRect(); return [box.top, box.bottom - innerHeight]; })()');
+  check("分类铺满整页，不露出后面的封面", Math.abs(sheet[0]) < 1 && Math.abs(sheet[1]) < 1, sheet.join());
+  await picture("old-sorts");
+  await run('document.querySelector("#facet-done").click()');
   await run(`document.querySelector('#facet-tabs [data-facet="album"]').click()`);
   const tile = await run('(() => { const all = [...document.querySelectorAll("#tiles .tile")].slice(0, 2).map((one) => one.getBoundingClientRect()); const cover = document.querySelector("#tiles .cover").getBoundingClientRect(); return [all.length, all[1].left - all[0].right, cover.height / cover.width, document.querySelector("#tiles").clientHeight]; })()');
   check("专辑页铺成一格一格，封面是方的", tile[0] === 2 && tile[1] > 5 && Math.abs(tile[2] - 1) < 0.05 && tile[3] > 200, tile.join());

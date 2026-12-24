@@ -365,13 +365,15 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
       }
       res.writeHead(200, {
         "Content-Type": mime[path.extname(filePath)] || "application/octet-stream",
-        "Cache-Control": "no-store"
+        "Cache-Control": "no-store",
+        "X-Version": server.version
       });
       res.end(data);
     });
   });
   server.streamRequests = [];
   server.requests = [];
+  server.version = "1.0.0";
   server.mixes = true;
   server.starred = starred;
   server.playlists = playlists;

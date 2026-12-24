@@ -231,3 +231,7 @@ sound. Not tested on the NAS.
 ## 0.9.13
 
 - “全部” (`#show-all`) is the first choice in `#sorts`, no longer a tab. `.app.whole` is only for artists and albums.
+
+## 0.9.14
+
+- Every page file carries `X-Version`; an open page asks every 10 minutes and reloads when idle (end of `web/app.js`).

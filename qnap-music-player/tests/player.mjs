@@ -301,6 +301,16 @@ await Promise.all([
     await t.login();
     await t.count("3,010 首");
     const chip = (name) => page.locator("#sorts button").filter({ hasText: name });
+    t.server.version = "1.0.1";
+    const look = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await look();
+    await t.toast("播放器升级了");
+    check("开着的网页发现升级，正在用时只提示", (await t.text("#count")) === "3,010 首");
+    await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 600_000; window.before = true; });
+    await look();
+    await page.waitForFunction(() => !window.before);
+    await t.count("3,010 首");
+    check("没人用时自己刷新，不用重新登录", true);
     check("一打开就停在“分类”里的“全部”", (await page.getAttribute("#show-all", "aria-pressed")) === "true" && (await page.getAttribute('#facet-tabs [data-facet="sorts"]', "aria-pressed")) === "true");
     check("有声书和重复的歌平时不列出", (await t.text("#sorts")).includes("有声书1"));
     await chip("有声书").click();
