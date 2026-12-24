@@ -181,7 +181,7 @@ func TestSameFiles(t *testing.T) {
 	// Emptying deletes what was put there and nothing else.
 	mine := filepath.Join(l.root, binName, "mine.txt")
 	os.WriteFile(mine, nil, 0o644)
-	if err := l.empty(ctx); err != nil || l.has(binName+"/deep") || !exists(mine) || !l.has("x.mp3") || len(l.bin) != 0 {
+	if err := l.empty(ctx, false); err != nil || l.has(binName+"/deep") || !exists(mine) || !l.has("x.mp3") || len(l.bin) != 0 {
 		t.Error(err, l.said)
 	}
 }

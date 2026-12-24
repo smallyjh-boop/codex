@@ -70,6 +70,16 @@ try {
   await run(`document.querySelector('[data-view="songs"]').click()`);
   check("歌曲列出来", await until('document.querySelectorAll("#song-list .row").length > 5'));
   await picture("old-songs");
+  await run(`document.querySelector('#facet-tabs [data-facet="album"]').click()`);
+  const tile = await run('(() => { const all = [...document.querySelectorAll("#tiles .tile")].slice(0, 2).map((one) => one.getBoundingClientRect()); const cover = document.querySelector("#tiles .cover").getBoundingClientRect(); return [all.length, all[1].left - all[0].right, cover.height / cover.width, document.querySelector("#tiles").clientHeight]; })()');
+  check("专辑页铺成一格一格，封面是方的", tile[0] === 2 && tile[1] > 5 && Math.abs(tile[2] - 1) < 0.05 && tile[3] > 200, tile.join());
+  await picture("old-albums");
+  await run('document.querySelector("#tiles .title").click()');
+  check("点开专辑", await until('!document.querySelector("#opened").hidden && document.querySelectorAll("#song-list .row").length > 0'));
+  const head = await run('(() => { const one = document.querySelector("#opened .cover").getBoundingClientRect(); return [one.width, one.height]; })()');
+  check("打开的专辑封面小而方", head[1] < 100 && Math.abs(head[0] - head[1]) < 2, head.join());
+  await picture("old-album");
+  await run('document.querySelector("#show-all").click()');
   const top = await run('document.querySelector("#song-list").scrollTop');
   await run('document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }))');
   check("翻页键翻一页", (await run('document.querySelector("#song-list").scrollTop')) > top + 100);

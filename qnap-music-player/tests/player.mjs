@@ -206,10 +206,23 @@ await Promise.all([
     await page.waitForFunction(() => document.querySelector('#song-list [data-i="99"]'));
     check("能滚动到这一页的最后一首", true);
 
-    const facet = (name) => page.locator("#facet-list .title").filter({ hasText: name });
+    const facet = (name) => page.locator("#tiles .title").filter({ hasText: name });
     const chip = (name) => page.locator("#sorts button").filter({ hasText: name });
     await page.click('#facet-tabs [data-facet="artist"]');
-    await page.fill("#facet-search", "Test Artist");
+    check("歌手是一页头像，侧栏收起", (await page.locator("#song-list").isHidden()) && (await page.locator("#facet-panel").isHidden()) && (await page.locator("#tiles .round").count()) > 5);
+    await page.fill("#wall-search", "Test Artist");
+    await facet("Test Artist").first().click();
+    await t.count("3 首");
+    check("点开写着歌手名和专辑数", (await t.text("#opened")).includes("Test Artist") && (await t.text("#opened")).includes("专辑 2"), await t.text("#opened"));
+    await page.click('#opened [data-act="albums"]');
+    check("能看歌手的专辑", (await page.locator("#tiles .title b").allTextContents()).join() === "Night Drive,Morning Light", await page.locator("#tiles .title b").allTextContents());
+    await facet("Night Drive").click();
+    await t.count("2 首");
+    check("点专辑按曲目顺序列出，写着歌手", (await t.titles()).join() === "Lights,Road" && (await t.text("#opened p")).startsWith("Test Artist"), await t.text("#opened"));
+    await page.click('#opened [data-act="back"]');
+    check("返回到歌手的专辑", (await page.locator("#tiles .tile").count()) === 2);
+    await page.click('#opened [data-act="back"]');
+    check("再返回到找歌手的那一页", (await page.inputValue("#wall-search")) === "Test Artist" && (await page.locator("#tiles").isVisible()));
     await facet("Test Artist").first().click();
     await t.count("3 首");
     check("点歌手直接显示该歌手的歌（含合唱）", (await t.titles()).join() === "Sunrise,Lights,Road", await t.titles());
@@ -225,7 +238,7 @@ await Promise.all([
     check("歌手和类型可以叠加", (await t.titles()).join() === "Sunrise");
     await chip("Pop").click();
     await t.count("3 首");
-    check("同一分类可以多选", (await page.locator("#active-filters button").count()) === 4);
+    check("同一分类可以多选", (await page.locator("#active-filters button").count()) === 3 && (await page.locator("#opened").isVisible()));
     await page.click("#facet-stack");
     await page.click("[data-clear]");
     await t.ready();
@@ -240,10 +253,16 @@ await Promise.all([
     await page.waitForFunction((n) => Number(document.querySelector("#count").textContent.replace(/\D/g, "")) > n, some);
     check("同类再选一个，歌变多", (await page.locator("#active-filters button").count()) === 3);
     await page.click('#facet-tabs [data-facet="artist"]');
-    await page.fill("#facet-search", "Artist");
-    await page.locator("#facet-list .tick").nth(0).click();
-    await page.locator("#facet-list .tick").nth(1).click();
-    check("歌手前面打勾可以选几位", (await page.locator("#active-filters button").count()) === 3);
+    await page.fill("#wall-search", "Artist");
+    await page.click("#wall-many");
+    await page.locator("#tiles .title").nth(0).click();
+    await page.locator("#tiles .title").nth(1).click();
+    await page.click("#wall-go");
+    check("可以选几位歌手一起看", (await page.locator("#active-filters button").count()) === 3);
+    await page.click('#facet-tabs [data-facet="album"]');
+    await page.selectOption("#wall-sort", "name");
+    const names = await page.locator("#tiles .title b").allTextContents();
+    check("专辑可以按名字排", names[0] === [...names].sort((a, b) => new Intl.Collator("zh-Hans-CN", { numeric: true, sensitivity: "base" }).compare(a, b))[0], names.slice(0, 4));
     await page.click("#show-all");
     await t.ready();
     check("“全部”：不带条件，收起侧栏并亮起", (await page.locator("#facet-panel").isHidden()) && (await page.getAttribute("#show-all", "aria-pressed")) === "true" && (await page.getAttribute('#facet-tabs [data-facet="artist"]', "aria-pressed")) === "false");
@@ -253,8 +272,9 @@ await Promise.all([
     await t.search("night test", "2 首");
     check("搜索同时匹配歌手和专辑", (await t.titles()).join() === "Lights,Road");
     await t.row("Lights").locator('[data-facet="album"]').click();
-    check("点歌曲行里的专辑名即可筛选", (await t.text("#active-filters")).includes("Night Drive"));
-    await page.click("[data-clear]");
+    check("点歌曲行里的专辑名即可筛选", (await t.text("#opened h2")) === "Night Drive");
+    await page.keyboard.press("Escape");
+    check("返回到刚才的搜索结果", (await page.inputValue("#search")) === "night test" && (await t.titles()).join() === "Lights,Road");
     await t.search("没有这首歌", "0 首");
     check("无结果时有提示且按钮停用", await page.locator("#play-list").isDisabled());
     await t.search("<img", "1 首");
@@ -384,8 +404,16 @@ await Promise.all([
     check("可以从回收站放回", true);
     await page.click('#clean-do [data-act="empty"]');
     await page.click('#clean-do [data-act="empty"]');
+    await page.locator("#clean-list .doubt").waitFor();
+    check("清空回收站要点两次；没通过核实的不删，写明原因", (await t.text("#clean-list .doubt")).includes("时长对不上"));
+    await page.click('#clean-do [data-act="force"]');
+    await page.click('#clean-do [data-act="force"]');
     await page.waitForFunction(() => document.querySelector("#clean-bin-text").textContent === "空的");
-    check("清空回收站要点两次", true);
+    check("看过后可以一起删", true);
+    check("默认放满 30 天再核实删除", (await page.inputValue("#clean-days")) === "30");
+    await page.selectOption("#clean-days", "0");
+    await t.toast("已改好");
+    check("可以改天数或关掉", t.server.requests.some((r) => r.do === "bin-days" && r.days === "0"));
 
     await t.menu("people");
     await page.click('[data-act="limit"]');
@@ -408,7 +436,7 @@ await Promise.all([
     await t.count("3,011 首");
     await page.click('#facet-tabs [data-facet="artist"]');
     await page.click('[data-letter="Z"]');
-    check("歌手按拼音首字母跳", (await page.locator("#facet-list b").allTextContents()).join() === "周杰伦,赵雷", await page.locator("#facet-list b").allTextContents());
+    check("歌手按拼音首字母跳", (await page.locator("#tiles .title b").allTextContents()).sort().join() === "周杰伦,赵雷", await page.locator("#tiles .title b").allTextContents());
 
     await t.search("无名", "1 首");
     await t.pick(0);
@@ -785,11 +813,11 @@ await Promise.all([
     await t.count("3 首");
     check("打开着的收藏跟着同步更新", true);
     await page.click('[data-facet="artist"]');
-    await page.locator("#facet-list .title", { hasText: "Test Artist" }).first().click();
+    await page.locator("#tiles .title", { hasText: "Test Artist" }).first().click();
     await t.count("2 首");
     await heart("Road");
     await t.count("1 首");
-    check("取消收藏不清掉歌手筛选", /Test Artist/.test(await t.text("#active-filters")), await t.text("#active-filters"));
+    check("取消收藏不清掉歌手筛选", /Test Artist/.test(await t.text("#opened")), await t.text("#opened"));
     await t.view("lists");
     check("收藏数量对得上", /我的收藏\s*2 首/.test(await lists()), await lists());
 
@@ -913,10 +941,11 @@ await Promise.all([
     await t.login();
     await t.ready();
     await page.locator('#facet-tabs [data-facet="artist"]').tap();
-    await page.fill("#facet-search", "Test Artist");
-    await page.locator("#facet-list .title").first().tap();
+    check("歌手页无横向滚动，一排三位", (await t.fits()) && (await page.locator("#tiles .tiles").first().locator(".tile").count()) === 3);
+    await page.fill("#wall-search", "Test Artist");
+    await page.locator("#tiles .title").first().tap();
     await t.count("3 首");
-    check("选歌手后面板自动收起并显示歌曲", !(await page.locator("#facet-panel.open").count()));
+    check("点歌手就列出歌曲", !(await page.locator("#facet-panel.open").count()));
     await t.all();
     check("选择状态无横向滚动", await t.fits());
     await page.locator("#play-list").tap();

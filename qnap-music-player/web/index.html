@@ -141,13 +141,25 @@
           <button id="facet-stack" class="button" type="button" aria-pressed="false">叠加条件</button>
           <button id="facet-done" class="button primary" type="button">完成</button>
         </div>
-        <div id="letters" class="letters" aria-label="按首字母" hidden></div>
         <div id="facet-list" class="scroll"></div>
         <div id="sorts" class="sorts" hidden></div>
       </aside>
       <div id="scrim" class="scrim" hidden></div>
 
       <section class="songs" aria-label="歌曲">
+        <header id="opened" class="opened" hidden></header>
+        <div id="wall" class="wall" hidden>
+          <div class="wall-head">
+            <input id="wall-search" type="search" autocomplete="off" />
+            <span id="wall-count" class="count" role="status"></span>
+            <button id="wall-many" class="button" type="button" aria-pressed="false">多选</button>
+            <button id="wall-go" class="button primary" type="button" hidden></button>
+            <select id="wall-sort" aria-label="排序"></select>
+          </div>
+          <div id="letters" class="letters" aria-label="按首字母"></div>
+          <div id="tiles" class="scroll" tabindex="-1"></div>
+          <p id="wall-empty" class="hint" hidden>没有找到。</p>
+        </div>
         <div id="saving" class="saving" hidden>
           <span id="saving-text" role="status"></span>
           <button id="saving-stop" class="button" type="button">停止</button>
@@ -441,11 +453,13 @@
       </section>
       <section data-panel="clean" hidden>
         <section id="clean" hidden>
-          <p class="hint">重复的文件只移到音乐目录里的“重复歌曲回收”，不会真的删，随时可以放回。</p>
+          <p class="hint">重复的文件只移到音乐目录里的“重复歌曲回收”，放满一段时间、再核实一遍才真的删；没删的随时可以放回。</p>
           <p id="clean-said" role="status" hidden></p>
           <p id="clean-locked" class="hint" hidden></p>
           <div id="clean-auto-setting" class="setting" hidden><label class="what" for="clean-auto"><b>自动清理重复的歌</b><small id="clean-auto-text"></small></label><button id="clean-now" class="button" type="button" data-act="now">现在就清理</button><input id="clean-auto" type="checkbox" /></div>
           <div class="setting"><span class="what"><b>回收站</b><small id="clean-bin-text"></small></span><button id="clean-bin-open" class="button" type="button" data-act="bin">查看</button></div>
+          <label id="clean-days-setting" class="setting" hidden><span class="what"><b>回收站里的定期真正删除</b><small>删之前逐个再核实：留下的那份还在、是同一首、音质不差、能完整放完。有一项不对就不删，写明原因。</small></span>
+            <select id="clean-days"><option value="7">放满 7 天</option><option value="30">放满 30 天</option><option value="90">放满 90 天</option><option value="0">不自动删</option></select></label>
           <details id="clean-by-hand">
             <summary>自己挑</summary>
             <div class="setting"><span class="what"><b>完全一样的文件</b><small id="clean-same"></small></span><span id="clean-find" class="acts"></span></div>
