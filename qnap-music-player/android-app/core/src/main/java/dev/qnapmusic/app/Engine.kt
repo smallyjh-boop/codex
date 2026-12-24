@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
+import android.media.AudioDeviceInfo
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -51,6 +52,19 @@ class Engine(
     private var equalizing = false // the player was built with the equalizer in it
     var exo: ExoPlayer = build(context)
         private set
+
+    /** Where the sound goes, null for the system's choice, and how loud there (0 to 1). */
+    var output: AudioDeviceInfo? = null
+        private set
+    var loudness = 1f
+        private set
+
+    fun setOutput(device: AudioDeviceInfo?, volume: Float) {
+        output = device
+        loudness = volume
+        exo.setPreferredAudioDevice(device)
+        exo.volume = volume
+    }
 
     /** Called with a new player: the notification has to follow it. */
     var onPlayer: (() -> Unit)? = null
@@ -100,6 +114,7 @@ class Engine(
         old.removeListener(this)
         old.release()
         exo = build(context)
+        setOutput(output, loudness)
         exo.addListener(this)
         onPlayer?.invoke()
         if (loaded) load(playing, at, force = transcoding, sameSong = true, fromNas = false)

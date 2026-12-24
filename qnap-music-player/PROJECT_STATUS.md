@@ -191,3 +191,10 @@ sound. Not tested on the NAS.
 - Watch: the player is measured in parts of the screen (`PlayerScreen.place`), after a photo from a 40 mm watch showed it cut
   off; swipes change the song; the start page is made of tiles. Signs: Material Icons Round (Apache License 2.0).
 - Drawn on the computer for 192, 203 and 225 dp, and the swipes sent to it there; not yet seen on a watch.
+
+## 0.9.9
+
+- Watch: `Screen` handles swipes itself; `SwipeDismissFrameLayout` gave up when the finger strayed a few pixels up or down.
+- Watch: `Sound` (volume, outputs) and `SoundScreen`. For an output that is not the system's own choice the app sets
+  ExoPlayer's preferred device and its own volume, because the system's volume belongs to the system's choice.
+- Tried with pretended earphones on the computer; not yet on a watch.

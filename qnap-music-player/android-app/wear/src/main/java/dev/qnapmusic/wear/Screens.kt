@@ -8,7 +8,9 @@ import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -17,7 +19,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import androidx.wear.widget.SwipeDismissFrameLayout
 import androidx.wear.widget.WearableLinearLayoutManager
 import androidx.wear.widget.WearableRecyclerView
 import kotlin.math.abs
@@ -45,41 +46,99 @@ fun badge(color: Int): GradientDrawable {
 
 fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-/** One page; swiping right goes back. */
-open class Screen(protected val activity: WatchActivity) : SwipeDismissFrameLayout(activity) {
+/**
+ * One page. Swiping right goes back, as everywhere on a watch; the page follows
+ * the finger. The library's own SwipeDismissFrameLayout gives up when the finger
+ * strays a few pixels up or down, which a thumb always does.
+ */
+open class Screen(protected val activity: WatchActivity) : FrameLayout(activity) {
+    private val slop = ViewConfiguration.get(activity).scaledTouchSlop
+    private var speed: VelocityTracker? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var sideways = false
+    private var upwards = false
+
     init {
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         setBackgroundColor(Color.BLACK)
-        addCallback(object : Callback() {
-            override fun onDismissed(layout: SwipeDismissFrameLayout) = activity.back()
-        })
     }
 
-    /** Swiping left opens the song that is playing; the player has its own swipes. */
-    protected open val opensPlayer get() = true
-    private var downX = 0f
-    private var downY = 0f
-    private var turned = false
+    /** The finger is [dx] to the left of where it began. */
+    protected open fun dragLeft(dx: Float) {}
 
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    /** Swiped left: to the song that is playing. */
+    protected open fun left() {
+        activity.forward()
+    }
+
+    // True once the finger clearly goes sideways; what is below then lets go.
+    private fun follow(event: MotionEvent): Boolean {
+        // The page moves with the finger, so places are taken from the glass.
+        val dx = event.rawX - downX
+        val dy = event.rawY - downY
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = event.x
-                downY = event.y
-                turned = false
+                downX = event.rawX
+                downY = event.rawY
+                sideways = false
+                upwards = false
+                speed?.recycle()
+                speed = VelocityTracker.obtain()
             }
             MotionEvent.ACTION_MOVE -> {
-                val dx = event.x - downX
-                if (opensPlayer && !turned && dx < -width * 0.2f && -dx > 2 * abs(event.y - downY)) {
-                    turned = true
-                    val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
-                    super.dispatchTouchEvent(cancel) // nothing below was tapped
-                    cancel.recycle()
-                    activity.forward()
+                if (!sideways && !upwards) {
+                    if (abs(dx) > slop && abs(dx) > abs(dy)) {
+                        sideways = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        activity.peek(true)
+                    } else if (abs(dy) > slop * 2) upwards = true
+                }
+                if (sideways) {
+                    translationX = dx.coerceAtLeast(0f)
+                    dragLeft(dx.coerceAtMost(0f))
                 }
             }
         }
-        return turned || super.dispatchTouchEvent(event)
+        track(event)
+        return sideways
+    }
+
+    private fun track(event: MotionEvent) {
+        val copy = MotionEvent.obtain(event)
+        copy.setLocation(event.rawX, event.rawY)
+        speed?.addMovement(copy)
+        copy.recycle()
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent) = follow(event)
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        follow(event)
+        val up = event.actionMasked == MotionEvent.ACTION_UP
+        if (!up && event.actionMasked != MotionEvent.ACTION_CANCEL) return true
+        if (!sideways) return true
+        sideways = false
+        val dx = event.rawX - downX
+        val flick = speed?.run {
+            computeCurrentVelocity(1000)
+            xVelocity
+        } ?: 0f
+        val quick = resources.displayMetrics.density * 250
+        // Far enough, or a quick flick that did not turn round.
+        val far = up && (abs(dx) > width * 0.25f && flick * dx > -quick * abs(dx) || abs(flick) > quick && flick * dx > 0)
+        if (far && dx > 0) {
+            animate().translationX(width.toFloat()).setDuration(120).withEndAction { activity.back() }.start()
+            return true
+        }
+        animate().translationX(0f).setDuration(120).withEndAction { activity.peek(false) }.start()
+        if (far) left() else dragLeft(0f)
+        return true
+    }
+
+    override fun onDetachedFromWindow() {
+        animate().cancel()
+        super.onDetachedFromWindow()
     }
 
     /** Something changed: playback, saved songs, or the account. */

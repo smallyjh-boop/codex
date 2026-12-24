@@ -3,13 +3,12 @@ package dev.qnapmusic.wear
 import android.Manifest
 import android.app.RemoteInput
 import android.content.ComponentName
-import android.content.Intent
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -38,6 +37,7 @@ import java.util.concurrent.Executors
 class WatchActivity : ComponentActivity(), SavedSongs.Listener {
     val app get() = application as WatchApp
     private val nas by lazy { Nas(app.network, app.account) }
+    val sound by lazy { Sound(this, app.engine) }
     private val worker = Executors.newCachedThreadPool()
     private lateinit var root: FrameLayout
     private val screens = ArrayDeque<Screen>()
@@ -63,6 +63,7 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
             this, SessionToken(this, ComponentName(this, PlaybackService::class.java))
         ).buildAsync()
         app.saved.listeners.add(this)
+        getSystemService(AudioManager::class.java).registerAudioDeviceCallback(devices, null)
         app.engine.onEvent = { event ->
             if (event.optString("type") == "unreachable") toast("连不上，先放手表里的歌")
             if (event.optString("type") == "failed") toast("《${event.optString("title")}》放不了")
@@ -85,6 +86,7 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
 
     override fun onDestroy() {
         app.saved.listeners.remove(this)
+        getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(devices)
         app.engine.onEvent = null
         controller?.let(MediaController::releaseFuture)
         worker.shutdown()
@@ -131,10 +133,15 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
         screen.focus()
     }
 
+    /** Shows the page below while this one is pulled aside. */
+    fun peek(on: Boolean) {
+        if (screens.size > 1) screens[screens.size - 2].visibility = if (on) View.VISIBLE else View.INVISIBLE
+    }
+
     fun back() {
         if (screens.size <= 1) {
             moveTaskToBack(true) // the music goes on
-            screens.lastOrNull()?.apply { translationX = 0f; alpha = 1f }
+            screens.lastOrNull()?.translationX = 0f
             return
         }
         root.removeView(screens.removeLast())
@@ -223,18 +230,51 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
     }
 
     /** Swiping left in a list: to the player, unless there is none or it is already below. */
-    fun forward(): Boolean {
-        if (app.engine.current == null || screens.any { it is PlayerScreen }) return false
+    fun forward() {
+        if (app.engine.current == null || screens.any { it is PlayerScreen }) return
         openPlayer()
-        return true
     }
 
-    private fun earphones() = getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
-        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || Build.VERSION.SDK_INT >= 31 && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+    // --- volume and earphones
+
+    fun openSound() {
+        if (screens.lastOrNull() !is SoundScreen) open(SoundScreen(this))
     }
 
-    private fun openBluetooth() {
-        runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }.onFailure { toast("请在手表设置里连接耳机") }
+    fun openOutputs() = open(ListScreen(this) {
+        val now = sound.current()
+        buildList {
+            add(Row("声音从哪出", heading = true))
+            for (device in sound.outputs()) {
+                val used = device.id == now?.id
+                val sign = if (device.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) R.drawable.ic_watch else R.drawable.ic_headphones
+                add(Row(sound.name(device), if (used) "正在用" else "点一下换到这里", sign, R.color.blue, active = used) {
+                    sound.choose(device)
+                    refresh()
+                })
+            }
+            add(Row("连接别的耳机", "打开手表的蓝牙", R.drawable.ic_bluetooth, R.color.violet) {
+                if (!sound.openBluetooth()) toast("请在手表设置里连接耳机")
+            })
+            add(Row("系统的切换列表", "", R.drawable.ic_speaker, R.color.grey) {
+                if (!sound.openSystemList()) toast("这只手表没有这个列表")
+            })
+        }
+    })
+
+    private val devices = object : AudioDeviceCallback() {
+        private var known = false // the first call only lists what is there already
+
+        override fun onAudioDevicesAdded(added: Array<AudioDeviceInfo>) {
+            if (known) sound.check(added.any(sound::worn))
+            known = true
+            refresh()
+        }
+
+        override fun onAudioDevicesRemoved(removed: Array<AudioDeviceInfo>) {
+            sound.check(false)
+            refresh()
+        }
     }
 
     // --- the song that is playing
@@ -390,7 +430,7 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
     private fun settings() = ListScreen(this) {
         listOf(
             Row("设置", heading = true),
-            Row("耳机", if (earphones()) "已连接" else "还没连上", R.drawable.ic_headphones, R.color.blue) { openBluetooth() },
+            Row("音量和耳机", if (sound.connected()) sound.name(sound.current()) else "耳机还没连上", R.drawable.ic_headphones, R.color.blue) { openSound() },
             Row("连接 NAS", route(), routeIcon(), R.color.green) {
                 worker.execute {
                     app.network.recheck()
