@@ -219,4 +219,11 @@ sound. Not tested on the NAS.
   a month, also where the old default was stored.
 - `web/mixes.js`: weekly playlists, marked in their comment (`qnap-music mix <monday> <number> <name>`); `qnapMix` switches them.
 - Tested with a pretended model only; how good a real one answers is not known.
-- Next, once the owner has agreed: pages of their own for artists and albums.
+
+## 0.9.12
+
+- `web/app.js`: `state.wall` shows tiles of artists or albums instead of songs (`library.tiles`), `opened()` is the one whose
+  songs are listed, `state.trail` holds what “back” returns to. The side panel is only for 分类 and 目录 now.
+- `server/bin.go`: files older than `binDays` (30) in the bin are deleted after `doubt` found nothing wrong with the one kept:
+  ffprobe compares, ffmpeg decodes it to the end. Reasons are stored with the file (`doubt` in `recycled.json`).
+- Tried with files made by ffmpeg; not on the owner's library.

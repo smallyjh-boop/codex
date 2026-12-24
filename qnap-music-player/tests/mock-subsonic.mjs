@@ -91,6 +91,7 @@ function centre() {
   ];
   let same = 0;
   let auto = true;
+  let binDays = 30;
   let bin = [];
   let work = null;
   const cleaning = (form) => {
@@ -109,13 +110,14 @@ function centre() {
     }
     if (order === "copies-apart") groups = groups.filter((one) => one.copies[0].id !== ids[0]);
     if (order === "bin-restore") bin = ids.length ? bin.filter((one) => !ids.includes(one.id)) : [];
-    if (order === "bin-empty") bin = [];
+    if (order === "bin-days") binDays = Number(form.get("days"));
+    if (order === "bin-empty") bin = form.get("doubtful") ? [] : bin.slice(0, 1).map((one) => ({ ...one, doubt: "时长对不上" }));
     if (order === "copies-auto-now") busy = start("正在清理", "移走了 1 首。");
     else if (order?.startsWith("copies-auto-")) auto = order === "copies-auto-on";
     const at = Number(form.get("offset"));
     const list = form.get("bin") === "true" ? bin : groups;
     return {
-      busy: busy || { job: "", done: 0, total: 0, said }, same, sameSize: same * 5e6, checked: same ? "x" : "", auto, autoSaid: "移走了 3 首，0.1 GB。", autoAt: "2026-01-02T03:04:05Z", bin: bin.length, binSize: bin.length * 4e6,
+      busy: busy || { job: "", done: 0, total: 0, said }, same, sameSize: same * 5e6, checked: same ? "x" : "", auto, autoSaid: "移走了 3 首，0.1 GB。", autoAt: "2026-01-02T03:04:05Z", bin: bin.length, binDays, doubts: bin.filter((one) => one.doubt).length, binSize: bin.length * 4e6,
       list: list.slice(at, at + 20), count: list.length, drop: groups.length, dropSize: 1e8, locked: ["/share/Old"]
     };
   };

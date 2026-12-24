@@ -45,6 +45,7 @@ type choices struct { // qnap/settings.json
 	UpdateManual bool             `json:"updateManual"`
 	Apart        []string         `json:"apart,omitempty"`       // copies that are different songs after all
 	ManualClean  bool             `json:"manualClean,omitempty"` // spare copies wait for the owner
+	BinDays      *int             `json:"binDays,omitempty"`     // after that cleared files are deleted, 0: never
 	NoMixes      []string         `json:"noMixes,omitempty"`     // accounts without playlists made for them
 	Keep         []string         `json:"keep,omitempty"`        // files put back from the bin, never cleared by themselves
 	Limits       map[string][]int `json:"limits"`                // account -> libraries it may hear; missing: all

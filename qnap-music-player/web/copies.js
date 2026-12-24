@@ -65,7 +65,11 @@ export function createCopies({ $, state, toast, number, escapeHtml, errorMessage
     $("clean-auto").checked = Boolean(view.auto);
     $("clean-now").hidden = !view.auto || Boolean(busy.job);
     $("clean-auto-text").textContent = "每天一次，没人听歌时做。每首歌留音质最好的无损、有损各一份；名字对不上的由 AI 确认（填了密钥才有）；视频不动；放回去的不会再清理。" + (view.autoSaid ? `上次 ${when(view.autoAt)}：${view.autoSaid}` : "");
-    $("clean-bin-text").textContent = bin ? `${number(bin)} 个文件，占 ${size(binSize)}` : "空的";
+    $("clean-bin-text").textContent = bin ? `${number(bin)} 个文件，占 ${size(binSize)}${view.doubts ? ` · ${number(view.doubts)} 个没通过核实` : ""}` : "空的";
+    $("clean-days-setting").hidden = view.binDays === undefined;
+    const days = String(view.binDays ?? 0);
+    if (![...$("clean-days").options].some((one) => one.value === days)) $("clean-days").add(new Option(`放满 ${days} 天`, days));
+    $("clean-days").value = days;
     $("clean-bin-open").hidden = !bin && !inBin;
     $("clean-bin-open").textContent = inBin ? "收起" : "查看";
     $("clean-choose").hidden = inBin;
@@ -76,7 +80,7 @@ export function createCopies({ $, state, toast, number, escapeHtml, errorMessage
       ? list
           .map(
             (one) => `<div class="setting"><span class="what"><b>${escapeHtml([one.title, one.artist].filter(Boolean).join(" — "))}</b>
-              <small>${escapeHtml(one.file)} · ${size(one.size)}</small><small>留下的：${escapeHtml(one.kept)}</small></span>${button("restore", "放回", one.id)}</div>`
+              <small>${escapeHtml(one.file)} · ${size(one.size)}</small><small>留下的：${escapeHtml(one.kept)}</small>${one.doubt ? `<small class="doubt">没有删：${escapeHtml(one.doubt)}</small>` : ""}</span>${button("restore", "放回", one.id)}</div>`
           )
           .join("")
       : list
@@ -106,7 +110,7 @@ export function createCopies({ $, state, toast, number, escapeHtml, errorMessage
   function renderDo() {
     const many = inBin ? 0 : ticked().length;
     $("clean-do").innerHTML = inBin
-      ? button("restore-all", "全部放回") + button("empty", "清空，真正删除")
+      ? button("restore-all", "全部放回") + button("empty", "核实并清空") + (view.doubts ? button("force", `没通过的 ${number(view.doubts)} 个也删`) : "")
       : many
         ? button("clear", `清理这一页勾选的 ${many} 个`, "", "primary")
         : "";
@@ -157,7 +161,11 @@ export function createCopies({ $, state, toast, number, escapeHtml, errorMessage
     "restore-all": () => send("bin-restore"),
     empty(_value, pressed) {
       if (sure(pressed, "确定删除，不能找回")) send("bin-empty");
-      else toast("清空后这些文件就真的没有了。");
+      else toast("逐个核实，通过的真正删除，不能再放回。");
+    },
+    force(_value, pressed) {
+      if (sure(pressed, "确定删除，不能找回")) send("bin-empty", { doubtful: true });
+      else toast("这些没有通过核实，删了可能就没有一样好的了。");
     },
     back: () => turn(-PAGE),
     on: () => turn(PAGE)
@@ -184,6 +192,9 @@ export function createCopies({ $, state, toast, number, escapeHtml, errorMessage
     else target.checked = Boolean(view?.auto);
   });
   $("clean-by-hand").addEventListener("toggle", () => view && open && render());
+  $("clean-days").addEventListener("change", async () => {
+    if (await send("bin-days", { days: $("clean-days").value })) toast("已改好");
+  });
   $("clean-one").addEventListener("change", () => {
     offset = 0;
     choice.clear();

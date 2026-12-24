@@ -128,7 +128,7 @@ document.addEventListener("keydown", (event) => {
   const direction = { PageDown: 1, PageUp: -1 }[event.key];
   if (!eink.on || !direction || event.target.matches("select, textarea")) return;
   const open = document.querySelector("dialog[open], .player.words #lyrics-lines, #queue-panel:not([hidden]) .scroll");
-  const box = [open, ...document.querySelectorAll(".page:not([hidden]), #song-list")].find((one) => one && one.clientHeight && scrolls(one));
+  const box = [open, ...document.querySelectorAll(".page:not([hidden]), #song-list, #tiles")].find((one) => one && one.clientHeight && scrolls(one));
   if (!box) return;
   event.preventDefault();
   turnPage(box, direction);

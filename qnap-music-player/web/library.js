@@ -216,6 +216,46 @@ export class Library {
     return list.sort((a, b) => b.count - a.count || collator.compare(a.label, b.label));
   }
 
+  // All artists or albums with what their tiles show, given the active filters.
+  tiles(name, filters) {
+    const matches = this.matcher(filters, name);
+    const found = new Map();
+    for (const song of this.songs) {
+      if (!matches(song)) continue;
+      for (const value of facetValues[name](song)) {
+        let one = found.get(value);
+        if (!one) {
+          one = { value, label: facetLabel[name](value, song), named: Boolean(name === "album" ? song.album : value), songs: [], cover: "", year: 0, created: "", singers: new Map(), albums: new Set() };
+          found.set(value, one);
+        }
+        one.songs.push(song);
+        one.cover = one.cover || song.coverArt;
+        one.year = Math.max(one.year, song.year);
+        if (song.created > one.created) one.created = song.created;
+        if (name === "album") one.singers.set(song.artist, (one.singers.get(song.artist) || 0) + 1);
+        else if (song.album) one.albums.add(song.albumId);
+      }
+    }
+    for (const one of found.values()) {
+      const [singer, many] = [...one.singers].sort((a, b) => b[1] - a[1])[0] || ["", 0];
+      one.singer = many * 2 > one.songs.length ? singer : one.singers.size ? "多位歌手" : "";
+    }
+    return [...found.values()];
+  }
+
+  sortTiles(tiles, by) {
+    const text = (a, b) => collator.compare(a.label, b.label);
+    const order = {
+      count: (a, b) => b.songs.length - a.songs.length,
+      name: () => 0,
+      singer: (a, b) => collator.compare(a.singer, b.singer) || a.year - b.year,
+      year: (a, b) => b.year - a.year,
+      created: (a, b) => (a.created < b.created ? 1 : a.created > b.created ? -1 : 0)
+    }[by];
+    // Those without a name come last.
+    return [...tiles].sort((a, b) => b.named - a.named || order(a, b) || text(a, b));
+  }
+
   // First letter in pinyin, for jumping in a long list of names.
   letter(label) {
     if (!this.letters.has(label)) {

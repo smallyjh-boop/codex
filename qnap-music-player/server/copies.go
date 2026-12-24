@@ -25,7 +25,7 @@ import (
 // Clearing out copies of the same song. This is the only part of the program that
 // touches music files, and only when the administrator asks: it moves them into a
 // folder of their own below the music folder, can put them back, and deletes them
-// for good only when told to empty that folder. Spare copies can also be moved
+// for good when told to empty that folder or after some weeks, see bin.go. Spare copies can also be moved
 // there once a day, see follow, unless that is switched off.
 
 const binName = "重复歌曲回收"
@@ -40,7 +40,11 @@ type binned struct {
 	Kept   string `json:"kept"`
 	Size   int64  `json:"size"`
 	When   string `json:"when"`
+	Doubt  string `json:"doubt,omitempty"` // why it was not deleted for good, see bin.go
+	Looked string `json:"looked,omitempty"`
 }
+
+const binTime = "2006-01-02 15:04"
 
 // move is one copy and the one that stands in for it from now on.
 type move struct{ drop, into string }
@@ -57,6 +61,9 @@ type copies struct {
 	tracks           *tracks
 	changed          func() // the library has to be read again
 
+	probe func(ctx context.Context, path string) (measure, error)
+	play  func(ctx context.Context, path string) (float64, error)
+
 	mu      sync.Mutex
 	job     string // what is going on, or empty
 	done    int
@@ -72,7 +79,7 @@ type copies struct {
 }
 
 func newCopies(data string, nav *navidrome, c *catalog, t *tracks) *copies {
-	s := &copies{binFile: filepath.Join(data, "qnap", "recycled.json"), sumFile: filepath.Join(data, "qnap", "sums.json"), nav: nav, catalog: c, tracks: t, handed: map[string]bool{}}
+	s := &copies{binFile: filepath.Join(data, "qnap", "recycled.json"), sumFile: filepath.Join(data, "qnap", "sums.json"), nav: nav, catalog: c, tracks: t, handed: map[string]bool{}, probe: probeFile, play: playFile}
 	if raw, err := os.ReadFile(s.binFile); err == nil {
 		if err := json.Unmarshal(raw, &s.bin); err != nil {
 			log.Print("回收清单读不了：", err)
@@ -390,7 +397,7 @@ func (s *copies) clear(ctx context.Context, list []move, equal bool) error {
 		}
 	}
 	unchanged := func(path string) bool { return sums[path].Sum != "" && sums[path].Stamp == stampOf(path) }
-	stamp := time.Now().Format("2006-01-02 15:04")
+	stamp := time.Now().Format(binTime)
 	fixed := s.fixture()
 	var planned []binned
 	var moves []move
@@ -421,7 +428,7 @@ func (s *copies) clear(ctx context.Context, list []move, equal bool) error {
 		}
 		taken[to] = true
 		fact := found[song.ID]
-		planned = append(planned, binned{song.ID, fact.Title, strings.Join(fact.Artists, " / "), from, to, shown(kept), a.Size(), stamp})
+		planned = append(planned, binned{ID: song.ID, Title: fact.Title, Artist: strings.Join(fact.Artists, " / "), From: from, To: to, Kept: shown(kept), Size: a.Size(), When: stamp})
 		moves = append(moves, one)
 	}
 	s.progress(0, len(moves))
@@ -589,44 +596,6 @@ func tidyUp(dir string) {
 	}
 }
 
-// empty deletes for good, and only the files this program put there.
-func (s *copies) empty(ctx context.Context) error {
-	s.mu.Lock()
-	list := slices.Clone(s.bin)
-	s.mu.Unlock()
-	away, failed := map[string]bool{}, ""
-	var bytes int64
-	for i, one := range list {
-		if ctx.Err() != nil {
-			break
-		}
-		if !strings.Contains(filepath.Clean(one.To), "/"+binName+"/") {
-			continue
-		}
-		if err := os.Remove(one.To); err != nil && !os.IsNotExist(err) {
-			failed = reasonOf(err)
-			log.Print("清空：", err)
-			continue
-		} else if err != nil && !exists(strings.SplitN(one.To, "/"+binName+"/", 2)[0]) {
-			failed = "目录不在，可能是磁盘没有接上。"
-			continue
-		} else if err == nil {
-			bytes += one.Size
-		}
-		away[one.To] = true
-		tidyUp(filepath.Dir(one.To))
-		s.progress(i+1, len(list))
-	}
-	err := s.strike(away)
-	log.Printf("清空回收文件夹：删掉 %d 个文件", len(away))
-	text := fmt.Sprintf("删掉了 %d 首，腾出 %.1f GB。", len(away), float64(bytes)/1e9)
-	if failed != "" {
-		text += "有些没有删掉：" + failed
-	}
-	s.say(text)
-	return err
-}
-
 // --- once a day, unless switched off
 
 const autoJob = "正在自动清理"
@@ -637,7 +606,7 @@ func (s *copies) wanted() bool {
 	return !s.nav.choices.ManualClean
 }
 
-// follow clears spare copies once a day while nobody listens.
+// follow clears spare copies, and what is old in the bin, once a day while nobody listens.
 func (s *copies) follow(ctx context.Context, quiet func() bool) {
 	var last time.Time
 	for {
@@ -646,9 +615,9 @@ func (s *copies) follow(ctx context.Context, quiet func() bool) {
 			return
 		case <-time.After(10 * time.Minute):
 		}
-		if !s.wanted() {
+		if !s.wanted() && s.days() <= 0 {
 			last = time.Time{} // switched on again, it starts soon
-		} else if time.Since(last) >= 24*time.Hour && quiet() && s.start(ctx, autoJob, s.automatic) == nil {
+		} else if time.Since(last) >= 24*time.Hour && quiet() && s.start(ctx, autoJob, s.daily) == nil {
 			last = time.Now()
 		}
 	}
@@ -1021,7 +990,7 @@ func (s *copies) order(ctx context.Context, order string, form url.Values) error
 		if !s.wanted() {
 			return errors.New("先打开自动清理。")
 		}
-		return s.start(ctx, autoJob, s.automatic)
+		return s.start(ctx, autoJob, s.daily)
 	case "copies-clear":
 		list, err := s.plan(ids)
 		if err != nil {
@@ -1046,7 +1015,9 @@ func (s *copies) order(ctx context.Context, order string, form url.Values) error
 	case "bin-restore":
 		return s.start(ctx, "正在放回", func(ctx context.Context) error { return s.restore(ctx, ids) })
 	case "bin-empty":
-		return s.start(ctx, "正在删除", s.empty)
+		return s.start(ctx, "正在核实、删除", func(ctx context.Context) error { return s.empty(ctx, form.Get("doubtful") == "true") })
+	case "bin-days":
+		return s.setDays(form)
 	}
 	return errors.New("请求不对。")
 }
@@ -1078,16 +1049,18 @@ func (s *copies) view(form url.Values) map[string]any {
 	s.mu.Unlock()
 	view := map[string]any{"busy": busy, "same": same, "sameSize": equal, "checked": checked, "auto": s.wanted(), "autoSaid": auto, "autoAt": autoAt}
 	var inBin int64
+	doubts := 0
 	for _, one := range bin {
 		inBin += one.Size
+		doubts += yes(one.Doubt != "")
 	}
 	slices.Reverse(bin) // the latest first
-	view["bin"], view["binSize"] = len(bin), inBin
+	view["bin"], view["binSize"], view["binDays"], view["doubts"] = len(bin), inBin, s.days(), doubts
 	if form.Get("bin") == "true" {
 		list := []map[string]any{}
 		for _, one := range bin[min(offset, len(bin)):min(offset+size, len(bin))] {
 			list = append(list, map[string]any{"id": one.ID, "title": one.Title, "artist": one.Artist, "file": s.nav.hostPath(one.From),
-				"kept": s.nav.hostPath(one.Kept), "size": one.Size, "when": one.When})
+				"kept": s.nav.hostPath(one.Kept), "size": one.Size, "when": one.When, "doubt": one.Doubt})
 		}
 		view["list"], view["count"] = list, len(bin)
 		return view

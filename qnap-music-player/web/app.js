@@ -48,6 +48,10 @@ const state = {
   descending: false,
   facet: "sorts",
   letter: "",
+  wall: "", // "artist" or "album": their tiles are shown instead of songs
+  inside: false, // only the albums of the artist that is open
+  trail: [], // where “back” leads
+  many: null, // tiles chosen together
   tidy: null, // what the server says about tidying the library
   admin: false,
   view: [], // songs currently listed
@@ -199,6 +203,8 @@ function refreshView({ keepScroll = false } = {}) {
   renderToolbar();
   renderFilters();
   renderFacets();
+  renderOpened();
+  renderWall({ keepScroll });
 }
 
 function showListPage(page, { keepScroll = false } = {}) {
@@ -259,6 +265,7 @@ function renderToolbar() {
   $("save-on-watch").hidden = !picked || !phoneApp || mine;
   $("save-selection").textContent = mine ? "从本机列表移除" : selectionSaved() ? "删除缓存" : "缓存";
   document.querySelector(".toolbar").classList.toggle("picking", picked > 0);
+  $("sort").querySelector('[value="created"]').textContent = state.filters.album.size === 1 ? "曲目顺序" : "最近添加";
   $("sort").value = state.sort;
   document.querySelectorAll("[data-sort]").forEach((button) => {
     const active = button.dataset.sort === state.sort;
@@ -354,16 +361,20 @@ const facetList = new VirtualList($("facet-list"), (entry, i, top) => {
 });
 
 function renderFacets({ keepScroll = true } = {}) {
+  const head = opened();
+  const here = panelOpen() || state.facet ? "" : state.inside ? "artist" : state.wall || head?.kind;
   document.querySelectorAll("#facet-tabs [data-facet]").forEach((button) => {
     const name = button.dataset.facet;
     const picked = (name === "sorts" ? SORTS : [name]).reduce((sum, item) => sum + state.filters[item].size, 0);
-    button.textContent = picked ? `${facetNames[name]} ${picked}` : facetNames[name];
+    const page = name === "artist" || name === "album";
+    button.textContent = picked > (page ? 1 : 0) ? `${facetNames[name]} ${picked}` : facetNames[name];
     button.classList.toggle("picked", picked > 0);
-    button.setAttribute("aria-pressed", String(name === state.facet && (!phone.matches || panelOpen())));
+    const on = page ? here === name : name === state.facet && (!phone.matches || panelOpen());
+    button.setAttribute("aria-pressed", String(on));
   });
   // “全部” is a choice like the others: every song, and no panel beside them.
   $("app-view").classList.toggle("whole", !state.facet);
-  $("show-all").setAttribute("aria-pressed", String(!filtered() && (phone.matches ? !panelOpen() : !state.facet)));
+  $("show-all").setAttribute("aria-pressed", String(!filtered() && !state.wall && (phone.matches ? !panelOpen() : !state.facet)));
   $("facet-stack").setAttribute("aria-pressed", String(state.stack));
   $("only-saved").setAttribute("aria-pressed", String(Boolean(state.filters.saved)));
   if (!state.facet || (phone.matches && !panelOpen())) return; // drawn when opened
@@ -371,7 +382,6 @@ function renderFacets({ keepScroll = true } = {}) {
   $("facet-panel").classList.toggle("sorting", sorts);
   $("sorts").hidden = !sorts;
   $("facet-list").hidden = sorts;
-  $("letters").hidden = state.facet !== "artist";
   $("facet-done").textContent = `看 ${number(state.view.length)} 首`;
   if (sorts) {
     renderSorts();
@@ -384,15 +394,6 @@ function renderFacets({ keepScroll = true } = {}) {
   }
   $("facet-search").placeholder = `查找${facetNames[state.facet]}`;
   $("facet-search").setAttribute("aria-label", `查找${facetNames[state.facet]}`);
-  if (state.facet === "artist") {
-    const letters = new Set(entries.map((entry) => library.letter(entry.label)));
-    if (!letters.has(state.letter)) state.letter = "";
-    $("letters").innerHTML = [...letters]
-      .sort()
-      .map((letter) => `<button type="button" data-letter="${letter}" aria-pressed="${letter === state.letter}">${letter}</button>`)
-      .join("");
-    if (state.letter) entries = entries.filter((entry) => library.letter(entry.label) === state.letter);
-  }
   facetList.show(entries, { keepScroll });
 }
 
@@ -444,8 +445,9 @@ function chooseFacet(name, value, { add = false } = {}) {
 }
 
 function renderFilters() {
+  const head = opened(); // is named above the list
   const chips = FACETS.flatMap((name) =>
-    [...state.filters[name]].map(
+    (name === head?.kind ? [] : [...state.filters[name]]).map(
       (value) =>
         `<button type="button" data-facet="${name}" data-value="${escapeHtml(value)}" aria-label="取消筛选 ${escapeHtml(library.labelFor(name, value))}">${escapeHtml(library.labelFor(name, value))}${icon("close")}</button>`
     )
@@ -456,6 +458,207 @@ function renderFilters() {
   if (chips.length) chips.push('<button type="button" class="clear" data-clear>清除筛选</button>');
   $("active-filters").hidden = !chips.length;
   $("active-filters").innerHTML = chips.join("");
+}
+
+// --- artists and albums: pages of tiles; one that is open is a list of songs
+
+const WALL_KEY = "qmp.wall.";
+const WALLS = {
+  artist: { name: "歌手", unit: "位歌手", sorts: { count: "歌多的在前", name: "按名字", created: "最近添加" } },
+  album: { name: "专辑", unit: "张专辑", sorts: { count: "歌多的在前", name: "按名字", singer: "按歌手", year: "新的在前", created: "最近添加" } }
+};
+let tiles = [];
+let across = 0;
+
+const wallList = new VirtualList($("tiles"), (row, i, top) =>
+  `<div class="tiles" style="top:${top}px;grid-template-columns:repeat(${across},minmax(0,1fr))">${row.map((one, n) => tile(one, i * across + n)).join("")}</div>`
+);
+
+function tile(one, i) {
+  const artist = state.wall === "artist";
+  const songs = `${number(one.songs.length)} 首`;
+  const detail = artist
+    ? [songs, one.albums.size && `${number(one.albums.size)} 张专辑`]
+    : [state.inside ? "" : one.singer, one.year || "", songs];
+  const cover = one.cover ? `<img src="${escapeHtml(state.client.coverUrl(one.cover, 300))}" alt="" loading="lazy" />` : "";
+  const on = Boolean(state.many?.has(one.value));
+  return `<article class="tile${artist ? " round-tile" : ""}" data-i="${i}" aria-current="${on}">
+    ${state.many ? `<span class="tick" style="display:grid" aria-checked="${on}">${icon("check")}</span>` : ""}
+    <button type="button" class="cover${artist ? " round" : ""}" data-act="cover" tabindex="-1" aria-hidden="true">${cover}</button>
+    <button type="button" class="title" data-act="open"><b>${escapeHtml(one.label)}</b><small>${escapeHtml(detail.filter(Boolean).join(" · "))}</small></button>
+  </article>`;
+}
+
+// The one artist or album whose songs are listed.
+function opened() {
+  const { album, artist } = state.filters;
+  if (album.size === 1) return { kind: "album", value: [...album][0] };
+  if (artist.size === 1 && !album.size) return { kind: "artist", value: [...artist][0] };
+  return null;
+}
+
+function renderOpened() {
+  const head = !state.wall || state.inside ? opened() : null;
+  $("opened").hidden = !head;
+  if (!head) return ($("opened").innerHTML = "");
+  const only = { ...emptyFilters(), [head.kind]: new Set([head.value]) };
+  const one = library.tiles(head.kind, only).find((item) => item.value === head.value);
+  const label = library.labelFor(head.kind, head.value);
+  const songs = one?.songs || [];
+  const minutes = Math.round(songs.reduce((sum, song) => sum + song.duration, 0) / 60);
+  const singer = songs.find((song) => song.artist === one.singer)?.artists[0];
+  const about =
+    head.kind === "album"
+      ? [singer ? `<button type="button" class="link" data-act="singer" data-value="${escapeHtml(singer)}">${escapeHtml(one.singer)}</button>` : escapeHtml(one?.singer), one?.year || "", `${number(songs.length)} 首`, `${number(minutes)} 分钟`]
+      : [];
+  const part = (act, text, on) => `<button type="button" class="button" data-act="${act}" aria-pressed="${on}">${text}</button>`;
+  $("opened").innerHTML = `<button type="button" class="icon" data-act="back" aria-label="返回">${icon("back")}</button>
+    <span class="cover${head.kind === "artist" ? " round" : ""}">${one?.cover ? `<img src="${escapeHtml(state.client.coverUrl(one.cover, 300))}" alt="" />` : ""}</span>
+    <div class="what"><h2>${escapeHtml(label)}</h2>${
+      head.kind === "album"
+        ? `<p>${about.filter(Boolean).join(" · ")}</p>`
+        : `<div class="parts">${part("songs", `歌曲 ${number(songs.length)}`, !state.wall)}${one?.albums.size ? part("albums", `专辑 ${number(one.albums.size)}`, Boolean(state.wall)) : ""}</div>`
+    }</div>`;
+}
+
+function renderWall({ keepScroll = true } = {}) {
+  const { wall } = state;
+  document.querySelector(".songs").classList.toggle("walled", Boolean(wall));
+  $("wall").hidden = !wall;
+  if (!wall) return;
+  const { unit, name, sorts } = WALLS[wall];
+  const by = state.inside ? "year" : localStorage.getItem(WALL_KEY + wall) || "count";
+  $("wall-sort").innerHTML = Object.entries(sorts).map(([key, text]) => `<option value="${key}">${text}</option>`).join("");
+  $("wall-sort").value = by;
+  $("wall-sort").hidden = $("wall-many").hidden = $("wall-search").hidden = state.inside;
+  $("wall-search").placeholder = `查找${name}`;
+  $("wall-search").setAttribute("aria-label", `查找${name}`);
+  let found = library.tiles(wall, state.inside ? state.filters : around());
+  if (state.inside) found = found.filter((one) => one.named);
+  const all = found;
+  const query = $("wall-search").value.trim().toLowerCase();
+  if (query) found = found.filter((one) => `${one.label}\n${one.singer}`.toLowerCase().includes(query));
+  const letters = new Set(found.map((one) => library.letter(one.label)));
+  if (!letters.has(state.letter)) state.letter = "";
+  $("letters").hidden = state.inside || found.length < 30 && !state.letter;
+  $("letters").innerHTML = [...letters]
+    .sort()
+    .map((letter) => `<button type="button" data-letter="${letter}" aria-pressed="${letter === state.letter}">${letter}</button>`)
+    .join("");
+  if (state.letter) found = found.filter((one) => library.letter(one.label) === state.letter);
+  tiles = library.sortTiles(found, by);
+  // Says when these are not all: a playlist, a search or other choices are still on.
+  const within = state.inside ? "" : [state.filters.list?.name, state.filters.text.trim() && `“${state.filters.text.trim()}”`, state.filters.saved && "本机"].filter(Boolean).join("、");
+  $("wall-count").textContent = `${within ? `${within}里的 ` : ""}${number(tiles.length)} ${unit}`;
+  $("wall-empty").hidden = tiles.length > 0 || state.loading;
+  $("wall-many").setAttribute("aria-pressed", String(Boolean(state.many)));
+  $("wall-many").textContent = state.many ? "取消" : "多选";
+  $("wall-go").hidden = !state.many?.size;
+  if (state.many?.size) {
+    const songs = new Set(all.filter((one) => state.many.has(one.value)).flatMap((one) => one.songs));
+    $("wall-go").textContent = `看 ${number(songs.size)} 首`;
+  }
+  layTiles({ keepScroll });
+}
+
+// As many beside each other as fit.
+function layTiles({ keepScroll = true } = {}) {
+  const box = $("tiles");
+  const width = box.clientWidth - (phone.matches ? 24 : 32);
+  if (!state.wall || width <= 0) return;
+  const gap = phone.matches ? 12 : 18;
+  across = Math.max(state.wall === "artist" ? 3 : 2, Math.floor((width + gap) / (168 + gap)));
+  box.style.setProperty("--gap", `${gap}px`);
+  box.style.setProperty("--row", `${Math.floor((width - gap * (across - 1)) / across) + 64}px`);
+  const rows = [];
+  for (let i = 0; i < tiles.length; i += across) rows.push(tiles.slice(i, i + across));
+  wallList.show(rows, { keepScroll });
+}
+
+const place = () => ({
+  ...state.filters,
+  ...Object.fromEntries(FACETS.map((name) => [name, new Set(state.filters[name])]))
+});
+// Remembers what is shown now, so “back” can show it again.
+function leaveMark() {
+  const { facet, wall, inside, letter, sort, descending, listPage } = state;
+  state.trail.push({ facet, wall, inside, letter, sort, descending, listPage, filters: place(), find: $("wall-search").value, at: [$("tiles").scrollTop, $("song-list").scrollTop] });
+  if (state.trail.length > 30) state.trail.shift();
+}
+
+function stepBack() {
+  const kind = opened()?.kind;
+  const last = state.trail.pop();
+  if (!last) return kind && showWall(kind);
+  const { find, at, listPage, ...rest } = last;
+  Object.assign(state, rest, { many: null });
+  $("search").value = state.filters.text;
+  $("wall-search").value = find;
+  refreshView();
+  if (listPage) showListPage(Math.min(listPage, Math.max(0, Math.ceil(state.view.length / state.pageSize) - 1)));
+  $("tiles").scrollTop = at[0];
+  $("song-list").scrollTop = at[1];
+}
+
+function showWall(kind, { inside = false } = {}) {
+  if (!inside) {
+    state.trail = [];
+    state.letter = "";
+    $("wall-search").value = "";
+    // Another category starts anew.
+    for (const name of FACETS) if (!state.stack || name === kind) state.filters[name].clear();
+  }
+  Object.assign(state, { wall: kind, inside, facet: "", many: null });
+  if (panelOpen()) $("facet-panel").classList.remove("open"), ($("scrim").hidden = true);
+  refreshView();
+}
+
+function openOne(kind, values) {
+  const now = opened();
+  if (!state.wall && values.length === 1 && now?.kind === kind && now.value === values[0]) return;
+  leaveMark();
+  for (const name of FACETS) if (!state.stack || name === kind || state.inside || kind === "album") state.filters[name].clear();
+  for (const value of values) state.filters[kind].add(value);
+  Object.assign(state, { wall: "", inside: false, facet: "", many: null, descending: false });
+  if (state.sort !== "list") state.sort = "created"; // an album then comes in track order
+  refreshView();
+}
+
+function bindWall() {
+  new ResizeObserver(() => layTiles()).observe($("tiles"));
+  $("tiles").addEventListener("click", (event) => {
+    const one = tiles[event.target.closest("[data-i]")?.dataset.i];
+    if (!one) return;
+    if (!state.many) return openOne(state.wall, [one.value]);
+    state.many.delete(one.value) || state.many.add(one.value);
+    renderWall();
+  });
+  $("wall-many").addEventListener("click", () => {
+    state.many = state.many ? null : new Set();
+    renderWall();
+  });
+  $("wall-go").addEventListener("click", () => openOne(state.wall, [...state.many]));
+  $("wall-search").addEventListener("input", () => renderWall({ keepScroll: false }));
+  $("wall-sort").addEventListener("change", () => {
+    localStorage.setItem(WALL_KEY + state.wall, $("wall-sort").value);
+    renderWall({ keepScroll: false });
+  });
+  $("letters").addEventListener("click", (event) => {
+    const { letter } = event.target.closest("button")?.dataset || {};
+    if (!letter) return;
+    state.letter = letter === state.letter ? "" : letter;
+    renderWall({ keepScroll: false });
+  });
+  $("opened").addEventListener("click", (event) => {
+    const { act, value } = event.target.closest("[data-act]")?.dataset || {};
+    if (act === "back") stepBack();
+    if (act === "singer") openOne("artist", [value]);
+    if (act === "albums" && !state.wall) showWall("album", { inside: true });
+    if (act === "songs" && state.wall) {
+      Object.assign(state, { wall: "", inside: false });
+      refreshView();
+    }
+  });
 }
 
 // --- pages: suggestions, songs, playlists
@@ -479,6 +682,7 @@ function showView(name) {
 // Shows a playlist or suggestion in the song list, where everything works as usual.
 function openList(list, { stay = false } = {}) {
   const old = state.filters;
+  if (!stay) Object.assign(state, { wall: "", inside: false, trail: [] });
   state.filters = { ...emptyFilters(), list: { ...list, ids: new Set(list.songs.map((song) => song.id)) } };
   if (stay) Object.assign(state.filters, { text: old.text, saved: old.saved });
   else {
@@ -1473,6 +1677,7 @@ function leave() {
   if (phoneApp) player.logout();
   state.client = player.client = null;
   state.filters = emptyFilters();
+  Object.assign(state, { wall: "", inside: false, trail: [], many: null });
   state.selected.clear();
   state.picking = false;
   $("search").value = "";
@@ -1509,6 +1714,7 @@ function bindList() {
     else if (action === "star") star([state.view[index]], !state.view[index].starred);
     else {
       const { facet, value } = control.dataset;
+      if (facet === "artist" || facet === "album") return openOne(facet, [value]);
       state.facet = SORTS.includes(facet) ? "sorts" : facet;
       state.filters[facet].clear();
       chooseFacet(facet, value);
@@ -1576,7 +1782,12 @@ function bindList() {
     // At once: later it would undo a tap on another page.
     if (state.page !== "songs") {
       closeList(); // from another page, search means all songs
+      FACETS.forEach((name) => state.filters[name].clear());
       showView("songs");
+    }
+    if (state.wall) { // it looks for songs
+      Object.assign(state, { wall: "", inside: false, trail: [] });
+      refreshView();
     }
     typing = setTimeout(() => {
       state.filters.text = $("search").value;
@@ -1588,7 +1799,11 @@ function bindList() {
 function bindFacets() {
   document.querySelectorAll("#facet-tabs [data-facet]").forEach((button) =>
     button.addEventListener("click", () => {
+      const page = button.dataset.facet;
+      if (page === "artist" || page === "album") return showWall(page);
       const same = state.facet === button.dataset.facet;
+      Object.assign(state, { wall: "", inside: false, trail: [] });
+      refreshView();
       state.facet = button.dataset.facet;
       $("facet-search").value = "";
       if (phone.matches) openPanel(!(same && panelOpen()));
@@ -1599,8 +1814,7 @@ function bindFacets() {
     closeList();
     state.filters = emptyFilters();
     $("search").value = "";
-    state.letter = "";
-    state.facet = "";
+    Object.assign(state, { letter: "", facet: "", wall: "", inside: false, trail: [] });
     if (panelOpen()) openPanel(false);
     refreshView();
   });
@@ -1609,12 +1823,6 @@ function bindFacets() {
     localStorage.setItem(STACK_KEY, state.stack ? "1" : "");
     toast(state.stack ? "几类条件要同时满足，越选越少。" : "换一类就重新选。");
     renderFacets();
-  });
-  $("letters").addEventListener("click", (event) => {
-    const { letter } = event.target.closest("button")?.dataset || {};
-    if (!letter) return;
-    state.letter = letter === state.letter ? "" : letter;
-    renderFacets({ keepScroll: false });
   });
   $("sorts").addEventListener("click", (event) => {
     const { facet, value, more } = event.target.closest("button")?.dataset || {};
@@ -1645,6 +1853,7 @@ function bindFacets() {
     if ("clear" in chip.dataset) {
       FACETS.forEach((name) => state.filters[name].clear());
       state.letter = "";
+      state.trail = [];
       closeList();
     } else if ("list" in chip.dataset) closeList();
     else state.filters[chip.dataset.facet].delete(chip.dataset.value);
@@ -1799,6 +2008,10 @@ function goBack() {
   else if (!$("queue-panel").hidden) $("queue-panel").hidden = true;
   else if (playerOpen()) openPlayer(false);
   else if (state.picking) clearSelection();
+  else if (state.page === "songs" && state.many) {
+    state.many = null;
+    renderWall();
+  } else if (state.page === "songs" && (state.trail.length || (opened() && !state.facet))) stepBack();
   else if (state.filters.list) {
     const from = state.filters.list.playlist || state.filters.list.fixed ? "lists" : "home";
     closeList();
@@ -1904,6 +2117,7 @@ bindEdit();
 bindPlayer();
 bindList();
 bindFacets();
+bindWall();
 bindMenu();
 bindEink();
 bindEqualizer();
