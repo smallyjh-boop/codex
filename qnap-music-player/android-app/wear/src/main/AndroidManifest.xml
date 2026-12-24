@@ -4,6 +4,13 @@
     <!-- Wi-Fi is much faster than the phone's Bluetooth link for saving songs. -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
 
+    <!-- To find the system's list of earphones. -->
+    <queries>
+        <intent>
+            <action android:name="com.android.settings.panel.action.MEDIA_OUTPUT" />
+        </intent>
+    </queries>
+
     <application
         android:name=".WatchApp"
         android:allowBackup="false"
