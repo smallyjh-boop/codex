@@ -141,6 +141,7 @@ open class ListScreen(activity: WatchActivity, private val build: () -> List<Row
             holder.title.gravity = if (row.heading) Gravity.CENTER else Gravity.START
             holder.detail.gravity = holder.title.gravity
             holder.detail.text = row.detail
+            holder.detail.maxLines = if (row.heading) 3 else 1
             holder.detail.visibility = if (row.detail.isEmpty()) View.GONE else View.VISIBLE
             holder.detail.setTextColor(context.getColor(if (row.primary) R.color.on_accent else R.color.muted))
             holder.icon.visibility = if (row.icon == 0) View.GONE else View.VISIBLE
@@ -157,7 +158,7 @@ open class ListScreen(activity: WatchActivity, private val build: () -> List<Row
 fun pill(context: Context, color: Int) = RippleDrawable(
     ColorStateList.valueOf(0x40FFFFFF),
     GradientDrawable().apply {
-        cornerRadius = context.dp(26).toFloat()
+        cornerRadius = context.dp(30).toFloat()
         setColor(context.getColor(color))
     },
     null

@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Intent
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -24,6 +26,7 @@ import androidx.media3.session.SessionToken
 import androidx.wear.input.RemoteInputIntentHelper
 import com.google.common.util.concurrent.ListenableFuture
 import dev.qnapmusic.app.Address
+import dev.qnapmusic.app.Network
 import dev.qnapmusic.app.PlaybackService
 import dev.qnapmusic.app.SavedSongs
 import dev.qnapmusic.app.Song
@@ -60,13 +63,20 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
         ).buildAsync()
         app.saved.listeners.add(this)
         app.engine.onEvent = { event ->
-            if (event.optString("type") == "unreachable") toast("连不上 NAS，先放手表里的歌")
+            if (event.optString("type") == "unreachable") toast("连不上，先放手表里的歌")
             if (event.optString("type") == "failed") toast("《${event.optString("title")}》放不了")
             refresh()
         }
         worker.execute {
             PhoneListener.catchUp(app)
+            app.phone.askForAccount() // the addresses may have changed
             app.saved.resume()
+            runOnUiThread(::refresh)
+        }
+        // Not after the phone's answer: it may be far away.
+        worker.execute {
+            runCatching { app.network.base() } // says which way it is, see route()
+            loadLikes()
             runOnUiThread(::refresh)
         }
         if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -128,7 +138,7 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
             when {
                 result.stopped -> "已停止"
                 result.problem == "space" -> "手表空间不够了"
-                result.problem == "network" -> "连不上 NAS，下次接着缓存"
+                result.problem == "network" -> "断开了，下次接着缓存"
                 result.failed > 0 -> "已缓存 ${result.saved} 首，${result.failed} 首没成功"
                 else -> "已缓存 ${result.saved} 首"
             }
@@ -140,24 +150,110 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
 
     // --- screens
 
+    // What people do with a watch comes first: go on, today's songs, favourites,
+    // playlists, and what is saved. The rest is one step away.
     private fun home() = ListScreen(this) {
         val song = app.engine.current
         val saved = app.saved
+        val offline = app.network.active == null
         buildList {
-            add(Row("QNAP Music", heading = true))
+            add(Row("QNAP Music", route(), heading = true))
             if (song != null) add(Row(song.title, song.artist, R.drawable.ic_play, active = true) { openPlayer() })
-            add(Row("今日推荐", "按你的口味挑的", R.drawable.ic_play, primary = true) { openSongs("今日推荐") { nas.today() } })
             val count = if (saved.total > 0) "正在缓存 ${saved.done} / ${saved.total}" else "${saved.count} 首"
-            add(Row("手表里的歌", count, R.drawable.ic_saved) { openSaved() })
+            val here = Row("手表里的歌", count, R.drawable.ic_saved, primary = offline && saved.count > 0) { openSaved() }
+            if (offline) add(here)
+            add(Row("今日推荐", "按你的口味挑的", R.drawable.ic_play, primary = !offline) { openSongs("今日推荐") { nas.today() } })
+            add(Row("收藏", icon = R.drawable.ic_like) { openSongs("收藏") { nas.favourites().also { list -> app.likes = list.mapTo(HashSet()) { it.id } } } })
             add(Row("歌单") { openChoices("歌单", { nas.playlists() }) { nas.playlistSongs(it.id) } })
-            add(Row("收藏") { openSongs("收藏") { nas.favourites() } })
-            add(Row("歌手") { openChoices("歌手", { nas.artists() }) { nas.artistSongs(it.id) } })
-            add(Row("风格") { openChoices("风格", { nas.genres() }) { nas.genreSongs(it.id) } })
-            add(Row("随机 50 首") { openSongs("随机 50 首") { nas.random() } })
-            add(Row("搜索", "说歌名或歌手") { askForText() })
-            add(Row("连接耳机") { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) })
-            add(Row("设置") { open(settings()) })
+            if (!offline) add(here)
+            if (!earphones()) add(Row("连接耳机", "还没连上") { openBluetooth() })
+            add(Row("更多", "搜索、歌手、风格、设置", R.drawable.ic_more) { open(rest()) })
         }
+    }
+
+    private fun rest() = ListScreen(this) {
+        listOf(
+            Row("更多", heading = true),
+            Row("搜索", "说歌名或歌手") { askForText() },
+            Row("随机 50 首") { openSongs("随机 50 首") { nas.random() } },
+            Row("歌手") { openChoices("歌手", { nas.artists() }) { nas.artistSongs(it.id) } },
+            Row("风格") { openChoices("风格", { nas.genres() }) { nas.genreSongs(it.id) } },
+            Row("连接耳机") { openBluetooth() },
+            Row("设置") { open(settings()) }
+        )
+    }
+
+    /** How the watch reaches the NAS now. */
+    fun route() = when (app.network.active) {
+        Network.Place.HOME, Network.Place.AWAY -> "直连 NAS"
+        Network.Place.PHONE -> "经手机"
+        null -> "没连上 NAS"
+    }
+
+    private fun earphones() = getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || Build.VERSION.SDK_INT >= 31 && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+    }
+
+    private fun openBluetooth() {
+        runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }.onFailure { toast("请在手表设置里连接耳机") }
+    }
+
+    // --- the song that is playing
+
+    private fun loadLikes() {
+        runCatching { app.likes = nas.favourites().mapTo(HashSet()) { it.id } }
+    }
+
+    fun toggleLike() {
+        val song = app.engine.current ?: return
+        val on = song.id !in app.likes
+        app.likes = if (on) app.likes + song.id else app.likes - song.id
+        refresh()
+        worker.execute {
+            if (runCatching { nas.like(song.id, on) }.isSuccess) return@execute
+            app.likes = if (on) app.likes - song.id else app.likes + song.id
+            runOnUiThread {
+                toast("连不上 NAS，没有改成")
+                refresh()
+            }
+        }
+    }
+
+    fun openMore() = open(ListScreen(this) {
+        val engine = app.engine
+        val song = engine.current
+        val saved = app.saved
+        buildList {
+            add(Row("更多", heading = true))
+            add(Row("播放列表", "${engine.queue.size} 首") { openQueue() })
+            val mode = when (engine.repeat) { "all" -> "列表循环"; "one" -> "单曲循环"; else -> "放完停止" }
+            add(Row(mode, "点一下切换") {
+                engine.setRepeat(when (engine.repeat) { "off" -> "all"; "all" -> "one"; else -> "off" })
+                refresh()
+            })
+            if (song != null) {
+                if (saved.has(song.id)) add(Row("从手表删除", icon = R.drawable.ic_saved) { saved.remove(listOf(song.id)) })
+                else add(Row("缓存这首", if (saved.total > 0) "正在缓存 ${saved.done} / ${saved.total}" else "", R.drawable.ic_saved) {
+                    saved.save(listOf(song), app.rate)
+                })
+            }
+            add(Row("连接耳机") { openBluetooth() })
+        }
+    })
+
+    private fun openQueue() {
+        val songs = app.engine.queue
+        val screen = ListScreen(this) {
+            listOf(Row("播放列表", "${songs.size} 首", heading = true)) + songs.mapIndexed { i, song ->
+                Row(song.title, song.artist, active = app.engine.current?.id == song.id) {
+                    app.engine.playAt(i, true, 0)
+                    back()
+                    back() // to the player
+                }
+            }
+        }
+        open(screen)
+        screen.reveal(songs.indexOfFirst { it.id == app.engine.current?.id } + 1)
     }
 
     private fun openPlayer() = open(PlayerScreen(this))
@@ -236,7 +332,7 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
 
     private fun explain(error: Throwable) = when (error) {
         is Nas.WrongPassword -> "用户名或密码不对。\n请在手机上重新登录。"
-        is IOException -> "连不上 NAS。\n手表里的歌照常能放。"
+        is IOException -> "连不上 NAS。\n在外面请让手机在旁边，并打开手机上的 Tailscale。\n手表里的歌照常能放。"
         else -> "读取失败：${error.message}"
     }
 
@@ -247,18 +343,13 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
     }
 
     private fun settings() = ListScreen(this) {
-        val route = when (app.network.active) {
-            dev.qnapmusic.app.Network.Place.HOME -> "已连接（在家）"
-            dev.qnapmusic.app.Network.Place.AWAY -> "已连接（Tailscale）"
-            null -> "未连接"
-        }
         listOf(
             Row("设置", heading = true),
             Row("音质 ${app.rate}k", "点一下切换") {
                 app.rate = when (app.rate) { 128 -> 192; 192 -> 320; else -> 128 }
                 refresh()
             },
-            Row("NAS", route) {
+            Row(route(), "点一下重新连接") {
                 worker.execute {
                     app.network.recheck()
                     runOnUiThread(::refresh)
@@ -292,6 +383,16 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
     private fun welcome() = ListScreen(this) {
         listOf(
             Row("QNAP Music", "在手机的 QNAP Music 里登录，这里会自动登录。", heading = true),
+            Row("和手机一样登录", primary = true) {
+                toast("正在问手机…")
+                worker.execute {
+                    app.likePhone()
+                    runOnUiThread {
+                        if (!app.account.signedIn) toast("手机没有回答。请打开手机上的 QNAP Music")
+                        refresh()
+                    }
+                }
+            },
             Row("在手表上登录") { open(login()) }
         )
     }
@@ -304,7 +405,7 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
             maxLines = 1
         }
         val text = InputType.TYPE_CLASS_TEXT
-        val address = field("NAS 地址", text or InputType.TYPE_TEXT_VARIATION_URI)
+        val address = field("NAS 地址，自动找", text or InputType.TYPE_TEXT_VARIATION_URI)
         val user = field("用户名", text or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
         val password = field("密码", text or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         val submit = Button(context).apply { this.text = "登录" }
@@ -329,6 +430,11 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
                     refresh()
                 }
             }
+        }
+        // Most people do not know the address: look for the NAS in this Wi-Fi.
+        worker.execute {
+            val found = runCatching { app.network.find() }.getOrDefault(emptyList()).firstOrNull() ?: return@execute
+            runOnUiThread { if (address.text.isEmpty()) address.setText(found.removePrefix("http://")) }
         }
         val form = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL

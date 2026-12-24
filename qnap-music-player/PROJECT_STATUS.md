@@ -168,3 +168,11 @@ sound. Not tested on the NAS.
   opened, so it stopped again before anyone could read the reason. Now it opens quietly, shows the reason, and plays without
   float output, large stores and covers from then on (until the next version). Names in the app are no longer shortened, so
   that the reason can be read. Not tested on the device.
+
+## 0.9.6
+
+- Watch: a third way to the NAS, through the phone (`Relay.kt`, `Phone.kt`, `WatchListener.kt`): a web server inside the watch
+  app hands each request to the phone over a Wearable channel, so playing, saving and searching stay the same.
+- `Finder.kt` and `server/who.go`: a NAS with a new address is found again and has to prove itself before it gets the login.
+- Tested: the relay with both ends in one process, the search with a false NAS beside the right one, the watch screens drawn on
+  the computer. Not tested: real Bluetooth between a phone and a watch, and whether the phone keeps the app awake long enough.

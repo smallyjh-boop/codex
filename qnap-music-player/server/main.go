@@ -19,16 +19,17 @@ import (
 )
 
 type server struct {
-	nav     *navidrome
-	tracks  *tracks
-	catalog *catalog
-	copies  *copies
-	online  *online
-	ai      *ai
-	updates *updater
-	web     http.Handler
-	stop    func()
-	ctx     context.Context
+	nav      *navidrome
+	tracks   *tracks
+	catalog  *catalog
+	copies   *copies
+	online   *online
+	ai       *ai
+	updates  *updater
+	identity *identity
+	web      http.Handler
+	stop     func()
+	ctx      context.Context
 }
 
 func env(name, fallback string) string {
@@ -54,7 +55,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	s := &server{nav: nav, web: web, tracks: newTracks(data, nav), catalog: newCatalog(data, nav)}
+	s := &server{nav: nav, web: web, identity: &identity{file: filepath.Join(data, "qnap", "who.key")}, tracks: newTracks(data, nav), catalog: newCatalog(data, nav)}
 	s.online = newOnline(data, nav, s.catalog)
 	s.ai = newAI(data, s.catalog, s.online)
 	s.updates = updates
@@ -198,6 +199,9 @@ func (s *server) rest(w http.ResponseWriter, r *http.Request) {
 	switch method {
 	case "qnapStatus":
 		s.status(w, r)
+		return
+	case "qnapWho":
+		s.who(w, r)
 		return
 	case "qnapApp":
 		s.app(w, r)

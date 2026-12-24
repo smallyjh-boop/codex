@@ -39,6 +39,10 @@ class Nas(private val network: Network, private val account: Account) {
 
     fun favourites() = songs(ask("getStarred2").optJSONObject("starred2"))
 
+    fun like(id: String, on: Boolean) {
+        ask(if (on) "star" else "unstar", "id" to id)
+    }
+
     fun random() = songs(ask("getRandomSongs", "size" to "50").optJSONObject("randomSongs"))
 
     fun search(text: String) = songs(

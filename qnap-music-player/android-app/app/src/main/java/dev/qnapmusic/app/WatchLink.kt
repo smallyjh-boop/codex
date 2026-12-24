@@ -12,6 +12,7 @@ import com.google.android.gms.wearable.Wearable
  */
 class WatchLink(private val app: MusicApp) {
     fun sendAccount() {
+        if (!app.account.signedIn) return
         val request = PutDataMapRequest.create("/music/account").apply {
             dataMap.putString("home", app.network.address(Network.Place.HOME))
             dataMap.putString("away", app.network.address(Network.Place.AWAY))

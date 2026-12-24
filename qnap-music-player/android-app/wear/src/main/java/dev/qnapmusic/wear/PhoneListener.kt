@@ -8,6 +8,7 @@ import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import dev.qnapmusic.app.Song
+import java.util.concurrent.TimeUnit
 
 /** Receives what the phone app sends, see WatchLink.kt there. */
 class PhoneListener : WearableListenerService() {
@@ -21,7 +22,7 @@ class PhoneListener : WearableListenerService() {
             val path = item.uri.path.orEmpty()
             val data = DataMapItem.fromDataItem(item).dataMap
             if (path == "/music/account") {
-                app.signIn(
+                app.fromPhone(
                     data.getString("home", ""), data.getString("away", ""),
                     data.getString("user", ""), data.getString("token", ""), data.getString("salt", "")
                 )
@@ -39,7 +40,7 @@ class PhoneListener : WearableListenerService() {
         /** What arrived before this app was installed or opened. */
         fun catchUp(app: WatchApp) {
             runCatching {
-                val items = Tasks.await(Wearable.getDataClient(app).dataItems)
+                val items = Tasks.await(Wearable.getDataClient(app).dataItems, 10, TimeUnit.SECONDS)
                 val list = items.map { it.freeze() }
                 items.release()
                 list.sortedBy { it.uri.path }.forEach { runCatching { receive(app, it) } }

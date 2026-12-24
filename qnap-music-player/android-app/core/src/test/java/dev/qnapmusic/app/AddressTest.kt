@@ -23,6 +23,11 @@ class AddressTest {
     }
 
     @Test
+    fun knowsTheNasByItsProof() { // the same as in server/who_test.go
+        assertEquals("342e519ce0ad6c03a36b98eeb3f1d130db4813b9df4d1160eda488d712dc78ee", Finder.proof("k", "abc"))
+    }
+
+    @Test
     fun looksForTheNasNextDoorOnly() {
         val list = Address.neighbours("192.168.1.10")
         assertEquals(253, list.size)
