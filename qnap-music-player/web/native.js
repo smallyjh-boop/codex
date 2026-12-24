@@ -28,6 +28,7 @@ const app = (host) => ({
   stopped: () => host.stopped?.() || "",
   told: () => Boolean(host.told?.()),
   upgrade: (sum) => host.upgrade(sum),
+  upgradeInBrowser: host.upgradeInBrowser && (() => host.upgradeInBrowser()),
   setEqualizer: (gains) => host.setEqualizer?.(JSON.stringify(gains))
 });
 

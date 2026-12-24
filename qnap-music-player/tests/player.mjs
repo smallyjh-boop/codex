@@ -316,6 +316,7 @@ await Promise.all([
     await page.waitForFunction(() => !window.before);
     await t.count("3,010 首");
     check("没人用时自己刷新，不用重新登录", true);
+    check("“全部”是“内容”里的第一项", await page.evaluate(() => document.querySelector("#sorts h3").textContent === "内容" && document.querySelector("#sorts h3 + div").firstElementChild.id === "show-all"));
     check("一打开就停在“分类”里的“全部”", (await page.getAttribute("#show-all", "aria-pressed")) === "true" && (await page.getAttribute('#facet-tabs [data-facet="sorts"]', "aria-pressed")) === "true");
     check("串烧和重复的歌平时不列出", (await t.text("#sorts")).includes("串烧1"));
     await chip("串烧").click();
@@ -992,6 +993,20 @@ await Promise.all([
     check("登录页无横向滚动", await t.fits());
     await t.login();
     await t.ready();
+    const bar = page.locator("#sort-bar");
+    check("手机上“全部”和各类排成一行", (await bar.locator("button").first().innerText()) === "全部" && (await bar.locator("[data-every]").getAttribute("aria-pressed")) === "true" && (await t.fits()));
+    await bar.locator('[data-open="genre"]').tap();
+    await page.locator("#sort-more button").filter({ hasText: "Pop" }).tap();
+    await t.count("2 首");
+    check("点一下歌单就变，选项还开着", (await page.locator("#sort-more").isVisible()) && (await bar.locator(".chosen").innerText()).trim() === "Pop" && (await t.text("#play-list")).includes("播放 2 首"));
+    await page.locator("#sort-more button").filter({ hasText: "Rock" }).tap();
+    await t.count("3 首");
+    check("同类多选歌变多，按钮上写着选了什么", (await bar.locator(".chosen").innerText()).trim() === "Pop、Rock" && (await t.fits()));
+    await bar.locator('[data-open="quality"]').tap();
+    check("换一类时问要不要同时满足", (await page.locator("#sort-more .both").innerText()).includes("Pop"));
+    check("返回键先收起选项", (await page.evaluate(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })))) && (await page.locator("#sort-more").isHidden()));
+    await bar.locator("[data-off]").tap();
+    await t.count("3,007 首");
     await page.locator('#facet-tabs [data-facet="artist"]').tap();
     check("歌手页无横向滚动，一排三位", (await t.fits()) && (await page.locator("#tiles .tiles").first().locator(".tile").count()) === 3);
     await page.fill("#wall-search", "Test Artist");

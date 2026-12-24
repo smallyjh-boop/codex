@@ -56,6 +56,7 @@ const state = {
   admin: false,
   view: [], // songs currently listed
   picking: false, // choosing several songs; nothing is selected otherwise
+  openSort: "", // the category whose choices show under the row on a phone
   stack: localStorage.getItem(STACK_KEY) === "1", // choices of several categories narrow each other
   listPage: 0,
   pageSize: Number(localStorage.getItem("qmp.page-size")) || 100,
@@ -201,8 +202,8 @@ function refreshView({ keepScroll = false } = {}) {
   showListPage(state.listPage, { keepScroll });
   $("song-list").classList.toggle("empty", !state.view.length && !state.loading);
   renderToolbar();
-  renderFilters();
   renderFacets();
+  renderFilters();
   renderOpened();
   renderWall({ keepScroll });
 }
@@ -251,7 +252,8 @@ function renderToolbar() {
   if (!state.loading) {
     $("count").textContent = picked ? `已选 ${number(picked)} / ${number(total)} 首` : `${number(total)} 首`;
   }
-  $("play-list").querySelector("span").textContent = picked ? "播放所选" : "播放全部";
+  $("count").classList.toggle("said", phone.matches && !state.picking && !state.loading && total > 0);
+  $("play-list").querySelector("span").textContent = picked ? "播放所选" : phone.matches && total ? `播放 ${number(total)} 首` : "播放全部";
   $("shuffle-list").hidden = picked > 0; // then under “更多”
   $("play-list").disabled = $("shuffle-list").disabled = !total && !picked;
   document.querySelectorAll("[data-selection]").forEach((button) => (button.hidden = !picked));
@@ -369,7 +371,8 @@ function renderFacets({ keepScroll = true } = {}) {
     const name = button.dataset.facet;
     const picked = (name === "sorts" ? SORTS : [name]).reduce((sum, item) => sum + state.filters[item].size, 0);
     const page = name === "artist" || name === "album";
-    button.textContent = picked > (page ? 1 : 0) ? `${facetNames[name]} ${picked}` : facetNames[name];
+    const label = name === "sorts" && phone.matches ? "歌曲" : facetNames[name]; // its categories have a row of their own
+    button.textContent = picked > (page ? 1 : 0) && label !== "歌曲" ? `${label} ${picked}` : label;
     button.classList.toggle("picked", picked > 0);
     const on = page ? here === name : name === state.facet;
     button.setAttribute("aria-pressed", String(on));
@@ -377,6 +380,7 @@ function renderFacets({ keepScroll = true } = {}) {
   $("app-view").classList.toggle("whole", !state.facet);
   $("facet-stack").setAttribute("aria-pressed", String(state.stack));
   $("only-saved").setAttribute("aria-pressed", String(Boolean(state.filters.saved)));
+  renderSortBar();
   if (!state.facet || (phone.matches && !panelOpen())) return; // drawn when opened
   const sorts = state.facet === "sorts";
   $("facet-panel").classList.toggle("sorting", sorts);
@@ -401,24 +405,63 @@ function renderFacets({ keepScroll = true } = {}) {
 const around = () => (state.stack ? state.filters : { ...state.filters, ...Object.fromEntries(FACETS.map((name) => [name, new Set()])) });
 
 const wide = new Set(); // categories shown with all their choices
-function renderSorts() {
+function choices(name) {
   const { filters } = state;
   const any = filters.list || filters.saved || filters.text.trim();
-  const every = `<div class="every"><button type="button" id="show-all" aria-pressed="${!filtered()}">全部<small>${number(library.facet("kind", emptyFilters()).find((entry) => entry.value === "歌曲")?.count || 0)}</small></button></div>`;
-  $("sorts").innerHTML = every + SORTS.map((name) => {
-    const entries = library.facet(name, around()).filter((entry) => entry.value || (name !== "year" && name !== "scene"));
-    entries.sort((a, b) => !a.value - !b.value); // "未分类" last
-    if (entries.length < 2 && !filters[name].size) return "";
-    const shown = wide.has(name) ? entries : entries.filter((entry, i) => i < 13 || filters[name].has(entry.value));
-    // The usual kind is what “全部” lists; it is a choice of its own only within a search or a list.
-    const spare = name === "kind" && !any && !filters.kind.has("歌曲");
-    const chips = shown.filter((entry) => !spare || entry.value !== "歌曲").map((entry) => {
-      const on = filters[name].has(entry.value);
-      return `<button type="button" data-facet="${name}" data-value="${escapeHtml(entry.value)}" aria-pressed="${on}">${escapeHtml(entry.label)}<small>${number(entry.count)}</small></button>`;
-    });
-    if (shown.length < entries.length) chips.push(`<button type="button" class="link" data-more="${name}">全部 ${entries.length} 个</button>`);
+  const entries = library.facet(name, around()).filter((entry) => entry.value || (name !== "year" && name !== "scene"));
+  entries.sort((a, b) => !a.value - !b.value); // "未分类" last
+  // The usual kind is what “全部” lists; it is a choice of its own only within a search or a list.
+  const spare = name === "kind" && !any && !filters.kind.has("歌曲");
+  return { useful: entries.length > 1 || filters[name].size > 0, entries: entries.filter((entry) => !spare || entry.value !== "歌曲") };
+}
+function chipsOf(name, entries, most) {
+  const chosen = state.filters[name];
+  const shown = wide.has(name) ? entries : entries.filter((entry, i) => i < most || chosen.has(entry.value));
+  const chips = shown.map(
+    (entry) => `<button type="button" data-facet="${name}" data-value="${escapeHtml(entry.value)}" aria-pressed="${chosen.has(entry.value)}">${escapeHtml(entry.label)}<small>${number(entry.count)}</small></button>`
+  );
+  if (shown.length < entries.length) chips.push(`<button type="button" class="link" data-more="${name}">更多 ${entries.length - shown.length} 个</button>`);
+  return chips;
+}
+function renderSorts() {
+  const every = `<button type="button" id="show-all" aria-pressed="${!filtered()}">全部<small>${number(library.facet("kind", emptyFilters()).find((entry) => entry.value === "歌曲")?.count || 0)}</small></button>`;
+  $("sorts").innerHTML = SORTS.map((name) => {
+    const { useful, entries } = choices(name);
+    if (!useful && name !== "kind") return "";
+    const chips = chipsOf(name, entries, 13);
+    if (name === "kind") chips.unshift(every);
     return `<h3>${facetNames[name]}</h3><div>${chips.join("")}</div>`;
   }).join("");
+}
+
+// On a phone the same choices are a row above the songs. A category opens below
+// the row, so the list is always in sight and changes with every tap.
+const BAR = ["language", "genre", "scene", "year", "quality", "kind"];
+function renderSortBar() {
+  const here = phone.matches && state.facet === "sorts" && !state.wall;
+  $("sort-bar").hidden = !here;
+  if (!here) state.openSort = "";
+  const { filters } = state;
+  if (here) {
+    const at = $("sort-bar").scrollLeft;
+    $("sort-bar").innerHTML = `<button type="button" data-every aria-pressed="${!filtered()}">全部</button>` + BAR.map((name) => {
+      const chosen = [...filters[name]].map((value) => library.labelFor(name, value));
+      const open = state.openSort === name;
+      if (!chosen.length && !open && !choices(name).useful) return "";
+      const text = chosen.length > 2 ? `${chosen[0]}等 ${chosen.length} 个` : chosen.join("、") || facetNames[name];
+      const clear = chosen.length ? `<button type="button" class="off" data-off="${name}" aria-label="不限${facetNames[name]}">${icon("close")}</button>` : "";
+      return `<span class="${chosen.length ? "chosen" : ""}${open ? " open" : ""}"><button type="button" data-open="${name}" aria-expanded="${open}">${escapeHtml(text)}${chosen.length ? "" : icon("down")}</button>${clear}</span>`;
+    }).join("");
+    $("sort-bar").scrollLeft = at;
+  }
+  const name = state.openSort;
+  $("sort-more").hidden = !name;
+  if (!name) return;
+  const others = FACETS.filter((one) => one !== name && filters[one].size).flatMap((one) => [...filters[one]].map((value) => library.labelFor(one, value)));
+  const both = others.length || state.stack
+    ? `<label class="both"><input type="checkbox" data-both${state.stack ? " checked" : ""} />${others.length ? `同时还要是“${escapeHtml(others.slice(0, 2).join("、"))}”` : "几类一起选"}</label>`
+    : "";
+  $("sort-more").innerHTML = chipsOf(name, choices(name).entries, 8).join("") + both;
 }
 
 const filtered = () => FACETS.some((name) => state.filters[name].size) || Boolean(state.filters.list || state.filters.saved || state.filters.text.trim());
@@ -450,7 +493,7 @@ function chooseFacet(name, value, { add = false } = {}) {
 function renderFilters() {
   const head = opened(); // is named above the list
   const chips = FACETS.flatMap((name) =>
-    (name === head?.kind ? [] : [...state.filters[name]]).map(
+    (name === head?.kind || (SORTS.includes(name) && !$("sort-bar").hidden) ? [] : [...state.filters[name]]).map(
       (value) =>
         `<button type="button" data-facet="${name}" data-value="${escapeHtml(value)}" aria-label="取消筛选 ${escapeHtml(library.labelFor(name, value))}">${escapeHtml(library.labelFor(name, value))}${icon("close")}</button>`
     )
@@ -1438,6 +1481,7 @@ function showUpgrade(newest) {
   const crash = phoneApp.crash();
   $("app-state").textContent = (news ? `有新版 ${newest}` : "已是最新") + (crash ? `。上次意外退出：${crash}` : "");
   $("app-upgrade").hidden = !news;
+  $("app-browser").hidden = !news || !phoneApp.upgradeInBrowser;
   center.say("app", news ? `有新版 ${newest}` : mine);
   if (news) offerUpgrade(`App 有新版 ${newest}`, "升级", () => $("app-upgrade").click());
 }
@@ -1835,26 +1879,50 @@ function bindFacets() {
       refreshView();
       state.facet = button.dataset.facet;
       $("facet-search").value = "";
-      if (phone.matches) openPanel(!(same && panelOpen()));
+      if (phone.matches && page !== "sorts") openPanel(!(same && panelOpen()));
       else renderFacets({ keepScroll: false });
     })
   );
-  $("facet-stack").addEventListener("click", () => {
-    state.stack = !state.stack;
-    localStorage.setItem(STACK_KEY, state.stack ? "1" : "");
-    toast(state.stack ? "几类条件要同时满足，越选越少。" : "换一类就重新选。");
+  const setStack = (on) => {
+    state.stack = on;
+    localStorage.setItem(STACK_KEY, on ? "1" : "");
     renderFacets();
+  };
+  $("facet-stack").addEventListener("click", () => {
+    setStack(!state.stack);
+    toast(state.stack ? "几类条件要同时满足，越选越少。" : "换一类就重新选。");
   });
+  const showEvery = () => {
+    closeList();
+    state.filters = emptyFilters();
+    $("search").value = "";
+    Object.assign(state, { letter: "", trail: [], openSort: "" });
+    if (panelOpen()) openPanel(false);
+    refreshView();
+  };
+  $("sort-bar").addEventListener("click", (event) => {
+    const { every, open, off } = event.target.closest("button")?.dataset || {};
+    if (every !== undefined) showEvery();
+    else if (off) {
+      state.filters[off].clear();
+      refreshView();
+    } else if (open) {
+      state.openSort = state.openSort === open ? "" : open;
+      renderSortBar();
+    }
+  });
+  $("sort-more").addEventListener("click", (event) => {
+    const { facet, value, more } = event.target.closest("button")?.dataset || {};
+    if (more) {
+      wide.add(more);
+      renderSortBar();
+    } else if (facet) chooseFacet(facet, value, { add: true });
+  });
+  $("sort-more").addEventListener("change", (event) => setStack(event.target.checked));
   $("sorts").addEventListener("click", (event) => {
     const { facet, value, more } = event.target.closest("button")?.dataset || {};
-    if (event.target.closest("#show-all")) {
-      closeList();
-      state.filters = emptyFilters();
-      $("search").value = "";
-      Object.assign(state, { letter: "", trail: [] });
-      if (panelOpen()) openPanel(false);
-      refreshView();
-    } else if (more) {
+    if (event.target.closest("#show-all")) showEvery();
+    else if (more) {
       wide.add(more);
       renderSorts();
     } else if (facet) chooseFacet(facet, value, { add: true });
@@ -1862,7 +1930,11 @@ function bindFacets() {
   $("facet-search").addEventListener("input", () => renderFacets({ keepScroll: false }));
   $("facet-done").addEventListener("click", () => openPanel(false));
   $("scrim").addEventListener("click", () => openPanel(false));
-  phone.addEventListener("change", () => openPanel(false));
+  phone.addEventListener("change", () => {
+    openPanel(false);
+    renderToolbar();
+    renderFilters();
+  });
   $("facet-list").addEventListener("click", (event) => {
     const action = event.target.closest("[data-act]")?.dataset.act;
     const entry = facetList.items[event.target.closest("[data-i]")?.dataset.i];
@@ -1977,6 +2049,7 @@ function bindEink() {
 }
 
 function bindMenu() {
+  for (const id of ["app-browse", "upgrade-browse"]) $(id).addEventListener("click", () => phoneApp.upgradeInBrowser());
   $("app-upgrade").addEventListener("click", async () => {
     const say = (text) => ($("app-state").textContent = $("upgrade-text").textContent = text);
     $("app-upgrade").disabled = $("upgrade-go").disabled = true;
@@ -1991,7 +2064,19 @@ function bindMenu() {
     $("app-upgrade").disabled = $("upgrade-go").disabled = false;
   });
   player.addEventListener("upgrade", ({ detail }) => {
-    $("app-state").textContent = $("upgrade-text").textContent = { loading: `已下载 ${detail.percent}%`, ready: "下载好了，请在弹出的窗口点安装", allow: "请先允许本 App 安装应用，再点一次升级", failed: "下载没有成功，请再试一次" }[detail.status];
+    $("app-state").textContent = $("upgrade-text").textContent = {
+      loading: `已下载 ${detail.percent}%`,
+      installing: "下载好了，正在安装，装好后请重新打开",
+      ready: "请在弹出的窗口点“安装”；问到时允许 QNAP Music 安装应用。没弹出来就用浏览器下载",
+      stopped: "没有安装，想装时再点“升级”",
+      space: "存储空间不够，装不下",
+      signature: "这个 App 不是从你的 NAS 装的，要先卸载再装",
+      blocked: "系统的安装窗口打不开，请用浏览器下载",
+      browser: "已交给浏览器，下载好了点开它安装",
+      nobrowser: "这台设备没有浏览器，请用电脑打开播放器网页，下载安卓 App 后拷过来安装",
+      failed: "没有成功，请再试一次，或用浏览器下载"
+    }[detail.status];
+    if (["ready", "blocked", "failed"].includes(detail.status)) $("upgrade-browse").hidden = !phoneApp?.upgradeInBrowser;
   });
   player.quality = localStorage.getItem(QUALITY_KEY) || "auto";
   $("quality").value = player.quality;
@@ -2031,7 +2116,10 @@ function goBack() {
   else if ($("pick-dialog").open) $("pick-dialog").close();
   else if (document.querySelector("details.drop[open]")) document.querySelector("details.drop[open]").open = false;
   else if (panelOpen()) openPanel(false);
-  else if (!$("queue-panel").hidden) $("queue-panel").hidden = true;
+  else if (state.openSort && $("queue-panel").hidden && !playerOpen()) {
+    state.openSort = "";
+    renderSortBar();
+  } else if (!$("queue-panel").hidden) $("queue-panel").hidden = true;
   else if (playerOpen()) openPlayer(false);
   else if (state.picking) clearSelection();
   else if (state.page === "songs" && state.many) {

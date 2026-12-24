@@ -195,8 +195,25 @@ ul.hint { margin: 0 0 12px; padding-left: 20px; }
 .sorts button small { margin-left: 5px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .sorts button:hover { background: var(--hover); }
 .sorts button[aria-pressed="true"] { border-color: var(--accent); background: var(--picked); font-weight: 600; }
-.sorts .every { margin-bottom: 18px; }
 .sorts .link { border: 0; color: var(--accent); }
+.sort-bar { display: flex; flex: none; gap: 6px; padding: 2px 12px 6px; overflow-x: auto; scrollbar-width: none; }
+.sort-bar::-webkit-scrollbar { display: none; }
+.sort-bar > *, .sort-more button { display: inline-flex; flex: none; align-items: center; height: 38px; border-radius: 19px; background: var(--soft); font-weight: 500; white-space: nowrap; }
+.sort-bar button { height: 38px; padding: 0 14px; }
+.sort-bar span button { display: inline-flex; align-items: center; }
+.sort-bar svg { width: 16px; height: 16px; }
+.sort-bar span:not(.chosen) svg { margin: 1px -4px 0 3px; }
+.sort-bar .open { background: var(--press); }
+.sort-bar .open:not(.chosen) svg { transform: rotate(180deg); }
+.sort-bar > [aria-pressed="true"], .sort-bar .chosen, .sort-more [aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
+.sort-bar .chosen [data-open] { padding-right: 4px; }
+.sort-bar .off { padding: 0 12px 0 6px; }
+.sort-more { display: flex; flex: none; flex-wrap: wrap; gap: 6px; max-height: 40vh; margin: 0 12px 6px; padding: 10px; overflow-y: auto; border-radius: 14px; background: var(--panel); }
+.sort-more button { padding: 0 14px; }
+.sort-more small { margin-left: 5px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.sort-more [aria-pressed="true"] small { color: inherit; opacity: 0.75; }
+.sort-more .link { color: var(--accent); background: none; }
+.both { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 4px; }
 .letters { display: flex; flex-wrap: wrap; padding: 0 8px 6px; }
 .letters button { min-width: 23px; height: 26px; border-radius: 13px; color: var(--muted); font-size: 12px; text-align: center; }
 .letters button[aria-pressed="true"] { background: var(--picked); color: var(--accent); font-weight: 700; }
@@ -430,6 +447,7 @@ dialog form { display: grid; margin-top: 18px; }
 
   .toolbar { gap: 8px; padding: 6px 12px 8px 13px; }
   .toolbar .count { min-width: 0; }
+  .toolbar .said { display: none; } /* the play button says it */
   .songs.picking #sort { display: none; }
   .toolbar .select-all { min-height: 36px; }
   .actions { order: 3; width: 100%; }
@@ -614,14 +632,14 @@ dialog { padding: 22px; border: 0; border-radius: 20px; box-shadow: 0 20px 60px 
 .eink .player.full { background: #fff; }
 .eink dialog { border: 2px solid #000; }
 .eink dialog::backdrop, .eink .scrim { background: #fff; }
-.eink .button, .eink select, .eink input:not([type="range"]), .eink .cover, .eink .chips button, .eink .sorts button, .eink .tabs button, .eink .drop > div { border: 1px solid #000; }
+.eink .button, .eink select, .eink input:not([type="range"]), .eink .cover, .eink .chips button, .eink .sorts button, .eink .sort-bar > *, .eink .sort-more, .eink .sort-more button, .eink .tabs button, .eink .drop > div { border: 1px solid #000; }
 .eink .player.full .more .button { border: 0; color: #000; }
 .eink .player.full .more [aria-pressed="true"] { color: #fff; background: #000; }
 .eink .setting input[type="checkbox"]::after, .eink .check input[type="checkbox"]::after { top: 2px; border: 1px solid #000; }
 .eink .setting input[type="checkbox"]:checked, .eink .check input[type="checkbox"]:checked { background: #000; }
 .eink input[type="range"]:not(#seek)::-webkit-slider-thumb { background: #000; }
 .eink input[type="range"]:not(#seek) { background: linear-gradient(#000, #000) center / 100% 2px no-repeat; }
-.eink .button.primary, .eink [aria-pressed="true"].button, .eink .tabs [aria-pressed="true"], .eink .views [aria-current], .eink .views [aria-pressed="true"], .eink #eq [aria-pressed="true"], .eink .sorts [aria-pressed="true"] { color: #fff; background: #000; }
+.eink .button.primary, .eink [aria-pressed="true"].button, .eink .tabs [aria-pressed="true"], .eink .views [aria-current], .eink .views [aria-pressed="true"], .eink #eq [aria-pressed="true"], .eink .sorts [aria-pressed="true"], .eink .sort-bar > [aria-pressed="true"], .eink .sort-bar .chosen, .eink .sort-more [aria-pressed="true"] { color: #fff; background: #000; }
 .eink button:disabled { opacity: 1; text-decoration: line-through; }
 .eink .song { border-bottom: 1px solid #000; }
 .eink .row.current .title b { font-weight: 700; text-decoration: underline; }
@@ -629,7 +647,7 @@ dialog { padding: 22px; border: 0; border-radius: 20px; box-shadow: 0 20px 60px 
 .eink #lyrics-lines { padding: 8px 0 60%; -webkit-mask-image: none; mask-image: none; }
 .eink #lyrics-lines [aria-current] { font-size: 18px; text-decoration: underline; }
 .eink .sorts [aria-pressed="true"] small { opacity: 1; }
-.eink .views [aria-current] svg, .eink .sorts [aria-pressed="true"] small, .eink #page-numbers [aria-current] { color: #fff; }
+.eink .views [aria-current] svg, .eink .sorts [aria-pressed="true"] small, .eink .sort-more [aria-pressed="true"] small, .eink #page-numbers [aria-current] { color: #fff; }
 .eink #page-numbers [aria-current] { background: #000; }
 .eink #seek { background: linear-gradient(#000, #000) center / 100% 2px no-repeat; }
 .eink #seek::-webkit-slider-runnable-track { height: 18px; background: linear-gradient(#000, #000) left center / var(--progress, 0%) 6px no-repeat; }

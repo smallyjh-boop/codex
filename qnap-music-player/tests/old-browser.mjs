@@ -71,10 +71,10 @@ try {
   check("歌曲列出来", await until('document.querySelectorAll("#song-list .row").length > 5'));
   await picture("old-songs");
   await run(`document.querySelector('#facet-tabs [data-facet="sorts"]').click()`);
-  const sheet = await run('(() => { const box = document.querySelector("#facet-panel").getBoundingClientRect(); return [box.top, box.bottom - innerHeight]; })()');
-  check("分类铺满整页，不露出后面的封面", Math.abs(sheet[0]) < 1 && Math.abs(sheet[1]) < 1, sheet.join());
+  await run(`document.querySelector('#sort-bar [data-open="genre"]').click()`);
+  const row = await run('(() => { const at = (one) => document.querySelector(one).getBoundingClientRect(); const all = [...document.querySelectorAll("#sort-bar > *")].map((one) => one.getBoundingClientRect()); return [all[1].left - all[0].right, all[1].top - all[0].top, at("#sort-more").top - all[0].bottom, at("#song-list").top - at("#sort-more").bottom]; })()');
+  check("分类排成一行，选项在下面展开，不挡住歌", row[0] > 3 && Math.abs(row[1]) < 1 && row[2] >= 0 && row[3] >= 0, row.join());
   await picture("old-sorts");
-  await run('document.querySelector("#facet-done").click()');
   await run(`document.querySelector('#facet-tabs [data-facet="album"]').click()`);
   const tile = await run('(() => { const all = [...document.querySelectorAll("#tiles .tile")].slice(0, 2).map((one) => one.getBoundingClientRect()); const cover = document.querySelector("#tiles .cover").getBoundingClientRect(); return [all.length, all[1].left - all[0].right, cover.height / cover.width, document.querySelector("#tiles").clientHeight]; })()');
   check("专辑页铺成一格一格，封面是方的", tile[0] === 2 && tile[1] > 5 && Math.abs(tile[2] - 1) < 0.05 && tile[3] > 200, tile.join());
@@ -85,7 +85,7 @@ try {
   check("打开的专辑封面小而方", head[1] < 100 && Math.abs(head[0] - head[1]) < 2, head.join());
   await picture("old-album");
   await run(`document.querySelector('#facet-tabs [data-facet="sorts"]').click()`);
-  await run('document.querySelector("#show-all").click()');
+  await run('document.querySelector("#sort-bar [data-every]").click()');
   const top = await run('document.querySelector("#song-list").scrollTop');
   await run('document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }))');
   check("翻页键翻一页", (await run('document.querySelector("#song-list").scrollTop')) > top + 100);

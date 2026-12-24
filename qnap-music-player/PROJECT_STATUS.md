@@ -249,3 +249,11 @@ sound. Not tested on the NAS.
 - “有声书” is gone; the rules for 伴奏, 串烧 and styles are stricter, in `server/tidy.go` and `web/tidy.js` alike. Written from the rules and made-up names, not checked against the owner's library.
 - Run with the real Navidrome 0.65.0, 403 made-up files and two accounts, with `kill -9` in the middle: nothing lost, all names back afterwards.
 - Upgrades: the NAS looks every 15 minutes and installs after 8 quiet ones; `#upgrade-bar` stays in the app and in open pages until used or put off. Android still asks before it installs an app; the watch app has no upgrade of its own.
+
+## 0.9.17
+
+- `core/Installer.kt` gets newer apps from the NAS and hands them to Android; the watch does it in `UpgradeJob` while charging. Android 12+ needs no
+  question (`UPDATE_PACKAGES_WITHOUT_USER_ACTION`), older ones ask.
+- The owner's e-reader (changed Android 8.1) does not upgrade in place, nor does another app that uses the same way. The old code stopped at
+  `canRequestPackageInstalls`, before the installer was ever opened, and said nothing when the settings page was missing. That this is the cause is a guess.
+  Tried on an Android 8.1 emulator: 0.9.17 to 0.9.18 through the installer, permission asked there; the browser gets the file's address.
