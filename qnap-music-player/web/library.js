@@ -159,7 +159,7 @@ export class Library {
       );
     }
     // Everything the listener picked or searched for is shown, whatever its kind.
-    const picked = Boolean(filters.list || filters.starred || filters.saved);
+    const picked = Boolean(filters.list || filters.saved);
     const usual = skip !== "kind" && !filters.kind.size && !words.length && !picked;
     const copies = picked ? "all" : this.copies;
     const compressed = filters.quality.size && !filters.quality.has(LOSSLESS_NAME) && !filters.quality.has("Hi-Res");
@@ -167,7 +167,6 @@ export class Library {
       if (usual && song.kind !== SONG) return false;
       if (copies !== "all" && song.double && !song.starred) return false;
       if (copies === "one" && song.twin && !song.starred && !compressed) return false;
-      if (filters.starred && !song.starred) return false;
       if (filters.list && !filters.list.ids.has(song.id)) return false;
       if (filters.saved && !filters.saved.has(song.id)) return false;
       for (const facet of active) {

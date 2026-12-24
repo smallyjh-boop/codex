@@ -13,7 +13,7 @@ services:
       ND_LOGLEVEL: warn
       ND_SESSIONTIMEOUT: 168h
       ND_ENABLEGRAVATAR: "false"
-      ND_ENABLEEXTERNALSERVICES: "false" # our own server asks instead, see 设置 → 核对
+      ND_ENABLEEXTERNALSERVICES: "false" # our own server asks instead, see 设置 → 补全歌曲信息
       # Names shown for the folders below.
       FOLDER: ${MUSIC_DIR:-/share/Music}
       FOLDER2: ${MUSIC_DIR_2:-}
@@ -29,7 +29,7 @@ services:
       - "${WEB_PORT:-18090}:8080"
     volumes:
       - "${DATA_DIR:-./data/navidrome}:/data"
-      # Writable only for 设置 → 曲库 → 清理重复, which moves files into a bin there
+      # Writable only for 设置 → 清理重复, which moves files into a bin there
       # when the owner says so. Add :ro to a line to forbid it. An empty folder
       # stands in for unused ones.
       - "${MUSIC_DIR:-/share/Music}:/music"
