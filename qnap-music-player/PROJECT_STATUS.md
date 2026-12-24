@@ -235,3 +235,9 @@ sound. Not tested on the NAS.
 ## 0.9.14
 
 - Every page file carries `X-Version`; an open page asks every 10 minutes and reloads when idle (end of `web/app.js`).
+
+## 0.9.15
+
+- `server/rename.go`, `web/names.js`: files are named “歌手 - 歌名” after the owner has seen the list; every round can be taken back.
+- Navidrome 0.65.0 gives a file without a title tag a new id under a new name. So the new name is a hard link first, favourites, plays, playlists and edits are handed over, then the old name goes. `names.json` keeps the rounds, the agreed names (`pins`) and old id → new id (`moved`), which `rest()` follows.
+- Run with the real Navidrome 0.65.0 and 402 made-up files, two accounts: stars, ratings, plays and a playlist were the same after renaming, after `kill -9` in the middle and a restart, and after taking it back. Not tried on the owner's library or on a NAS file system.

@@ -1238,6 +1238,16 @@ function showSongs(nas = state.nas) {
 
 let tidying;
 
+// Files renamed on the NAS may have a new id; what this device has saved goes along.
+async function followRenamed(client) {
+  const gone = [...saved.sizes.keys()].filter((id) => !library.byId.has(id));
+  for (let i = 0; i < gone.length; i += 200) {
+    const now = await client.movedSongs(gone.slice(i, i + 200));
+    const pairs = Object.entries(now).filter(([from, to]) => client === state.client && saved.has(from) && library.byId.has(to));
+    if (pairs.length) await saved.move(pairs);
+  }
+}
+
 // Shows the cached list at once, then updates it if the server rescanned.
 async function loadLibrary({ force = false } = {}) {
   if (state.loading) return;
@@ -1294,6 +1304,7 @@ async function loadLibrary({ force = false } = {}) {
       showSongs();
     }
     saveLibrary();
+    followRenamed(client).catch(() => {});
     showOffline(false);
   } catch (error) {
     if (client !== state.client) return;

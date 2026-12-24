@@ -248,6 +248,11 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request) {
 				accept(s.copies.view(form))
 				return
 			}
+		case order == "names", strings.HasPrefix(order, "names-"):
+			if err = s.copies.nameOrder(s.ctx, order, form); err == nil {
+				accept(s.copies.namesView(form))
+				return
+			}
 		case isUpdate(order):
 			err = s.updates.order(r.Context(), order, s.nav)
 		case strings.HasPrefix(order, "ai-"):

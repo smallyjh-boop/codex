@@ -237,6 +237,16 @@ export class SubsonicClient {
     }
   }
 
+  // Songs whose files were renamed on the NAS: { id from before: id now }.
+  async movedSongs(ids) {
+    try {
+      return (await this.request("qnapMoved", { id: ids })).qnapMoved?.songs || {};
+    } catch (error) {
+      if (error instanceof SubsonicError) return {};
+      throw error;
+    }
+  }
+
   // [{ synced, offset, line: [{ start, value }] }], from the file or the internet.
   async lyrics(id) {
     return (await this.request("getLyricsBySongId", { id })).lyricsList?.structuredLyrics || [];

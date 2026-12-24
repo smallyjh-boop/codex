@@ -1,4 +1,5 @@
 import { createCopies } from "./copies.js";
+import { createNames } from "./names.js";
 
 // The settings centre: everyday settings for all, and for the administrator the
 // folders, accounts, backups and the state of the server.
@@ -14,6 +15,7 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
   let page = START;
   function show(name) {
     if (page === "clean" && name !== page) copies.close();
+    if (page === "names" && name !== page) names.close();
     const from = page;
     page = name;
     for (const panel of document.querySelectorAll("#menu [data-panel]")) panel.hidden = panel.dataset.panel !== name;
@@ -24,6 +26,7 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     if (name === START) row?.scrollIntoView({ block: "center" });
     if (name === "info") loadAsked();
     if (name === "clean") copies.open();
+    if (name === "names") names.open();
   }
   const say = (name, text) => ($(`now-${name}`).textContent = text || "");
 
@@ -219,6 +222,8 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
 
   const copies = createCopies({ $, state, toast, number, escapeHtml, errorMessage, reload, sure, size, when, pausePlayer });
   $("menu").addEventListener("close", copies.close);
+  const names = createNames({ $, state, toast, number, escapeHtml, errorMessage, reload, sure, when });
+  $("menu").addEventListener("close", names.close);
 
   const acts = {
     cancel: () => render(),

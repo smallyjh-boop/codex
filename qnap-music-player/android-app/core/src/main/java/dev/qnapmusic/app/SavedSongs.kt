@@ -256,6 +256,23 @@ class SavedSongs(private val context: Context, private val network: Network, pri
         notify(null)
     }
 
+    /** Files renamed on the NAS can get new ids; the saved copies go along. */
+    fun move(pairs: List<Pair<String, String>>) {
+        synchronized(lock) {
+            for ((from, to) in pairs) {
+                val song = details[from] ?: continue
+                val size = sizes[from] ?: continue
+                if (to in sizes || !file(from).renameTo(file(to))) continue
+                sizes.remove(from)
+                details.remove(from)
+                sizes[to] = size
+                details[to] = song.copy(id = to)
+                index.appendText(line(to, size) + "${JSONArray().put(from)}\n")
+            }
+        }
+        notify(null)
+    }
+
     fun clear() {
         stop()
         remove(synchronized(lock) { sizes.keys.toList() })

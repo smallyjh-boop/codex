@@ -285,6 +285,12 @@ export class SavedOnPhone extends Saved {
     this.read();
   }
 
+  async move(pairs) {
+    if (!bridge.moveSaved) return; // an app from before 0.9.15
+    bridge.moveSaved(JSON.stringify(pairs));
+    this.read();
+  }
+
   async clear() {
     bridge.clearSaved();
     this.read();

@@ -35,6 +35,7 @@ type catalog struct {
 	busy    bool
 	more    func() learned         // what the internet and the model said
 	gone    func() map[string]bool // songs moved away as copies
+	pins    func() map[string]pin  // songs whose files were renamed
 }
 
 func newCatalog(data string, nav *navidrome) *catalog {
@@ -79,12 +80,23 @@ func (c *catalog) expect(busy bool) {
 // update reads all songs from Navidrome and works everything out again.
 func (c *catalog) update(ctx context.Context) error {
 	defer c.expect(false)
+	songs, err := c.read(ctx)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.raw = songs
+	return c.compute()
+}
+
+func (c *catalog) read(ctx context.Context) ([]rawSong, error) {
 	const size = 2000
 	var songs []rawSong
 	for start := 0; ctx.Err() == nil; start += size {
 		var page []rawSong
 		if err := c.nav.call("GET", fmt.Sprintf("/api/song?_start=%d&_end=%d&_sort=id&_order=ASC", start, start+size), nil, &page); err != nil {
-			return err
+			return nil, err
 		}
 		for _, song := range page {
 			if !song.Missing {
@@ -95,13 +107,7 @@ func (c *catalog) update(ctx context.Context) error {
 			break
 		}
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.raw = songs
-	return c.compute()
+	return songs, ctx.Err()
 }
 
 // inherit gives what was corrected by hand to the copy that stays.
@@ -168,6 +174,9 @@ func (c *catalog) compute() error {
 		more = c.more()
 	}
 	more.apart = c.apart()
+	if c.pins != nil {
+		more.pins = c.pins()
+	}
 	var off []string
 	for _, item := range c.nav.folderList() {
 		if item.Off {

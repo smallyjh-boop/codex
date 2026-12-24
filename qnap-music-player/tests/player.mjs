@@ -436,6 +436,33 @@ await Promise.all([
     await t.toast("已改好");
     check("可以改天数或关掉", t.server.requests.some((r) => r.do === "bin-days" && r.days === "0"));
 
+    // 整理文件名
+    await t.menu("names");
+    await page.locator("#names-list .copy").first().waitFor();
+    const lines = page.locator("#names-list .copy");
+    check("先列出原名和新名，什么也没改", (await lines.count()) === 20 && (await lines.first().innerText()).includes("01.歌曲0-周杰伦[320k].mp3") && (await lines.first().innerText()).includes("周杰伦 - 歌曲0.mp3") && !t.server.requests.some((r) => /^names-/.test(r.do)));
+    check("手机上改文件名不超宽", await t.fits());
+    await lines.nth(1).locator("input").uncheck();
+    const some = page.locator('#names-do [data-act="some"]');
+    check("去掉勾的不算", (await some.innerText()) === "改这一页勾选的 19 首");
+    await lines.nth(2).locator('[data-act="keep"]').click();
+    await page.waitForFunction(() => document.querySelector("#names-which").textContent.includes("可以改 22"));
+    await some.click();
+    check("改名要点两次", !t.server.requests.some((r) => r.do === "names-some"));
+    await some.click();
+    await page.waitForFunction(() => /改好了 19 首/.test(document.querySelector("#names-said").textContent));
+    check("改完写明结果，没改的还在", (await lines.count()) === 3 && (await lines.first().innerText()).includes("歌曲1"));
+    await page.locator("#names-which button").nth(1).click();
+    await page.waitForFunction(() => /红豆/.test(document.querySelector("#names-list").textContent));
+    check("没把握的写明原因，不先勾上", (await lines.locator("input:checked").count()) === 0 && (await t.text("#names-list")).includes("不知道歌手") && (await t.text("#names-list")).includes("你说过不改"));
+    await lines.filter({ hasText: "红豆" }).locator("input").check();
+    check("AI 猜的看过可以改", (await some.innerText()) === "改这一页勾选的 1 首");
+    const undo = page.locator('#names-rounds [data-act="undo"]');
+    await undo.click();
+    await undo.click();
+    await page.waitForFunction(() => /19 首改回了/.test(document.querySelector("#names-said").textContent));
+    check("可以一次改回原名", (await undo.count()) === 0);
+
     await t.menu("people");
     await page.click('[data-act="limit"]');
     await page.locator("#account-list form input").last().uncheck();
@@ -1046,6 +1073,26 @@ await Promise.all([
     await t.context.setOffline(false);
     await page.locator("#offline-retry").tap();
     await page.locator("#offline").waitFor({ state: "hidden" });
+
+    // The NAS has renamed a file: the song is there with another id, the saved copy is of the old one.
+    const [lights] = await page.evaluate(async () => {
+      const db = await new Promise((resolve) => (indexedDB.open("qmp-saved").onsuccess = ({ target }) => resolve(target.result)));
+      const keys = await new Promise((resolve) => (db.transaction("sizes").objectStore("sizes").getAllKeys().onsuccess = ({ target }) => resolve(target.result)));
+      const id = keys.find((key) => /^song-\d+$/.test(key));
+      const stores = db.transaction(["files", "sizes"], "readwrite");
+      for (const name of ["files", "sizes"]) {
+        const store = stores.objectStore(name);
+        store.get(id).onsuccess = ({ target }) => (store.put(target.result, "from-before"), store.delete(id));
+      }
+      await new Promise((resolve) => (stores.oncomplete = resolve));
+      return [id];
+    });
+    server.moved = { "from-before": lights };
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await t.ready();
+    await page.waitForTimeout(600);
+    const keys = await page.evaluate(() => new Promise((resolve) => (indexedDB.open("qmp-saved").onsuccess = ({ target }) => (target.result.transaction("files").objectStore("files").getAllKeys().onsuccess = (event) => resolve(event.target.result)))));
+    check("NAS 上改了文件名，缓存过的歌不用重新下载", keys.includes(lights) && !keys.includes("from-before"), JSON.stringify(keys));
 
     await t.search("lights", "1 首");
     await t.all();

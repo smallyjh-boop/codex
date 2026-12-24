@@ -92,9 +92,11 @@ func tidyText(text string) string {
 	return strings.Trim(spaces.ReplaceAllString(text, " "), " _-—~")
 }
 
+var ending = regexp.MustCompile(`(?i)\.(?:mp3|flac|ape|wav|wma|m4a|aac|ogg|dsf|dff)$`) // "晴天.flac.mp3"
+
 // tidyName also takes off what file names carry in front and at the end.
 func tidyName(text string) string {
-	text = quality.ReplaceAllString(tidyText(text), "")
+	text = quality.ReplaceAllString(ending.ReplaceAllString(tidyText(text), ""), "")
 	text = copied.ReplaceAllString(text, "")
 	if rest := number.ReplaceAllString(text, ""); strings.IndexFunc(rest, unicode.IsLetter) == 0 || rest != text && strings.HasPrefix(rest, "(") {
 		text = rest

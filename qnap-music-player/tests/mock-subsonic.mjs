@@ -121,8 +121,50 @@ function centre() {
       list: list.slice(at, at + 20), count: list.length, drop: groups.length, dropSize: 1e8, locked: ["/share/Old"]
     };
   };
+  let files = Array.from({ length: 23 }, (_, i) => ({ id: `n${i}`, folder: "/share/Music/老歌", from: `${String(i + 1).padStart(2, "0")}.歌曲${i}-周杰伦[320k].mp3`, to: `周杰伦 - 歌曲${i}.mp3` }));
+  let doubtful = [
+    { id: "d1", folder: "/share/Music", from: "未知1.mp3", to: "王菲 - 红豆.mp3", why: "歌手是 AI 猜的，要你看一眼", yes: true },
+    { id: "d2", folder: "/share/Music", from: "录音003.mp3", to: "", why: "不知道歌手" }
+  ];
+  let rounds = [];
+  let naming = null; // what comes when the work is done
+  const renaming = (form) => {
+    const order = form.get("do");
+    const ids = form.getAll("id");
+    let said = "";
+    let job = "";
+    if (naming) [said, naming] = [naming(), null];
+    const take = (picked) => {
+      job = "正在改文件名";
+      naming = () => {
+        files = files.filter((one) => !picked.includes(one));
+        doubtful = doubtful.filter((one) => !picked.includes(one));
+        rounds = [{ id: String(rounds.length + 1), when: "2026-01-02T03:04:05Z", count: picked.length, picked }, ...rounds];
+        return `改好了 ${picked.length} 首的文件名。`;
+      };
+    };
+    if (order === "names-some") take([...files, ...doubtful].filter((one) => ids.includes(one.id)));
+    if (order === "names-all") take(files);
+    if (order === "names-keep") {
+      doubtful = [...files.filter((one) => ids.includes(one.id)).map((one) => ({ ...one, why: "你说过不改", keep: true })), ...doubtful];
+      files = files.filter((one) => !ids.includes(one.id));
+    }
+    if (order === "names-back") {
+      const one = rounds.find((item) => item.id === form.get("round"));
+      job = "正在改回原名";
+      naming = () => {
+        rounds = rounds.filter((item) => item !== one);
+        files = [...one.picked, ...files];
+        return `${one.count} 首改回了原来的文件名。`;
+      };
+    }
+    const chosen = form.get("open") === "true" ? doubtful : files;
+    const at = Number(form.get("offset"));
+    return { busy: { job, done: 0, total: job ? 5 : 0, said }, ready: files.length, open: doubtful.length, fine: 1200, version: "1", list: chosen.slice(at, at + 20), count: chosen.length, rounds: rounds.map(({ picked, ...one }) => one), locked: [] };
+  };
   return (form) => {
     if (/^(copies|bin-)/.test(form.get("do"))) return cleaning(form);
+    if (/^names/.test(form.get("do"))) return renaming(form);
     const path = form.get("path");
     const folder = view.folders.find((item) => item.path === path);
     const user = view.users.find((item) => item.name === form.get("name"));
@@ -299,6 +341,7 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
         if (server.dumb) return subsonic(res, { status: "failed", error: { code: 0, message: "AI 接口出错" } });
         return subsonic(res, { qnapPick: { lists: kind === "mix" ? [list("夜里慢慢听", ids.slice(0, 12)), list("路上提神", ids.slice(12, 24))] : kind === "day" ? [list("今天", ids.slice(0, 12)), list("雪夜慢歌", ids.slice(3, 11))] : [list("AI 选的", ids.slice(-6).reverse())] } });
       }
+      if (method === "qnapMoved" && (tidy || server.moved)) return subsonic(res, { qnapMoved: { songs: Object.fromEntries(all("id").filter((id) => server.moved?.[id]).map((id) => [id, server.moved[id]])) } });
       if (method === "scrobble") return subsonic(res, {});
       if (method === "getScanStatus") return subsonic(res, { scanStatus });
       if (method === "startScan") {

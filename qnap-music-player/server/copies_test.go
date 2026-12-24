@@ -295,7 +295,7 @@ func TestSpareCopiesGoByThemselves(t *testing.T) {
 		t.Errorf("%q", l.asked)
 	}
 	// A second try does not count the plays again.
-	if err := l.handOver(ctx, []move{{"mp3low", "mp3"}}); err != nil || plays() != 1 {
+	if err := l.handOver(ctx, []move{{"mp3low", "mp3"}}, false); err != nil || plays() != 1 {
 		t.Error(err, l.asked)
 	}
 	if err := l.restore(ctx, []string{"ape"}); err != nil {

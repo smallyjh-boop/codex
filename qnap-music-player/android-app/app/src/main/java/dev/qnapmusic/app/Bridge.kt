@@ -92,6 +92,13 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
         app.saved.remove(List(list.length()) { list.getString(it) })
     }
 
+    /** [[id from before, id now], …], after files were renamed on the NAS. */
+    @JavascriptInterface
+    fun moveSaved(pairs: String) {
+        val list = JSONArray(pairs)
+        app.saved.move(List(list.length()) { list.getJSONArray(it).run { getString(0) to getString(1) } })
+    }
+
     @JavascriptInterface
     fun clearSaved() = app.saved.clear()
 

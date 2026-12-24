@@ -59,7 +59,8 @@ type copies struct {
 	nav              *navidrome
 	catalog          *catalog
 	tracks           *tracks
-	changed          func() // the library has to be read again
+	changed          func()                            // the library has to be read again
+	moved            func(ids map[string]string) error // songs have new ids, see rename.go
 
 	probe func(ctx context.Context, path string) (measure, error)
 	play  func(ctx context.Context, path string) (float64, error)
@@ -73,6 +74,7 @@ type copies struct {
 	checked bool
 	same    [][]string // songs whose files are equal byte for byte, the one to keep first
 	bin     []binned
+	names   nameBook
 	auto    string // how the last cleaning by itself ended, and when
 	autoAt  time.Time
 	handed  map[string]bool // listener and song whose plays were counted over; a second try must not add them again
@@ -90,6 +92,8 @@ func newCopies(data string, nav *navidrome, c *catalog, t *tracks) *copies {
 	// The list is written before files are moved; a stop in between leaves some that never were.
 	s.bin = slices.DeleteFunc(s.bin, func(one binned) bool { return !exists(one.To) && exists(one.From) })
 	c.gone = s.gone
+	s.loadNames()
+	c.pins = s.pins
 	return s
 }
 
@@ -436,7 +440,7 @@ func (s *copies) clear(ctx context.Context, list []move, equal bool) error {
 		return errors.New("没有清理：文件变过或找不到了，请重新查一遍。")
 	}
 	// Favourites and playlists first: once a file is gone they no longer show it.
-	if err := s.handOver(ctx, moves); err != nil {
+	if err := s.handOver(ctx, moves, false); err != nil {
 		return fmt.Errorf("收藏和歌单没有转好，文件没有动：%w", err)
 	}
 	s.mu.Lock()
@@ -796,7 +800,9 @@ type liked struct {
 
 const manyPlays = 300 // more are not counted over, one request each would take too long
 
-func (s *copies) handOver(ctx context.Context, moves []move) error {
+// handOver gives the stars, plays and places in playlists of a song to another. With
+// one, both are the same file under two names: the other gets exactly what the first has.
+func (s *copies) handOver(ctx context.Context, moves []move, one bool) error {
 	users, err := s.nav.users()
 	if err != nil {
 		return err
@@ -825,33 +831,47 @@ func (s *copies) handOver(ctx context.Context, moves []move) error {
 			for _, one := range list {
 				known[one.ID] = one
 			}
-			star, plays := url.Values{}, url.Values{}
-			for _, one := range part {
-				old, ok := known[one.drop]
-				kept, both := known[one.into]
+			star, unstar, plays := url.Values{}, url.Values{}, url.Values{}
+			for _, pair := range part {
+				old, ok := known[pair.drop]
+				kept, both := known[pair.into]
 				if !ok || !both {
+					if one && ok { // otherwise this listener may not hear the folder
+						return errors.New("曲库还没有看到新名字")
+					}
 					continue
 				}
-				if old.Starred && !kept.Starred {
-					star.Add("id", one.into)
+				if one && kept.Starred && !old.Starred {
+					unstar.Add("id", pair.into)
 				}
-				if old.Rating > kept.Rating {
-					if err := s.nav.as(listener.Username, "POST", "/rest/setRating", url.Values{"id": {one.into}, "rating": {strconv.Itoa(old.Rating)}}, nil); err != nil {
+				if old.Starred && !kept.Starred {
+					star.Add("id", pair.into)
+				}
+				if old.Rating > kept.Rating || one && old.Rating != kept.Rating {
+					if err := s.nav.as(listener.Username, "POST", "/rest/setRating", url.Values{"id": {pair.into}, "rating": {strconv.Itoa(old.Rating)}}, nil); err != nil {
 						return err
 					}
 					kept.Rating = old.Rating
-					known[one.into] = kept
+					known[pair.into] = kept
 				}
 				played, err := time.Parse(time.RFC3339, old.Played)
 				if err != nil {
 					played = time.Now()
 				}
-				if s.handed[listener.Username+"|"+one.drop] {
+				count := old.Count
+				if one {
+					count = max(0, old.Count-kept.Count)
+				} else if s.handed[listener.Username+"|"+pair.drop] {
 					continue
 				}
-				for range min(old.Count, manyPlays) {
-					plays.Add("id", one.into)
+				for range min(count, manyPlays) {
+					plays.Add("id", pair.into)
 					plays.Add("time", strconv.FormatInt(played.UnixMilli(), 10))
+				}
+			}
+			if len(unstar) > 0 {
+				if err := s.nav.as(listener.Username, "POST", "/rest/unstar", unstar, nil); err != nil {
+					return err
 				}
 			}
 			if len(star) > 0 {
@@ -867,11 +887,24 @@ func (s *copies) handOver(ctx context.Context, moves []move) error {
 				}
 				plays["id"], plays["time"] = plays["id"][n:], plays["time"][n:]
 			}
-			for _, one := range part {
-				s.handed[listener.Username+"|"+one.drop] = true
+			for _, pair := range part {
+				if !one {
+					s.handed[listener.Username+"|"+pair.drop] = true
+				}
 			}
 		}
 	}
+	if err := s.relist(into); err != nil {
+		return err
+	}
+	if one {
+		return nil // see carry
+	}
+	return s.catalog.inherit(moves)
+}
+
+// relist puts other songs in the places of some in all playlists.
+func (s *copies) relist(into map[string]string) error {
 	var lists []struct {
 		ID    string          `json:"id"`
 		Owner string          `json:"ownerName"`
@@ -912,7 +945,7 @@ func (s *copies) handOver(ctx context.Context, moves []move) error {
 			}
 		}
 	}
-	return s.catalog.inherit(moves)
+	return nil
 }
 
 // --- the settings page

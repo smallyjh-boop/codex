@@ -16,6 +16,7 @@ const SHELL = [
   "./home.js",
   "./center.js",
   "./copies.js",
+  "./names.js",
   "./lyrics.js",
   "./eink.js",
   "./eq.js",
