@@ -255,6 +255,11 @@ export class SubsonicClient {
     return (await this.request("qnapWish", { text })).qnapWish;
   }
 
+  // Lets the AI service choose from the songs the rules propose: [{ name, detail, ids }].
+  async pick(params) {
+    return (await this.request("qnapPick", params, true)).qnapPick.lists;
+  }
+
   // Changes the information shown for songs; the files stay as they are.
   async editSongs(ids, values) {
     const SIZE = 150; // keeps the address short enough

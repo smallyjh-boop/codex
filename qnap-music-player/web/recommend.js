@@ -171,6 +171,31 @@ export function daily(taste, seed) {
   return mixed([known, fresh, surprise], random);
 }
 
+// What the AI service may choose today's songs from: first those played often,
+// then new ones that fit, and a few of everything.
+export function proposals(taste, seed, size = 200) {
+  const random = seeded(`${seed}|proposals`);
+  const pool = taste.songs.filter(allowed);
+  const known = draw(pool.filter((song) => taste.liking(song) > 0), (song) => 0.2 + taste.liking(song), Math.round(size * 0.35), random, 4);
+  const used = new Set(known);
+  const fresh = draw(pool.filter((song) => !used.has(song)), (song) => taste.fit(song) ** 2 * 4, Math.round(size * 0.45), random, 4);
+  fresh.forEach((song) => used.add(song));
+  const other = draw(pool.filter((song) => !used.has(song)), () => 1, size - used.size, random, 2);
+  return { songs: [...known, ...fresh, ...other], known: known.length };
+}
+
+// The listener in one line, for the AI service.
+export function portrait(taste, now = new Date()) {
+  const top = (kind, count) => [...taste.weights[kind]].filter(([, w]) => w > 0).sort((a, b) => b[1] - a[1]).slice(0, count).map(([name]) => name);
+  const parts = [
+    `现在是 ${now.getMonth() + 1} 月，星期${"日一二三四五六"[now.getDay()]}，${now.getHours()} 点`,
+    top("artist", 8).length && `爱听的歌手：${top("artist", 8).join("、")}`,
+    top("genre", 4).length && `爱听的风格：${top("genre", 4).join("、")}`,
+    top("decade", 2).length && `爱听的年代：${top("decade", 2).join("、")}`
+  ];
+  return parts.filter(Boolean).join("；");
+}
+
 // The cards on the start page; empty ones are left out.
 export function shelves(taste, seed) {
   const random = seeded(`${seed}|shelves`);

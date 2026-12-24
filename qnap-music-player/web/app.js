@@ -9,7 +9,7 @@ import { createLyrics } from "./lyrics.js";
 import { BANDS, PRESETS, RANGE, WebEqualizer, keepEqualizer, readEqualizer } from "./eq.js";
 import { eink, wipe } from "./eink.js";
 import { Playlists } from "./playlists.js";
-import { history, more, similar } from "./recommend.js";
+import { history } from "./recommend.js";
 import { SavedInBrowser, estimateBytes } from "./saved.js";
 
 const $ = (id) => document.getElementById(id);
@@ -870,7 +870,15 @@ function followListening() {
     if (player.index < player.queue.length - 1 || !library.songs.length) return;
     // After the events of this change, so that the queue is settled.
     setTimeout(() => {
-      if (player.current?.id === id && player.index === player.queue.length - 1) player.add(more(home.taste(), player.queue));
+      if (player.current?.id !== id || player.index !== player.queue.length - 1) return;
+      let end = id;
+      home.goOn([...player.queue], (songs) => {
+        // Not when the listener has started something else meanwhile.
+        if (player.queue[player.queue.length - 1]?.id !== end || player.repeat !== "off" || localStorage.getItem(ENDLESS_KEY) === "off" || !songs.length) return false;
+        player.add(songs);
+        end = player.queue[player.queue.length - 1].id;
+        return true;
+      });
     });
   });
 }
@@ -941,11 +949,15 @@ function bindPlayer() {
   $("player-open").addEventListener("click", () => openPlayer(!playerOpen()));
   $("player-close").addEventListener("click", () => openPlayer(false));
   document.querySelector(".now div").addEventListener("click", () => phone.matches && openPlayer(true));
-  $("similar").addEventListener("click", () => {
+  $("similar").addEventListener("click", async () => {
     const song = library.byId.get(player.current.id);
-    if (!song) return;
+    if (!song || $("similar").disabled) return;
+    $("similar").disabled = true;
+    if (state.picks) toast("正在挑相似的歌…");
+    const list = await home.alike(song);
+    $("similar").disabled = false;
     openPlayer(false);
-    openList({ name: `和《${song.title}》相似`, songs: similar(home.taste(), song) });
+    openList(list);
   });
   $("player-add").addEventListener("click", () => home.addTo([library.byId.get(player.current.id) || player.current]));
   $("dislike").addEventListener("click", () => dislike());
@@ -1035,6 +1047,7 @@ async function loadLibrary({ force = false } = {}) {
     // Once a day everything is read again, for play counts from other devices.
     state.admin = Boolean(server?.admin);
     state.ai = Boolean(server?.ai);
+    state.picks = Boolean(server?.picks);
     showUpgrade(server?.newer);
     showTidy(server?.tidy);
     const stamp = `5|${server?.tidy?.version || ""}|${status.count}|${status.lastScan}|${server?.tracks || 0}|${server?.hidden.length || 0}|${new Date().toDateString()}`;

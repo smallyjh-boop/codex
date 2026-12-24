@@ -138,6 +138,10 @@ function centre() {
       case "ai-set":
         Object.assign(view.ai, { url: form.get("url"), model: form.get("model"), limit: Number(form.get("limit")), hasKey: Boolean(form.get("key")) || view.ai.hasKey });
         break;
+      case "ai-picks-on":
+      case "ai-picks-off":
+        view.ai.picks = form.get("do") === "ai-picks-on";
+        break;
       case "ai-try":
         view.ai.artists -= 30;
         break;
@@ -259,7 +263,7 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
         return subsonic(res, {});
       }
       if (tidy && method === "qnapStatus") {
-        return subsonic(res, { qnapStatus: { admin: true, folders: [], tracks: 0, hidden: [], ai: true, tidy: { ...report, report: { songs: songs.length, named: 3, nameless: 1, doubles: 1 } } } });
+        return subsonic(res, { qnapStatus: { admin: true, folders: [], tracks: 0, hidden: [], ai: true, picks: true, tidy: { ...report, report: { songs: songs.length, named: 3, nameless: 1, doubles: 1 } } } });
       }
       if (tidy && method === "qnapAdmin") {
         return subsonic(res, { qnapAdmin: settings(url.searchParams) });
@@ -277,6 +281,13 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
         return subsonic(res, { lyricsList: { structuredLyrics: one("id") === "song-1" ? [{ lang: "zho", synced: true, line }] : [] } });
       }
       if (tidy && method === "qnapWish") return subsonic(res, { qnapWish: { styles: ["民谣"], languages: [], scenes: [], artists: [], from: 0, to: 0, count: 0 } });
+      if (tidy && method === "qnapPick") {
+        const ids = all("id");
+        const list = (name, pick) => ({ name, detail: `${name}的理由`, ids: pick });
+        const kind = one("kind");
+        if (server.dumb) return subsonic(res, { status: "failed", error: { code: 0, message: "AI 接口出错" } });
+        return subsonic(res, { qnapPick: { lists: kind === "day" ? [list("今天", ids.slice(0, 12)), list("雪夜慢歌", ids.slice(3, 11))] : [list("AI 选的", ids.slice(-6).reverse())] } });
+      }
       if (method === "scrobble") return subsonic(res, {});
       if (method === "getScanStatus") return subsonic(res, { scanStatus });
       if (method === "startScan") {

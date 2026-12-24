@@ -473,6 +473,9 @@ await Promise.all([
     await page.click("#ai-try");
     await page.waitForFunction(() => document.querySelector("#ai-state").textContent.includes("31 位歌手"));
     check("可以先试一批", true);
+    await page.check("#ai-picks");
+    await page.waitForTimeout(200);
+    check("推荐用不用 AI 可以单独选", server.requests.some((r) => r.do === "ai-picks-on") && (await page.isChecked("#ai-picks")));
     await t.menu("upgrade");
     await page.click("#update-check");
     await page.waitForFunction(() => document.querySelector("#update-check").textContent === "现在升级");
@@ -1082,6 +1085,50 @@ await Promise.all([
     await page.click(".more .drop summary");
     await page.click("#similar");
     check("相似歌曲", (await t.text("#active-filters")).includes(now) && !(await t.titles()).includes("推荐歌 13"));
+  }),
+
+  group("AI 推荐", 4199, { mock: { tidy: true, extraSongs: 0 } }, async (t) => {
+    const { page, server } = t;
+    for (let i = 0; i < 60; i += 1) {
+      server.songs.push({
+        ...server.songs[0], id: `r-${i}`, title: `推荐歌 ${i}`, artist: `歌手${i % 12}`, artists: [{ name: `歌手${i % 12}` }], album: `辑${i % 12}`, albumId: `r-album-${i % 12}`,
+        genres: [{ name: "民谣" }], year: 1994, duration: 200, playCount: i % 12 === 1 ? 9 : 0, played: i % 12 === 1 ? "2026-10-01T00:00:00Z" : undefined, created: "2025-01-01T00:00:00Z"
+      });
+    }
+    const picks = (kind) => server.requests.filter((r) => r.method === "qnapPick" && r.kind === kind);
+    const title = (id) => server.songs.find((s) => s.id === id).title;
+    await t.login();
+    await t.view("home");
+    await page.waitForFunction(() => document.querySelector("#today p").textContent === "今天的理由");
+    check("AI 排今日推荐，并说明理由", picks("day").length === 1 && /爱听的歌手：歌手1/.test(picks("day")[0].about), picks("day"));
+    check("AI 的主题歌单也在首页", (await page.locator("#shelves .title b").allTextContents())[0] === "雪夜慢歌");
+    await page.waitForTimeout(400);
+    const shared = [...server.playlists.values()].filter((list) => list.name === "今日推荐");
+    check("AI 选的存到 NAS，不够的按规则补满", shared.length === 1 && shared[0].ids.length >= 40, JSON.stringify(shared));
+    await page.fill("#ask", "像雾一样的民谣");
+    await page.press("#ask", "Enter");
+    await page.waitForFunction(() => document.querySelector("#active-filters").textContent.includes("AI 选的"));
+    check("一句话选歌：AI 从候选里挑并起名", (await t.titles()).length === 6 && picks("wish")[0].text === "像雾一样的民谣");
+    await page.locator("#song-list .title").last().click();
+    await page.waitForFunction(() => Number(document.querySelector("#queue-count")?.textContent.match(/\d+/)?.[0]) === 15);
+    check("放完前先按规则接 3 首，再接 AI 挑的", picks("next").length === 1);
+    const now = await t.text("#player-title");
+    await page.click("#player-open");
+    await page.click(".more .drop summary");
+    await page.click("#similar");
+    await page.waitForFunction(() => document.querySelector("#active-filters").textContent.includes("相似"));
+    check("相似的歌由 AI 挑", (await t.titles())[0] === now && title(picks("like")[0].seed) === now && (await t.titles()).length === 7, await t.titles());
+    server.dumb = true;
+    await page.click("#player-open");
+    await page.click(".more .drop summary");
+    await page.click("#similar");
+    await page.waitForFunction(() => document.querySelectorAll("#song-list .row").length > 8);
+    check("AI 出错时照样按规则推荐", true);
+    await t.view("home");
+    await page.fill("#ask", "像风一样的民谣");
+    await page.press("#ask", "Enter");
+    await page.waitForFunction(() => document.querySelector("#active-filters").textContent.includes("民谣"));
+    check("AI 选不了时，一句话选歌还按条件挑", (await t.titles()).length > 6);
   }),
 
   group("歌单", 4183, { mock: { folders: 2, extraSongs: 5 } }, async (t) => {

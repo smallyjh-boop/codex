@@ -386,8 +386,8 @@
           <div id="ask-list"></div>
           <div class="route-actions"><button id="ask-all" class="button" type="button">这些都对</button></div>
         </div>
-        <h3>AI 归类</h3>
-        <p class="hint">只问规则和网上都定不了的歌手，每位只问一次；还用来听懂“下雨天一个人开车”这样的话。不填也能用，只是少一些分类。</p>
+        <h3>AI</h3>
+        <p class="hint">填了密钥，AI 就来帮忙：整理时，给规则和网上都定不了的歌手归类，把同一位歌手的不同写法合到一起，每位只问一次；听歌时，排今日推荐和主题歌单，按一句话选歌，找相似的歌，接着往下放。不填、用完或连不上，就按规则来。AI 不动文件，也不决定删哪首。</p>
         <p id="ai-state" class="hint"></p>
         <div id="ai-actions" class="route-actions">
           <button id="ai-try" class="button" type="button">先试 30 项</button>
@@ -395,6 +395,7 @@
           <button id="ai-stop" class="button" type="button">停止</button>
           <button id="ai-forget" class="button" type="button">清掉 AI 的分类</button>
         </div>
+        <div id="ai-picks-setting" class="setting" hidden><label class="what" for="ai-picks"><b>推荐和选歌也用 AI</b><small>会把候选歌的歌名、歌手，和你爱听的歌手、风格发给 AI</small></label><input id="ai-picks" type="checkbox" /></div>
         <details id="ai-settings">
           <summary>接口设置</summary>
           <form id="ai-form" class="route-form">
