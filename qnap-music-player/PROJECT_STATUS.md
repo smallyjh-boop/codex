@@ -185,3 +185,9 @@ sound. Not tested on the NAS.
 - `ai.go`: artists under another name are joined (`names` in `ai.json`). `markDoubles` ignores this, so that a guess never moves
   a file.
 - Tested with a pretended model only; how good a real one chooses is not known.
+
+## 0.9.8
+
+- Watch: the player is measured in parts of the screen (`PlayerScreen.place`), after a photo from a 40 mm watch showed it cut
+  off; swipes change the song; the start page is made of tiles. Signs: Material Icons Round (Apache License 2.0).
+- Drawn on the computer for 192, 203 and 225 dp, and the swipes sent to it there; not yet seen on a watch.
