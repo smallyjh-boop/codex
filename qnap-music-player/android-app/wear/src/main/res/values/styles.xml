@@ -5,6 +5,15 @@
     <color name="row">#252922</color>
     <color name="text">#FFFFFF</color>
     <color name="muted">#A9B19F</color>
+    <!-- For the signs in lists; one for each kind of thing. -->
+    <color name="pink">#FF5C7F</color>
+    <color name="blue">#4D9BFF</color>
+    <color name="orange">#FF9838</color>
+    <color name="violet">#A67BFF</color>
+    <color name="teal">#22C3A6</color>
+    <color name="green">#6BBF2A</color>
+    <color name="grey">#808A78</color>
+    <color name="yellow">#F5B21B</color>
     <style name="Theme.QnapMusic" parent="android:style/Theme.DeviceDefault">
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:windowNoTitle">true</item>

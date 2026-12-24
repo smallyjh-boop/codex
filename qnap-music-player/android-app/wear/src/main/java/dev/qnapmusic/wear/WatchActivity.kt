@@ -8,6 +8,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
@@ -90,6 +91,24 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
         super.onDestroy()
     }
 
+    private var leftAt = 0L
+
+    override fun onStop() {
+        super.onStop()
+        leftAt = SystemClock.elapsedRealtime()
+    }
+
+    private fun playing() = app.engine.current != null && app.engine.state().getBoolean("playing")
+
+    // Opened again while music plays: that is what the wrist was raised for.
+    override fun onStart() {
+        super.onStart()
+        if (leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > 60_000 && playing() && screens.lastOrNull() !is PlayerScreen) {
+            while (screens.size > 1) root.removeView(screens.removeLast())
+            openPlayer()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         refresh()
@@ -102,6 +121,7 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
         root.removeAllViews()
         screens.clear()
         open(if (signedIn) home() else welcome())
+        if (signedIn && playing()) openPlayer()
     }
 
     private fun open(screen: Screen) {
@@ -150,37 +170,43 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
 
     // --- screens
 
-    // What people do with a watch comes first: go on, today's songs, favourites,
-    // playlists, and what is saved. The rest is one step away.
+    // What people do with a watch, in this order: see to the song that is playing,
+    // start something without looking for it, take a known list, and only then look
+    // for something. What is set up once is in the settings.
     private fun home() = ListScreen(this) {
         val song = app.engine.current
         val saved = app.saved
         val offline = app.network.active == null
+        val here = Row("已缓存", icon = R.drawable.ic_watch, color = R.color.teal) { openSaved() }
+        val today = Row("今日推荐", icon = R.drawable.ic_today, color = R.color.yellow) { playSoon("今日推荐") { nas.today() } }
+        val likes = Row("收藏", icon = R.drawable.ic_like, color = R.color.pink) {
+            openSongs("收藏") { nas.favourites().also { list -> app.likes = list.mapTo(HashSet()) { it.id } } }
+        }
+        val lists = Row("歌单", icon = R.drawable.ic_lists, color = R.color.blue) { openChoices("歌单", { nas.playlists() }) { nas.playlistSongs(it.id) } }
+        val random = Row("随便听", icon = R.drawable.ic_shuffle, color = R.color.green) { playSoon("随便听") { nas.random() } }
+        val search = Row("搜索", icon = R.drawable.ic_search, color = R.color.orange) { askForText() }
+        val artists = Row("歌手", icon = R.drawable.ic_artist, color = R.color.violet) { openChoices("歌手", { nas.artists() }) { nas.artistSongs(it.id) } }
+        val styles = Row("风格", icon = R.drawable.ic_style, color = R.color.teal) { openChoices("风格", { nas.genres() }) { nas.genreSongs(it.id) } }
         buildList {
-            add(Row("QNAP Music", route(), heading = true))
-            if (song != null) add(Row(song.title, song.artist, R.drawable.ic_play, active = true) { openPlayer() })
-            val count = if (saved.total > 0) "正在缓存 ${saved.done} / ${saved.total}" else "${saved.count} 首"
-            val here = Row("手表里的歌", count, R.drawable.ic_saved, primary = offline && saved.count > 0) { openSaved() }
-            if (offline) add(here)
-            add(Row("今日推荐", "按你的口味挑的", R.drawable.ic_play, primary = !offline) { openSongs("今日推荐") { nas.today() } })
-            add(Row("收藏", icon = R.drawable.ic_like) { openSongs("收藏") { nas.favourites().also { list -> app.likes = list.mapTo(HashSet()) { it.id } } } })
-            add(Row("歌单") { openChoices("歌单", { nas.playlists() }) { nas.playlistSongs(it.id) } })
-            if (!offline) add(here)
-            if (!earphones()) add(Row("连接耳机", "还没连上") { openBluetooth() })
-            add(Row("更多", "搜索、歌手、风格、设置", R.drawable.ic_more) { open(rest()) })
+            add(Row("", if (saved.total > 0) "正在缓存 ${saved.done} / ${saved.total}" else route(), heading = true))
+            if (song != null) add(Row(song.title, song.artist, R.drawable.ic_quality, active = true) { openPlayer() })
+            // Away from the NAS only the songs on the watch play.
+            if (offline) add(Row("手表里的歌", "${saved.count} 首", R.drawable.ic_watch, primary = true) { openSaved() })
+            add(Row("", tiles = listOf(today, likes)))
+            add(Row("", tiles = if (offline) listOf(lists, random) else listOf(lists, here)))
+            add(Row("", tiles = if (offline) listOf(search, artists) else listOf(random, search)))
+            if (!offline) add(Row("", tiles = listOf(artists, styles)))
+            add(Row("设置", "耳机、NAS、音质", R.drawable.ic_settings, R.color.grey) { open(settings()) })
         }
     }
 
-    private fun rest() = ListScreen(this) {
-        listOf(
-            Row("更多", heading = true),
-            Row("搜索", "说歌名或歌手") { askForText() },
-            Row("随机 50 首") { openSongs("随机 50 首") { nas.random() } },
-            Row("歌手") { openChoices("歌手", { nas.artists() }) { nas.artistSongs(it.id) } },
-            Row("风格") { openChoices("风格", { nas.genres() }) { nas.genreSongs(it.id) } },
-            Row("连接耳机") { openBluetooth() },
-            Row("设置") { open(settings()) }
-        )
+    // A mix is not a list to choose from: it plays at once, and the queue shows it.
+    private fun playSoon(title: String, load: () -> List<Song>) = whenLoaded(load) { list ->
+        if (list.isEmpty()) songList(title) { list }
+        else {
+            app.play(list, 0)
+            PlayerScreen(this)
+        }
     }
 
     /** How the watch reaches the NAS now. */
@@ -188,6 +214,19 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
         Network.Place.HOME, Network.Place.AWAY -> "直连 NAS"
         Network.Place.PHONE -> "经手机"
         null -> "没连上 NAS"
+    }
+
+    fun routeIcon() = when (app.network.active) {
+        Network.Place.HOME, Network.Place.AWAY -> R.drawable.ic_nas
+        Network.Place.PHONE -> R.drawable.ic_phone
+        null -> R.drawable.ic_offline
+    }
+
+    /** Swiping left in a list: to the player, unless there is none or it is already below. */
+    fun forward(): Boolean {
+        if (app.engine.current == null || screens.any { it is PlayerScreen }) return false
+        openPlayer()
+        return true
     }
 
     private fun earphones() = getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
@@ -224,27 +263,32 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
         val song = engine.current
         val saved = app.saved
         buildList {
-            add(Row("更多", heading = true))
-            add(Row("播放列表", "${engine.queue.size} 首") { openQueue() })
+            add(Row(song?.title ?: "正在播放", heading = true))
+            add(Row("播放列表", "${engine.queue.size} 首", R.drawable.ic_lists, R.color.blue) { openQueue() })
             val mode = when (engine.repeat) { "all" -> "列表循环"; "one" -> "单曲循环"; else -> "放完停止" }
-            add(Row(mode, "点一下切换") {
+            val sign = when (engine.repeat) { "all" -> R.drawable.ic_repeat; "one" -> R.drawable.ic_repeat_one; else -> R.drawable.ic_once }
+            add(Row(mode, "点一下切换", sign, R.color.violet) {
                 engine.setRepeat(when (engine.repeat) { "off" -> "all"; "all" -> "one"; else -> "off" })
                 refresh()
             })
             if (song != null) {
-                if (saved.has(song.id)) add(Row("从手表删除", icon = R.drawable.ic_saved) { saved.remove(listOf(song.id)) })
-                else add(Row("缓存这首", if (saved.total > 0) "正在缓存 ${saved.done} / ${saved.total}" else "", R.drawable.ic_saved) {
+                if (saved.has(song.id)) add(Row("从手表删除", "", R.drawable.ic_delete, R.color.pink) { saved.remove(listOf(song.id)) })
+                else add(Row("缓存这首", if (saved.total > 0) "正在缓存 ${saved.done} / ${saved.total}" else "", R.drawable.ic_save, R.color.teal) {
                     saved.save(listOf(song), app.rate)
                 })
             }
-            add(Row("连接耳机") { openBluetooth() })
         }
     })
 
     private fun openQueue() {
         val songs = app.engine.queue
         val screen = ListScreen(this) {
-            listOf(Row("播放列表", "${songs.size} 首", heading = true)) + songs.mapIndexed { i, song ->
+            val saved = app.saved
+            val missing = songs.filter { !saved.has(it.id) }
+            val save = if (missing.isEmpty() || saved.total > 0) emptyList() else listOf(
+                Row("全部缓存到手表", "${missing.size} 首", R.drawable.ic_save, R.color.teal) { saved.save(missing, app.rate) }
+            )
+            listOf(Row("播放列表", "${songs.size} 首", heading = true)) + save + songs.mapIndexed { i, song ->
                 Row(song.title, song.artist, active = app.engine.current?.id == song.id) {
                     app.engine.playAt(i, true, 0)
                     back()
@@ -253,7 +297,8 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
             }
         }
         open(screen)
-        screen.reveal(songs.indexOfFirst { it.id == app.engine.current?.id } + 1)
+        val above = screen.count - songs.size
+        screen.reveal(songs.indexOfFirst { it.id == app.engine.current?.id } + above)
     }
 
     private fun openPlayer() = open(PlayerScreen(this))
@@ -277,16 +322,16 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
                 return@buildList
             }
             add(Row("播放全部", icon = R.drawable.ic_play, primary = true) { play(list) })
-            add(Row("随机播放") { play(list.shuffled()) })
+            add(Row("随机播放", "", R.drawable.ic_shuffle, R.color.green) { play(list.shuffled()) })
             if (saved.total > 0) {
-                add(Row("正在缓存 ${saved.done} / ${saved.total}", "点一下停止", R.drawable.ic_saved) { saved.stop() })
+                add(Row("正在缓存 ${saved.done} / ${saved.total}", "点一下停止", R.drawable.ic_stop, R.color.pink) { saved.stop() })
             } else if (missing.isNotEmpty()) {
-                add(Row("缓存到手表", "${missing.size} 首", R.drawable.ic_saved) { saved.save(missing, app.rate) })
+                add(Row("缓存到手表", "${missing.size} 首", R.drawable.ic_save, R.color.teal) { saved.save(missing, app.rate) })
             }
             list.forEachIndexed { i, song ->
                 val here = saved.has(song.id)
                 add(Row(
-                    song.title, song.artist, if (here) R.drawable.ic_saved else 0,
+                    song.title, song.artist, if (here) R.drawable.ic_saved else 0, R.color.teal,
                     active = app.engine.current?.id == song.id,
                     hold = {
                         if (here) saved.remove(listOf(song.id)) else saved.save(listOf(song), app.rate)
@@ -345,20 +390,21 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
     private fun settings() = ListScreen(this) {
         listOf(
             Row("设置", heading = true),
-            Row("音质 ${app.rate}k", "点一下切换") {
-                app.rate = when (app.rate) { 128 -> 192; 192 -> 320; else -> 128 }
-                refresh()
-            },
-            Row(route(), "点一下重新连接") {
+            Row("耳机", if (earphones()) "已连接" else "还没连上", R.drawable.ic_headphones, R.color.blue) { openBluetooth() },
+            Row("连接 NAS", route(), routeIcon(), R.color.green) {
                 worker.execute {
                     app.network.recheck()
                     runOnUiThread(::refresh)
                 }
             },
-            Row("删除手表里的歌", "${app.saved.count} 首 · ${app.saved.bytes / 1_000_000} MB") {
+            Row("音质 ${app.rate}k", "点一下切换", R.drawable.ic_quality, R.color.orange) {
+                app.rate = when (app.rate) { 128 -> 192; 192 -> 320; else -> 128 }
+                refresh()
+            },
+            Row("删除手表里的歌", "${app.saved.count} 首 · ${app.saved.bytes / 1_000_000} MB", R.drawable.ic_delete, R.color.pink) {
                 confirm("删除手表里的 ${app.saved.count} 首歌？\nNAS 上的还在。") { app.saved.clear() }
             },
-            Row("退出登录", app.account.user) {
+            Row("退出登录", app.account.user, R.drawable.ic_logout, R.color.grey) {
                 confirm("退出登录，并删除手表里的歌？") {
                     app.signOut()
                     refresh()
@@ -370,11 +416,11 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
     private fun confirm(question: String, action: () -> Unit) = open(ListScreen(this) {
         listOf(
             Row(question, heading = true),
-            Row("确定", primary = true) {
+            Row("确定", icon = R.drawable.ic_ok, primary = true) {
                 back()
                 action()
             },
-            Row("取消") { back() }
+            Row("取消", icon = R.drawable.ic_cancel) { back() }
         )
     })
 
@@ -383,7 +429,7 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
     private fun welcome() = ListScreen(this) {
         listOf(
             Row("QNAP Music", "在手机的 QNAP Music 里登录，这里会自动登录。", heading = true),
-            Row("和手机一样登录", primary = true) {
+            Row("和手机一样登录", icon = R.drawable.ic_phone, primary = true) {
                 toast("正在问手机…")
                 worker.execute {
                     app.likePhone()
@@ -393,7 +439,7 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
                     }
                 }
             },
-            Row("在手表上登录") { open(login()) }
+            Row("在手表上登录", icon = R.drawable.ic_keyboard) { open(login()) }
         )
     }
 
