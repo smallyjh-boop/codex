@@ -640,7 +640,7 @@ dialog { padding: 22px; border: 0; border-radius: 20px; box-shadow: 0 20px 60px 
 .eink input[type="range"]:not(#seek)::-webkit-slider-thumb { background: #000; }
 .eink input[type="range"]:not(#seek) { background: linear-gradient(#000, #000) center / 100% 2px no-repeat; }
 .eink .button.primary, .eink [aria-pressed="true"].button, .eink .tabs [aria-pressed="true"], .eink .views [aria-current], .eink .views [aria-pressed="true"], .eink #eq [aria-pressed="true"], .eink .sorts [aria-pressed="true"], .eink .sort-bar > [aria-pressed="true"], .eink .sort-bar .chosen, .eink .sort-more [aria-pressed="true"] { color: #fff; background: #000; }
-.eink button:disabled { opacity: 1; text-decoration: line-through; }
+.eink button:disabled { opacity: 1; color: #888; border-color: #aaa; border-style: dashed; }
 .eink .song { border-bottom: 1px solid #000; }
 .eink .row.current .title b { font-weight: 700; text-decoration: underline; }
 .eink .scroll { scrollbar-width: none; }
