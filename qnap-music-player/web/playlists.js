@@ -5,6 +5,8 @@ import { cache, compact } from "./library.js";
 
 export const TODAY = "今日推荐"; // made by this app; also what the watch plays
 const MARK = "qnap-music ";
+const MIX = `${MARK}mix `; // then the week and the name, see mixes.js
+const KEPT = "来自“为你整理”"; // was changed by hand, so it stays as it is
 
 export class Playlists extends EventTarget {
   constructor() {
@@ -14,7 +16,22 @@ export class Playlists extends EventTarget {
 
   // "今日推荐" has its own place on the start page.
   get own() {
-    return this.all.filter((list) => !this.isToday(list));
+    return this.all.filter((list) => !this.isToday(list) && !this.isMix(list));
+  }
+
+  // Made for the listener every week. One that was given another name is their own.
+  get mixes() {
+    return this.all.filter((list) => this.isMix(list)).sort((a, b) => a.comment.localeCompare(b.comment));
+  }
+
+  isMix(list) {
+    const { comment = "" } = list;
+    return comment.startsWith(MIX) && comment.slice(MIX.length + 13) === list.name;
+  }
+
+  // Changed by hand: from now on it is not replaced any more.
+  async keep(list) {
+    if (this.isMix(list)) await this.client.changePlaylist(list.id, { comment: KEPT });
   }
 
   isToday(list) {
@@ -88,6 +105,7 @@ export class Playlists extends EventTarget {
     const known = new Set(list.songs.map((song) => song.id));
     const fresh = songs.filter((song) => !known.has(song.id));
     if (fresh.length) await this.client.addToPlaylist(list.id, fresh.map((song) => song.id));
+    await this.keep(list);
     await this.reload(list.id);
     return fresh.length;
   }
@@ -96,10 +114,12 @@ export class Playlists extends EventTarget {
     const fresh = await this.reload(list.id); // positions must be those on the NAS now
     const positions = fresh.songs.flatMap((song, i) => (ids.has(song.id) ? [i] : []));
     await this.client.takeFromPlaylist(list.id, positions);
+    await this.keep(list);
     return this.reload(list.id);
   }
 
   async rename(list, name) {
+    await this.keep(list);
     await this.client.changePlaylist(list.id, { name });
     await this.reload(list.id);
   }
@@ -129,5 +149,29 @@ export class Playlists extends EventTarget {
     await this.client.changePlaylist(id, { comment: MARK + date });
     await this.reload(id);
     return songs;
+  }
+  // Makes this week's playlists unless another device did; again: replaces them.
+  async mix(week, choose, again = false) {
+    const done = () => this.mixes.some((list) => list.comment.startsWith(MIX + week));
+    if (!again && done()) return false;
+    const { client } = this;
+    const lists = await choose();
+    if (!lists.length || client !== this.client) return false;
+    await this.refresh();
+    if (client !== this.client || (!again && done())) return false;
+    const old = this.mixes;
+    for (const [i, { name, songs }] of lists.entries()) {
+      const id = await client.createPlaylist(name, songs.map((song) => song.id), old[i]?.id);
+      // Replacing the songs keeps the old name.
+      await client.changePlaylist(id, { name, comment: `${MIX}${week} ${i} ${name}` });
+    }
+    for (const list of old.slice(lists.length)) await client.deletePlaylist(list.id);
+    await this.refresh();
+    return true;
+  }
+
+  async unmix() {
+    for (const list of this.mixes) await this.client.deletePlaylist(list.id);
+    await this.refresh();
   }
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"maps"
 	"math"
 	"path/filepath"
 	"regexp"
@@ -56,6 +57,7 @@ type facts struct {
 	Cover    bool     `json:"cover,omitempty"`  // there is one on the internet
 	Online   string   `json:"online,omitempty"` // where the information comes from
 	Scenes   []string `json:"scenes,omitempty"`
+	Guess    bool     `json:"guess,omitempty"` // the artist is what the model thinks
 }
 
 // edit holds what the owner set by hand; it always wins.
@@ -190,6 +192,7 @@ type draft struct {
 	dir    string
 	good   bool // the artist comes from the tag
 	reason bool // something was cleaned
+	guess  bool // the artist is the model's guess
 }
 
 type side struct{ left, right int }
@@ -214,6 +217,7 @@ type learned struct {
 	aiArtists, aiSongs map[string]aiFact
 	aiNames            map[string]string // key of a name -> how this artist is usually called
 	apart              map[string]bool   // pairs that are not the same song, see pairOf
+	same               map[string]bool   // pairs that are, says the model
 }
 
 func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]facts, report) {
@@ -318,8 +322,8 @@ func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]f
 		d := &drafts[i]
 		at := -1
 		if one := more.online[d.song.ID]; one.State == isSure && one.Fix {
-			d.fact.Title, d.fact.Artists, d.parts = one.Title, one.Artists, nil
-		} else if one := more.aiSongs[d.song.ID]; one.Artist != "" && len(d.parts) == 2 {
+			d.fact.Title, d.fact.Artists, d.parts, d.guess = one.Title, one.Artists, nil, one.Guess
+		} else if one := more.aiSongs[d.song.ID]; one.Artist != "" && !one.Guess && len(d.parts) == 2 {
 			for i := range d.parts {
 				if keyOf(d.parts[i]) == keyOf(one.Artist) {
 					d.fact.Title, d.fact.Artists, d.parts = d.parts[1-i], persons(d.parts[i]), nil
@@ -358,7 +362,14 @@ func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]f
 		if at >= 0 && utf8.RuneCountInString(d.parts[at]) <= 40 {
 			d.fact.Artists = persons(d.parts[at])
 		}
-		if len(d.fact.Artists) > 0 && !d.good {
+		// What no rule and no website could tell.
+		if one := more.aiSongs[d.song.ID]; one.Guess && one.Artist != "" && len(d.fact.Artists) == 0 {
+			d.fact.Artists, d.guess = persons(one.Artist), true
+			if one.Title != "" {
+				d.fact.Title = one.Title
+			}
+		}
+		if len(d.fact.Artists) > 0 && !d.good && !d.guess {
 			result.Named++
 			note(d.fact.Artists)
 		}
@@ -434,8 +445,9 @@ func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]f
 		}
 		applyNames(&d.fact, change)
 		if change.Artist != "" {
-			d.own = d.fact.Artists
+			d.own, d.guess = d.fact.Artists, false
 		}
+		d.fact.Guess = d.guess
 		classify(d, habit)
 		if web.State == isSure || web.State == isNear {
 			if d.fact.Style == "" && d.fact.Kind == "" {
@@ -482,7 +494,7 @@ func tidyAll(songs []rawSong, edits map[string]edit, more learned) (map[string]f
 		}
 		d.fact.Scenes = scenesOf(d.fact, d.song.Path, guess.Scenes)
 	}
-	markDoubles(drafts, more.apart)
+	markDoubles(drafts, more.apart, more.same)
 	for i := range drafts {
 		d := &drafts[i]
 		if d.reason {
@@ -689,19 +701,30 @@ func (s rawSong) told() int {
 	return yes(s.Artist != "") + yes(s.Album != "") + yes(s.Genre != "") + yes(s.Year > 0)
 }
 
-// better sorts copies of a song: lossless first, then the higher bit rate, then
+// video: what it takes in bits is mostly the picture.
+func (s rawSong) video() bool {
+	return strings.Contains(" mp4 mkv mov avi webm mpg mpeg wmv flv ", " "+strings.ToLower(s.Suffix)+" ")
+}
+
+// better sorts copies of a song: lossless first, then sound before video, then the higher bit rate, then
 // the one with more in its tags.
 func better(x, y rawSong) int {
-	return cmp.Or(yes(y.lossless())-yes(x.lossless()), cmp.Compare(y.BitRate, x.BitRate), y.told()-x.told(), cmp.Compare(x.ID, y.ID))
+	return cmp.Or(yes(y.lossless())-yes(x.lossless()), yes(x.video())-yes(y.video()), cmp.Compare(y.BitRate, x.BitRate), y.told()-x.told(), cmp.Compare(x.ID, y.ID))
 }
 
 // markDoubles keeps the best lossless and the best compressed copy of each
 // song: same title, artist and length. Nothing happens to the files.
-func markDoubles(drafts []draft, apart map[string]bool) {
+func markDoubles(drafts []draft, apart, same map[string]bool) {
 	groups := map[string][]*draft{}
+	placed := map[string]string{} // song -> its group
 	for i := range drafts {
 		d := &drafts[i]
-		if len(d.fact.Artists) == 0 || d.song.off || d.song.Duration < 30 || keyOf(d.fact.Title) == "" {
+		if d.song.off || d.song.Duration < 30 || keyOf(d.fact.Title) == "" {
+			continue
+		}
+		if len(d.fact.Artists) == 0 || d.guess { // alone, unless the model compared it with another
+			placed[d.song.ID] = d.song.ID
+			groups[d.song.ID] = append(groups[d.song.ID], d)
 			continue
 		}
 		// Which names mean the same artist may be the model's guess, and doubles can
@@ -710,6 +733,19 @@ func markDoubles(drafts []draft, apart map[string]bool) {
 		sort.Strings(names)
 		key := strings.ToLower(spaces.ReplaceAllString(simple.Replace(d.fact.Title), "")) + "|" + keyOf(strings.Join(names, "")) + "|" + d.fact.Kind
 		groups[key] = append(groups[key], d)
+		placed[d.song.ID] = key
+	}
+	for _, pair := range slices.Sorted(maps.Keys(same)) {
+		a, b, _ := strings.Cut(pair, "|")
+		one, two := placed[a], placed[b]
+		if !same[pair] || apart[pair] || one == "" || two == "" || one == two {
+			continue
+		}
+		for _, d := range groups[two] {
+			placed[d.song.ID] = one
+		}
+		groups[one] = append(groups[one], groups[two]...)
+		delete(groups, two)
 	}
 	for _, group := range groups {
 		if len(group) < 2 {
@@ -718,6 +754,14 @@ func markDoubles(drafts []draft, apart map[string]bool) {
 		sort.SliceStable(group, func(a, b int) bool {
 			return better(group[a].song, group[b].song) < 0
 		})
+		// A song without an artist gets the one of its copy.
+		if at := slices.IndexFunc(group, func(d *draft) bool { return len(d.fact.Artists) > 0 && !d.guess }); at >= 0 {
+			for _, d := range group {
+				if len(d.fact.Artists) == 0 || d.guess {
+					d.fact.Title, d.fact.Artists, d.fact.Guess = group[at].fact.Title, group[at].fact.Artists, true
+				}
+			}
+		}
 		for i, d := range group {
 			for _, better := range group[:i] {
 				if better.fact.Double || math.Abs(better.song.Duration-d.song.Duration) > 3 || apart[pairOf(better.song.ID, d.song.ID)] {

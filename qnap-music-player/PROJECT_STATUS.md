@@ -208,3 +208,15 @@ sound. Not tested on the NAS.
 - Tried on an Android 8.1 emulator (Chrome 69): lossless plays, a refused notification (`am crash`) no longer stops it, a
   crash in native code (`kill -SEGV`) is explained. Not tried on the e-reader.
 - Without Google services the Wearable library put up a notification of its own; `WatchLink` now asks first.
+
+## 0.9.11
+
+- Songs page: “全部” folds the panel (`.app.whole`). Choices of one category add up, another category starts anew; `state.stack`
+  brings back the narrowing.
+- Clearing copies is on unless `manualClean` is set. `ai.doubtful` proposes pairs, the answers are in `ai.json` (`same`) and join
+  groups in `markDoubles`. An artist the model guessed (`facts.Guess`) never decides about copies.
+- `ai.again` asks again for what was missing or wrong, `faults` judges lists of songs. The limit went from 2 to 10 million tokens
+  a month, also where the old default was stored.
+- `web/mixes.js`: weekly playlists, marked in their comment (`qnap-music mix <monday> <number> <name>`); `qnapMix` switches them.
+- Tested with a pretended model only; how good a real one answers is not known.
+- Next, once the owner has agreed: pages of their own for artists and albums.

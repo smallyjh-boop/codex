@@ -221,6 +221,9 @@ const isLossless = (song) => {
   return Boolean(suffix && LOSSLESS.includes(` ${suffix} `)) || (suffix === "m4a" && song.bitRate >= 500);
 };
 
+const VIDEO = " mp4 mkv mov avi webm mpg mpeg wmv flv "; // what it takes in bits is mostly the picture
+const isVideo = (song) => VIDEO.includes(` ${song.suffix.toLowerCase()} `);
+
 const sameSong = (title, artists, kind) =>
   `${simple(title).replace(/\s+/g, "").toLowerCase()}|${keyOf([...artists].sort().join(""))}|${kind}`;
 
@@ -237,7 +240,7 @@ export function markCopies(songs) {
   }
   for (const group of groups.values()) {
     if (group.length < 2) continue;
-    group.sort((a, b) => isLossless(b) - isLossless(a) || b.bitRate - a.bitRate || (b.told || 0) - (a.told || 0) || (a.id < b.id ? -1 : 1));
+    group.sort((a, b) => isLossless(b) - isLossless(a) || isVideo(a) - isVideo(b) || b.bitRate - a.bitRate || (b.told || 0) - (a.told || 0) || (a.id < b.id ? -1 : 1));
     group.forEach((song, i) => {
       for (const better of group.slice(0, i)) {
         if (better.double || Math.abs(better.duration - song.duration) > 3) continue;

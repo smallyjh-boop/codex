@@ -74,11 +74,12 @@ function centre() {
     users: [{ name: "demo", admin: true }, { name: "mama", admin: false }],
     backups: [{ name: "2026-01-02_030405", size: 12_000_000 }],
     devices: [{ name: "x", client: "QnapMusicWeb", userName: "demo", lastSeen: "2026-01-02T03:04:05Z" }],
+    bin: [{ host: "/share/Music/重复歌曲回收", count: 3, size: 12_000_000 }],
     online: {
       on: true, busy: true, done: 120, total: 3000, found: 100, near: 4, ask: 1, none: 16,
       sources: [{ key: "qq", name: "QQ 音乐", official: false, on: true, rests: "" }, { key: "itunes", name: "iTunes", official: true, on: true, rests: "" }]
     },
-    ai: { url: "", model: "", hasKey: false, limit: 2000, auto: false, busy: false, problem: "", tokens: 0, requests: 0, artists: 61, songs: 4, batches: 3, estimate: 7500, done: 0 },
+    ai: { url: "", model: "", hasKey: false, limit: 10000, retry: 2, pairs: 12, press: 3, auto: false, busy: false, problem: "", tokens: 0, requests: 0, artists: 61, songs: 4, batches: 3, estimate: 7500, done: 0 },
     update: { auto: true, next: "", notes: "", checked: "", problem: "", bad: "" },
     system: { version: "0.6.0", free: 5e11, total: 2e12, started: "2026-01-02T03:04:05Z", messages: ["一条记录"] }
   };
@@ -89,7 +90,7 @@ function centre() {
     ...Array.from({ length: 21 }, (_, i) => ({ title: `歌${i}`, artist: "某人", copies: [copy(`c${i}`, "mp3", 320, false), copy(`d${i}`, "mp3", 128, true, i ? "" : "整轨里的歌")] }))
   ];
   let same = 0;
-  let auto = false;
+  let auto = true;
   let bin = [];
   let work = null;
   const cleaning = (form) => {
@@ -109,7 +110,8 @@ function centre() {
     if (order === "copies-apart") groups = groups.filter((one) => one.copies[0].id !== ids[0]);
     if (order === "bin-restore") bin = ids.length ? bin.filter((one) => !ids.includes(one.id)) : [];
     if (order === "bin-empty") bin = [];
-    if (order.startsWith("copies-auto-")) auto = order === "copies-auto-on";
+    if (order === "copies-auto-now") busy = start("正在清理", "移走了 1 首。");
+    else if (order?.startsWith("copies-auto-")) auto = order === "copies-auto-on";
     const at = Number(form.get("offset"));
     const list = form.get("bin") === "true" ? bin : groups;
     return {
@@ -136,7 +138,10 @@ function centre() {
         view.online.sources.find((item) => item.key === form.get("name")).on = form.get("do") === "source-on";
         break;
       case "ai-set":
-        Object.assign(view.ai, { url: form.get("url"), model: form.get("model"), limit: Number(form.get("limit")), hasKey: Boolean(form.get("key")) || view.ai.hasKey });
+        Object.assign(view.ai, { url: form.get("url"), model: form.get("model"), hasKey: Boolean(form.get("key")) || view.ai.hasKey });
+        break;
+      case "ai-limit":
+        Object.assign(view.ai, { limit: Number(form.get("limit")), retry: Number(form.get("retry")) });
         break;
       case "ai-picks-on":
       case "ai-picks-off":
@@ -263,7 +268,7 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
         return subsonic(res, {});
       }
       if (tidy && method === "qnapStatus") {
-        return subsonic(res, { qnapStatus: { admin: true, folders: [], tracks: 0, hidden: [], ai: true, picks: true, tidy: { ...report, report: { songs: songs.length, named: 3, nameless: 1, doubles: 1 } } } });
+        return subsonic(res, { qnapStatus: { admin: true, folders: [], tracks: 0, hidden: [], ai: true, picks: true, mixes: server.mixes, tidy: { ...report, report: { songs: songs.length, named: 3, nameless: 1, doubles: 1 } } } });
       }
       if (tidy && method === "qnapAdmin") {
         return subsonic(res, { qnapAdmin: settings(url.searchParams) });
@@ -280,13 +285,17 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
         const line = Array.from({ length: 30 }, (_, i) => ({ start: i * 250, value: `第 ${i + 1} 句` }));
         return subsonic(res, { lyricsList: { structuredLyrics: one("id") === "song-1" ? [{ lang: "zho", synced: true, line }] : [] } });
       }
+      if (tidy && method === "qnapMix") {
+        server.mixes = one("on") === "true";
+        return subsonic(res, {});
+      }
       if (tidy && method === "qnapWish") return subsonic(res, { qnapWish: { styles: ["民谣"], languages: [], scenes: [], artists: [], from: 0, to: 0, count: 0 } });
       if (tidy && method === "qnapPick") {
         const ids = all("id");
         const list = (name, pick) => ({ name, detail: `${name}的理由`, ids: pick });
         const kind = one("kind");
         if (server.dumb) return subsonic(res, { status: "failed", error: { code: 0, message: "AI 接口出错" } });
-        return subsonic(res, { qnapPick: { lists: kind === "day" ? [list("今天", ids.slice(0, 12)), list("雪夜慢歌", ids.slice(3, 11))] : [list("AI 选的", ids.slice(-6).reverse())] } });
+        return subsonic(res, { qnapPick: { lists: kind === "mix" ? [list("夜里慢慢听", ids.slice(0, 12)), list("路上提神", ids.slice(12, 24))] : kind === "day" ? [list("今天", ids.slice(0, 12)), list("雪夜慢歌", ids.slice(3, 11))] : [list("AI 选的", ids.slice(-6).reverse())] } });
       }
       if (method === "scrobble") return subsonic(res, {});
       if (method === "getScanStatus") return subsonic(res, { scanStatus });
@@ -361,6 +370,7 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
   });
   server.streamRequests = [];
   server.requests = [];
+  server.mixes = true;
   server.starred = starred;
   server.playlists = playlists;
   server.songs = songs;

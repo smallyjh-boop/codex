@@ -105,7 +105,7 @@ func (s *server) overview(asker string, admin bool) (map[string]any, error) {
 			entry := map[string]any{"name": item.Name, "host": item.Host, "path": item.Path, "off": item.Off, "fixed": item.Fixed, "id": 0, "songs": 0}
 			for _, known := range libraries {
 				if known.Path == item.Path {
-					entry["id"], entry["songs"], entry["name"] = known.ID, known.Songs, known.Name
+					entry["id"], entry["songs"], entry["name"] = known.ID, max(known.Songs, s.catalog.count(item)), known.Name
 				}
 			}
 			list = append(list, entry)
@@ -128,6 +128,7 @@ func (s *server) overview(asker string, admin bool) (map[string]any, error) {
 		free, total := freeSpace(s.nav.data)
 		view["folders"], view["users"], view["backups"] = list, people, backups(s.nav.data)
 		view["online"], view["ai"], view["update"] = s.online.summary(), s.ai.summary(), s.updates.summary(!settings.UpdateManual)
+		view["bin"] = s.copies.binView()
 		view["share"], view["scanHours"] = hostName(), settings.ScanHours
 		view["system"] = map[string]any{"version": version, "free": free, "total": total, "started": started.UTC().Format(time.RFC3339), "messages": recent.all()}
 	}
@@ -250,7 +251,9 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request) {
 		case isUpdate(order):
 			err = s.updates.order(r.Context(), order, s.nav)
 		case strings.HasPrefix(order, "ai-"):
-			err = s.ai.order(r.Context(), order, form)
+			if err = s.ai.order(r.Context(), order, form); err == nil && order == "ai-limit" {
+				go s.ai.goOn(s.ctx) // it may have stopped at the old limit
+			}
 		default:
 			err = errors.New("请求不对。")
 		}

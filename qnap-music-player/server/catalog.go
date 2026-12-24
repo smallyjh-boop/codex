@@ -137,20 +137,37 @@ func (c *catalog) refresh() {
 	}
 }
 
+// count says how many songs of a folder are listed: Navidrome's own number can lag behind.
+func (c *catalog) count(item folder) int {
+	found, songs := c.current()
+	other := filepath.Join(c.nav.data, "tracks", item.key()) + "/"
+	count := 0
+	for _, song := range songs {
+		if path := song.full(); !found[song.ID].Off && (strings.HasPrefix(path, item.Path+"/") || strings.HasPrefix(path, other)) {
+			count++
+		}
+	}
+	return count
+}
+
+// apart are the pairs the owner called different songs.
+func (c *catalog) apart() map[string]bool {
+	c.nav.mu.Lock()
+	defer c.nav.mu.Unlock()
+	list := map[string]bool{}
+	for _, pair := range c.nav.choices.Apart {
+		list[pair] = true
+	}
+	return list
+}
+
 // compute needs the lock.
 func (c *catalog) compute() error {
 	var more learned
 	if c.more != nil {
 		more = c.more()
 	}
-	c.nav.mu.Lock()
-	for _, pair := range c.nav.choices.Apart {
-		if more.apart == nil {
-			more.apart = map[string]bool{}
-		}
-		more.apart[pair] = true
-	}
-	c.nav.mu.Unlock()
+	more.apart = c.apart()
 	var off []string
 	for _, item := range c.nav.folderList() {
 		if item.Off {
@@ -409,6 +426,9 @@ func put(song map[string]any, fact facts) {
 	}
 	if fact.Twin {
 		extra["twin"] = true
+	}
+	if fact.Guess {
+		extra["guess"] = true
 	}
 	if fact.Off {
 		extra["off"] = true

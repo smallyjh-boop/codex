@@ -215,9 +215,10 @@ func TestClearingByItself(t *testing.T) {
 		return copiesOf(t, []rawSong{x, y}, map[string]string{"x": "sound", "y": "sound"})
 	}
 	l := twice()
-	if l.wanted() || l.view(url.Values{})["auto"] != false {
-		t.Error("on without being asked")
+	if !l.wanted() || l.view(url.Values{})["auto"] != true {
+		t.Error("not on by itself")
 	}
+	l.order(ctx, "copies-auto-off", nil)
 	if err := l.automatic(ctx); err == nil || !l.has("deep/x.mp3") {
 		t.Error("cleared while switched off", err)
 	}
@@ -307,5 +308,20 @@ func TestSpareCopiesGoByThemselves(t *testing.T) {
 	// Switching off stops the work.
 	if l.order(ctx, "copies-auto-off", nil); l.automatic(ctx) == nil {
 		t.Error("went on")
+	}
+}
+
+// The video of a song is no spare copy of its sound, and never the better one.
+func TestVideosStay(t *testing.T) {
+	ctx := context.Background()
+	l := copiesOf(t, []rawSong{song("mp4", "MV/a.mp4", 1200), song("mp3", "b.mp3", 192), song("low", "c.mp3", 128)}, map[string]string{"mp4": "1", "mp3": "22", "low": "333"})
+	if err := l.automatic(ctx); err != nil || !l.has("MV/a.mp4") || !l.has("b.mp3") || l.has("c.mp3") {
+		t.Error(err, l.auto)
+	}
+	if n := l.catalog.count(l.nav.folderList()[0]); n != 2 {
+		t.Error("songs in the folder:", n)
+	}
+	if bin := l.binView(); len(bin) != 1 || bin[0]["count"] != 1 || bin[0]["host"] != "/share/Music/"+binName {
+		t.Error(bin)
 	}
 }

@@ -26,7 +26,7 @@ import (
 // touches music files, and only when the administrator asks: it moves them into a
 // folder of their own below the music folder, can put them back, and deletes them
 // for good only when told to empty that folder. Spare copies can also be moved
-// there once a day, see follow; that is off unless switched on.
+// there once a day, see follow, unless that is switched off.
 
 const binName = "重复歌曲回收"
 
@@ -178,7 +178,7 @@ func (s *copies) groups(one bool) []group {
 			continue
 		}
 		for _, song := range g.songs {
-			if fact := found[song.ID]; (fact.Double || one && fact.Twin) && fixed(song) == "" {
+			if fact := found[song.ID]; (fact.Double || one && fact.Twin) && fixed(song) == "" && !(song.video() && slices.ContainsFunc(g.songs, func(other rawSong) bool { return !other.video() })) {
 				g.drop[song.ID] = true
 				g.spare += song.Size
 			}
@@ -627,14 +627,14 @@ func (s *copies) empty(ctx context.Context) error {
 	return err
 }
 
-// --- once a day, if switched on
+// --- once a day, unless switched off
 
 const autoJob = "正在自动清理"
 
 func (s *copies) wanted() bool {
 	s.nav.mu.Lock()
 	defer s.nav.mu.Unlock()
-	return s.nav.choices.AutoClean
+	return !s.nav.choices.ManualClean
 }
 
 // follow clears spare copies once a day while nobody listens.
@@ -732,7 +732,7 @@ func (s *copies) careful() func(drop, into rawSong) bool {
 }
 
 // spare lists the copies next to a better one of the same sort: of every song the
-// best lossless and the best compressed file stay.
+// best lossless and the best compressed file stay, and a video next to the sound.
 func (s *copies) spare() []move {
 	found, songs := s.catalog.current()
 	byID := make(map[string]rawSong, len(songs))
@@ -744,7 +744,7 @@ func (s *copies) spare() []move {
 	for _, song := range songs {
 		fact := found[song.ID]
 		into, known := byID[fact.Better]
-		if fact.Double && known && fixed(song) == "" && may(song, into) {
+		if fact.Double && known && fixed(song) == "" && may(song, into) && !(song.video() && !into.video()) {
 			list = append(list, move{song.ID, into.ID})
 		}
 	}
@@ -1008,7 +1008,7 @@ func (s *copies) order(ctx context.Context, order string, form url.Values) error
 		return s.start(ctx, "正在清理", func(ctx context.Context) error { return s.clear(ctx, list, true) })
 	case "copies-auto-on", "copies-auto-off":
 		on := order == "copies-auto-on"
-		if err := s.nav.choose(func(c *choices) error { c.AutoClean = on; return nil }); err != nil {
+		if err := s.nav.choose(func(c *choices) error { c.ManualClean = !on; return nil }); err != nil {
 			return err
 		}
 		s.mu.Lock()
@@ -1017,6 +1017,11 @@ func (s *copies) order(ctx context.Context, order string, form url.Values) error
 			s.halt()
 		}
 		return nil
+	case "copies-auto-now":
+		if !s.wanted() {
+			return errors.New("先打开自动清理。")
+		}
+		return s.start(ctx, autoJob, s.automatic)
 	case "copies-clear":
 		list, err := s.plan(ids)
 		if err != nil {
@@ -1107,6 +1112,26 @@ func (s *copies) view(form url.Values) map[string]any {
 	view["list"], view["count"], view["drop"], view["dropSize"] = list, len(groups), drop, spare
 	view["locked"] = s.locked()
 	return view
+}
+
+// binView shows the bins next to the music folders they are in.
+func (s *copies) binView() []map[string]any {
+	s.mu.Lock()
+	bin := slices.Clone(s.bin)
+	s.mu.Unlock()
+	list := []map[string]any{}
+	for _, item := range s.nav.folderList() {
+		count, size := 0, int64(0)
+		for _, one := range bin {
+			if strings.HasPrefix(one.To, filepath.Join(item.Path, binName)+"/") {
+				count, size = count+1, size+one.Size
+			}
+		}
+		if count > 0 {
+			list = append(list, map[string]any{"host": item.Host + "/" + binName, "count": count, "size": size})
+		}
+	}
+	return list
 }
 
 // hostPath is the address as the NAS shows it.

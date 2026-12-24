@@ -256,6 +256,11 @@ export class SubsonicClient {
   }
 
   // Lets the AI service choose from the songs the rules propose: [{ name, detail, ids }].
+  // Whether playlists are made for this account every week.
+  mix(on) {
+    return this.request("qnapMix", { on });
+  }
+
   async pick(params) {
     return (await this.request("qnapPick", params, true)).qnapPick.lists;
   }

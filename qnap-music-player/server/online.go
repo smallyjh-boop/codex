@@ -39,12 +39,14 @@ type found struct {
 	State string `json:"state"`
 	Key   string `json:"key"` // what was asked
 	candidate
-	Fix  bool `json:"fix,omitempty"`  // title and artist come from there
-	Part bool `json:"part,omitempty"` // a source was out of reach for long
+	Fix bool `json:"fix,omitempty"` // title and artist come from there
+	// The model took the likeliest without being certain.
+	Guess bool `json:"guess,omitempty"`
+	Part  bool `json:"part,omitempty"` // a source was out of reach for long
 	// For isOpen: who else it could be, the likeliest first, and whether the
 	// model has been asked.
 	Choices []candidate `json:"choices,omitempty"`
-	Asked   bool        `json:"asked,omitempty"`
+	Asked   bool        `json:"weighed,omitempty"`
 	At      int64       `json:"at"`
 }
 
@@ -55,6 +57,9 @@ type online struct {
 	catalog   *catalog
 	wake      chan struct{}
 	judge     func() bool // the model is there to decide
+	// Other ways to write a title and an artist nobody knows, from the model.
+	respell func(ctx context.Context, q question) []question
+	clever  func() bool // there is a model to ask that
 
 	mu     sync.Mutex
 	list   map[string]found
@@ -476,7 +481,8 @@ func (o *online) open() map[string]found {
 	return list
 }
 
-// pick stores what the model said: the number of a choice, or 0.
+// pick stores what the model said: the number of a choice, or 0; below zero it is
+// only the likeliest one.
 func (o *online) pick(picks map[string]int) {
 	o.mu.Lock()
 	for id, number := range picks {
@@ -485,6 +491,9 @@ func (o *online) pick(picks map[string]int) {
 			continue
 		}
 		one.Asked = true
+		if number < 0 {
+			number, one.Guess = -number, true
+		}
 		if number > 0 && number <= len(one.Choices) {
 			one.State, one.Fix, one.candidate, one.Choices = isSure, true, one.Choices[number-1], nil
 		}
@@ -500,7 +509,7 @@ func (o *online) decide(ids []string, yes bool) error {
 	for _, id := range ids {
 		if one, ok := o.list[id]; ok {
 			if one.State = isWrong; yes {
-				one.State, one.Fix = isSure, true
+				one.State, one.Fix, one.Guess = isSure, true, false
 			}
 			one.At = time.Now().Unix()
 			o.list[id] = one
@@ -700,15 +709,24 @@ func (s *server) lyrics(w http.ResponseWriter, r *http.Request) bool {
 
 var nameOnly = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
+const nobody = "-" // in place of lyrics: not even the model could help to find them
+
 // words gets the lyrics once and keeps them; an empty file means nobody has them.
 func (o *online) words(ctx context.Context, id string) string {
 	if !nameOnly.MatchString(id) {
 		return ""
 	}
+	helped := o.respell != nil && o.clever()
 	path := filepath.Join(o.dir, "lyrics", id+".lrc")
+	tried := false // without the model
 	if raw, err := os.ReadFile(path); err == nil {
-		if info, err := os.Stat(path); len(raw) > 0 || err == nil && time.Since(info.ModTime()) < again {
+		if len(raw) > len(nobody) {
 			return string(raw)
+		}
+		if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) < again {
+			if tried = len(raw) == 0; !tried || !helped {
+				return ""
+			}
 		}
 	}
 	facts, songs := o.catalog.current()
@@ -716,23 +734,60 @@ func (o *online) words(ctx context.Context, id string) string {
 	if at < 0 || facts[id].Kind != "" || o.paused() {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	q := ask(songs[at], facts[id])
 	o.mu.Lock()
 	one, known := o.list[id]
 	o.mu.Unlock()
 	complete := true
-	if !known || one.State == isNone || one.State == isWrong {
-		if got, err := o.lookup(ctx, q); err != nil {
-			complete = false
-			one = got
-		} else if one = got; !known {
-			got.Key = q.key()
-			o.set(id, got)
+	text := ""
+	if !tried {
+		if !known || one.State == isNone || one.State == isWrong {
+			if got, err := o.lookup(ctx, q); err != nil {
+				complete = false
+				one = got
+			} else if one = got; !known {
+				got.Key = q.key()
+				o.set(id, got)
+			}
+		}
+		var whole bool
+		text, whole = o.wordsOf(ctx, q, one)
+		complete = complete && whole
+	}
+	// The name may be wrong. The model never writes lyrics, it only says what to look for.
+	if text == "" && helped && complete {
+		others := o.respell(ctx, q)
+		if others == nil {
+			helped = false // it did not answer: another time
+		}
+		for _, other := range others {
+			got, err := o.lookup(ctx, other)
+			var whole bool
+			text, whole = o.wordsOf(ctx, other, got)
+			complete = complete && whole && err == nil
+			if text != "" {
+				break
+			}
 		}
 	}
-	text := ""
+	if text != "" || complete {
+		kept := text
+		if kept == "" && helped {
+			kept = nobody
+		}
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		if err := os.WriteFile(path, []byte(kept), 0o644); err != nil {
+			log.Print("歌词存不了：", err)
+		}
+	}
+	return text
+}
+
+// wordsOf asks where the song was found, then lrclib; false: somebody could not be asked.
+func (o *online) wordsOf(ctx context.Context, q question, one found) (text string, complete bool) {
+	complete = true
 	if one.State == isSure || one.State == isNear && one.Seconds > 0 && one.Seconds-q.seconds < 12 && q.seconds-one.Seconds < 12 {
 		for _, from := range sourceList {
 			if from.Key != one.Source || from.lyrics == nil {
@@ -757,13 +812,7 @@ func (o *online) words(ctx context.Context, id string) string {
 			complete = false
 		}
 	}
-	if text != "" || complete {
-		os.MkdirAll(filepath.Dir(path), 0o755)
-		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-			log.Print("歌词存不了：", err)
-		}
-	}
-	return text
+	return text, complete
 }
 
 // answers from the settings; form holds what was pressed.

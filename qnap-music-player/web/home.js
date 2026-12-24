@@ -2,6 +2,7 @@
 // songs; showing, selecting and playing them is the song list's job (app.js).
 
 import { isLocal } from "./local.js";
+import { makeMixes, weekOf } from "./mixes.js";
 import { TODAY } from "./playlists.js";
 import { PER_LIST, Taste, allowed, daily, fromWish, fromWords, more, portrait, proposals, shelves, similar } from "./recommend.js";
 
@@ -51,7 +52,7 @@ export function createHome({ state, library, playlists, ui }) {
   // Lets it choose from songs that the rules found; [] when it cannot.
   async function choose(kind, songs, { wait = 60, ...params } = {}) {
     const { client } = state;
-    songs = songs.filter((song) => !isLocal(song.id)).slice(0, 200);
+    songs = songs.filter((song) => !isLocal(song.id)).slice(0, kind === "mix" ? 300 : 200);
     if (!state.picks || songs.length < 10) return [];
     let timer;
     try {
@@ -147,6 +148,46 @@ export function createHome({ state, library, playlists, ui }) {
     renderHome();
   }
 
+  // --- playlists of what they love, once a week
+
+  const MIXED = "qmp.mixed"; // the week this device last did it, so deleted ones stay away
+  let mixing = false;
+  async function mix(again = false) {
+    if (!state.mixes || state.client?.alone || mixing || !library.stamp) return false;
+    const week = weekOf();
+    const key = `${week}|${state.client.username}`;
+    if (!again && localStorage.getItem(MIXED) === key) return false;
+    mixing = true;
+    renderLists();
+    try {
+      const made = await playlists.mix(week, () => makeMixes(currentTaste(), (songs) => choose("mix", songs.filter((song) => !isLocal(song.id)), { wait: 150 })), again);
+      if (made || playlists.mixes.length) localStorage.setItem(MIXED, key);
+      return made;
+    } finally {
+      mixing = false;
+      renderLists();
+    }
+  }
+
+  $("mixes-on").addEventListener("change", async ({ target }) => {
+    const on = target.checked;
+    const worked = await run(async () => {
+      await state.client.mix(on);
+      state.mixes = on;
+      if (!on) await playlists.unmix();
+    }, on ? "" : "已关掉，自动整理的歌单已撤走。");
+    if (!worked) target.checked = Boolean(state.mixes);
+    renderLists();
+    if (worked && on) await again();
+  });
+  const again = () =>
+    run(async () => {
+      ui.toast(state.picks ? "正在让 AI 整理，要一会儿。" : "正在整理…");
+      const made = await mix(true);
+      ui.toast(made ? "整理好了" : "收藏或常听的歌还不到 20 首，先多听听。");
+    });
+  $("mixes-again").addEventListener("click", again);
+
   $("home-view").addEventListener("click", (event) => {
     const action = event.target.closest("[data-act]")?.dataset.act;
     if (!action) return;
@@ -208,8 +249,18 @@ export function createHome({ state, library, playlists, ui }) {
         </article>`
       )
       .join("");
+    const mixes = playlists.mixes;
+    $("mixes-part").hidden = state.mixes === undefined || Boolean(state.client?.alone);
+    $("mixes-on").checked = Boolean(state.mixes);
+    $("mixes-again").hidden = !state.mixes;
+    $("mixes-again").disabled = mixing;
+    $("mixes-again").textContent = mixing ? "正在整理…" : "重新整理";
     $("lists-empty").hidden = lists.length > 0;
-    $("lists").innerHTML = lists
+    $("mixes").innerHTML = rows(mixes);
+    $("lists").innerHTML = rows(lists);
+  }
+  const rows = (lists) =>
+    lists
       .map((list, i) => {
         const minutes = Math.round(list.songs.reduce((sum, song) => sum + song.duration, 0) / 60);
         return `<article class="list-row" data-i="${i}">
@@ -220,7 +271,6 @@ export function createHome({ state, library, playlists, ui }) {
         </article>`;
       })
       .join("");
-  }
 
   $("fixed-lists").addEventListener("click", (event) => {
     const action = event.target.closest("[data-act]")?.dataset.act;
@@ -232,9 +282,9 @@ export function createHome({ state, library, playlists, ui }) {
     else ui.open(list);
   });
 
-  $("lists").addEventListener("click", (event) => {
+  for (const kind of ["lists", "mixes"]) $(kind).addEventListener("click", (event) => {
     const action = event.target.closest("[data-act]")?.dataset.act;
-    const list = playlists.own[event.target.closest("[data-i]")?.dataset.i];
+    const list = playlists[kind === "lists" ? "own" : "mixes"][event.target.closest("[data-i]")?.dataset.i];
     if (!action || !list) return;
     if (action === "play" && list.songs.length) ui.play({ ...list, playlist: list });
     if (action === "open") ui.open({ ...list, playlist: list });
@@ -272,7 +322,7 @@ export function createHome({ state, library, playlists, ui }) {
     if (!name) return;
     const { list, songs } = editing;
     $("name-dialog").close();
-    if (list) await run(() => playlists.rename(list, name), "已改名");
+    if (list) await run(() => playlists.rename(list, name), playlists.isMix(list) ? "已改名，以后不再自动更换" : "已改名");
     else await run(() => playlists.create(name, songs), songs.length ? `已存成歌单“${name}”，${number(songs.length)} 首` : "歌单已建好");
   });
   $("name-cancel").addEventListener("click", () => $("name-dialog").close());
@@ -338,6 +388,7 @@ export function createHome({ state, library, playlists, ui }) {
     alike,
     goOn,
     shareToday,
+    mix,
     addTo,
     saveAs: (name, songs) => editName(null, songs, name),
     run

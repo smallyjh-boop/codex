@@ -39,11 +39,12 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
   function render() {
     const admin = Boolean(view?.admin);
     document.querySelector('[data-tab="password"]').hidden = !ours;
-    for (const one of document.querySelectorAll("#menu [data-admin]")) one.hidden = !admin || (one.dataset.tab === "info" && !view.online);
+    for (const one of document.querySelectorAll("#menu [data-admin]")) one.hidden = !admin || (["info", "ai"].includes(one.dataset.tab) && !view.online);
     if (!admin) return;
     const { online: found, update: news } = view;
     say("folders", `${view.folders.filter((folder) => !folder.off).length} 个`);
     say("info", found?.ask ? `${number(found.ask)} 首等你确认` : found?.busy ? "正在核对" : "");
+    say("ai", !view.ai?.url ? "没接" : view.ai.busy ? "正在处理" : "已接上");
     say("people", `${view.users.length} 个`);
     say("upgrade", news?.next ? `有新版 ${news.next}` : view.system.version);
     say("backup", when(view.backups[0]?.name.replace(/_(\d\d)(\d\d).*/, "T$1:$2")));
@@ -56,6 +57,9 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
           button("rename", folder.path, "改名") + button(folder.off ? "on" : "off", folder.path, folder.off ? "启用" : "停用") + (folder.fixed ? "" : button("remove-folder", folder.path, "移除"))
         )
       )
+      .join("");
+    $("folder-bin").innerHTML = (view.bin || [])
+      .map((one) => row("重复歌曲回收", `${one.host} · 自动清出来的 ${number(one.count)} 个，占 ${size(one.size)} · 不算进曲库`, button("bin", "", "查看")))
       .join("");
     $("scan-hours").value = String(view.scanHours);
 
@@ -104,11 +108,14 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     $("ai-kind").value = [...$("ai-kind").options].some((option) => option.value === ai.url) ? ai.url : "";
     $("ai-url").value = ai.url;
     $("ai-model").value = ai.model;
-    $("ai-limit").value = ai.limit / 10;
+    if (!$("ai-tune").contains(document.activeElement)) {
+      $("ai-limit").value = ai.limit / 10;
+      $("ai-retry").value = String(ai.retry ?? 2);
+    }
     $("ai-key").value = "";
     $("ai-key").placeholder = ai.hasKey ? "已填，不改就空着" : "";
     const set = Boolean(ai.url && ai.model);
-    const left = ai.artists + ai.songs + (ai.names || 0);
+    const left = ai.artists + ai.songs + (ai.names || 0) + (ai.pairs || 0) + (ai.press || 0);
     $("ai-picks").checked = Boolean(ai.picks);
     $("ai-picks-setting").hidden = !set;
     state.picks = set && Boolean(ai.picks);
@@ -118,11 +125,19 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     $("ai-forget").hidden = ai.busy || !ai.done;
     $("ai-state").textContent = [
       left
-        ? `还有 ${number(ai.artists)} 位歌手、${number(ai.songs)} 首没有歌手的歌定不了风格${ai.names ? `，${number(ai.names)} 个歌手名没核对` : ""}，大约要 ${number(Math.ceil(ai.estimate / 10_000))} 万 token`
-        : "没有要问 AI 的歌",
+        ? `还要问 AI：${[
+            ai.pairs && `${number(ai.pairs)} 对疑似重复`,
+            ai.songs && `${number(ai.songs)} 首不知道歌手的歌`,
+            ai.names && `${number(ai.names)} 个歌手名`,
+            ai.artists && `${number(ai.artists)} 位歌手的风格`,
+            ai.press && `${number(ai.press)} 首定不了风格的歌`
+          ]
+            .filter(Boolean)
+            .join("、")}，大约要 ${number(Math.ceil(ai.estimate / 10_000))} 万 token`
+        : "没有要问 AI 的了",
       set && `这个月用了 ${(ai.tokens / 10_000).toFixed(1)} 万，上限 ${number(ai.limit / 10)} 万`,
-      ai.busy && "正在归类",
-      online.busy && left && "网上还没核对完，等核对完再归类更省钱",
+      ai.busy && "正在处理",
+      online.busy && left && "网上还没核对完，等核对完再问更省钱",
       ai.problem && (ai.busy ? ai.problem : `上次停在：${ai.problem}`)
     ]
       .filter(Boolean)
@@ -207,6 +222,10 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
 
   const acts = {
     cancel: () => render(),
+    bin() {
+      show("clean");
+      copies.showBin();
+    },
     rename(path, pressed) {
       const { name } = view.folders.find((folder) => folder.path === path);
       ask(pressed, `<label>目录名<input type="text" value="${escapeHtml(name)}" maxlength="40" required /></label>`, async (form) => {
@@ -321,7 +340,7 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     event.preventDefault(); // Esc goes one step back first
     show(START);
   });
-  for (const id of ["folder-list", "account-list", "backup-list"]) {
+  for (const id of ["folder-list", "folder-bin", "account-list", "backup-list"]) {
     $(id).addEventListener("click", (event) => {
       const pressed = event.target.closest("[data-act]");
       if (pressed && !busy) acts[pressed.dataset.act](pressed.dataset.value, pressed);
@@ -338,7 +357,12 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
 
   $("ai-kind").addEventListener("change", () => ($("ai-url").value = $("ai-kind").value));
   const saveAI = (done) =>
-    change("ai-set", { url: $("ai-url").value.trim(), key: $("ai-key").value, model: $("ai-model").value.trim(), limit: Math.round(Number($("ai-limit").value) * 10) }, done);
+    change("ai-set", { url: $("ai-url").value.trim(), key: $("ai-key").value, model: $("ai-model").value.trim() }, done);
+  $("ai-tune").addEventListener("submit", (event) => {
+    event.preventDefault();
+    document.activeElement?.blur();
+    change("ai-limit", { limit: Math.round(Number($("ai-limit").value) * 10), retry: $("ai-retry").value }, "已改好");
+  });
   $("ai-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!(await saveAI())) return;
@@ -365,7 +389,7 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
   $("ai-forget").addEventListener("click", async () => {
     if (!sure($("ai-forget"), "确定清掉")) return;
     if (await change("ai-forget", {}, "已清掉")) reload();
-    $("ai-forget").textContent = "清掉 AI 的分类";
+    $("ai-forget").textContent = "清掉 AI 的结果";
     delete $("ai-forget").dataset.sure;
   });
 

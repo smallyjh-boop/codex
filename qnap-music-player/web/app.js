@@ -18,6 +18,7 @@ const QUALITY_KEY = "qmp.quality";
 const VOLUME_KEY = "qmp.volume";
 const AUTOPLAY_KEY = "qmp.autoplay";
 const VIEW_KEY = "qmp.view";
+const STACK_KEY = "qmp.stack";
 const ENDLESS_KEY = "qmp.endless";
 const SAVE_QUALITY_KEY = "qmp.saveQuality";
 const BIG_SAVE = 2e9; // bytes; more than this needs a second tap
@@ -51,7 +52,7 @@ const state = {
   admin: false,
   view: [], // songs currently listed
   picking: false, // choosing several songs; nothing is selected otherwise
-  facetPicking: false,
+  stack: localStorage.getItem(STACK_KEY) === "1", // choices of several categories narrow each other
   listPage: 0,
   pageSize: Number(localStorage.getItem("qmp.page-size")) || 100,
   selected: new Set(), // song ids; survives filter changes
@@ -360,9 +361,12 @@ function renderFacets({ keepScroll = true } = {}) {
     button.classList.toggle("picked", picked > 0);
     button.setAttribute("aria-pressed", String(name === state.facet && (!phone.matches || panelOpen())));
   });
-  $("show-all").setAttribute("aria-pressed", String(phone.matches && !filtered() && !panelOpen()));
+  // “全部” is a choice like the others: every song, and no panel beside them.
+  $("app-view").classList.toggle("whole", !state.facet);
+  $("show-all").setAttribute("aria-pressed", String(!filtered() && (phone.matches ? !panelOpen() : !state.facet)));
+  $("facet-stack").setAttribute("aria-pressed", String(state.stack));
   $("only-saved").setAttribute("aria-pressed", String(Boolean(state.filters.saved)));
-  if (phone.matches && !panelOpen()) return; // drawn when opened
+  if (!state.facet || (phone.matches && !panelOpen())) return; // drawn when opened
   const sorts = state.facet === "sorts";
   $("facet-panel").classList.toggle("sorting", sorts);
   $("sorts").hidden = !sorts;
@@ -374,7 +378,7 @@ function renderFacets({ keepScroll = true } = {}) {
     return;
   }
   const query = $("facet-search").value.trim().toLowerCase();
-  let entries = library.facet(state.facet, state.filters);
+  let entries = library.facet(state.facet, around());
   if (query) {
     entries = entries.filter((entry) => `${entry.label}\n${entry.detail}`.toLowerCase().includes(query));
   }
@@ -392,12 +396,15 @@ function renderFacets({ keepScroll = true } = {}) {
   facetList.show(entries, { keepScroll });
 }
 
+// What a choice is counted in: without stacking it starts anew, whatever is chosen now.
+const around = () => (state.stack ? state.filters : { ...state.filters, ...Object.fromEntries(FACETS.map((name) => [name, new Set()])) });
+
 const wide = new Set(); // categories shown with all their choices
 function renderSorts() {
   const { filters } = state;
   const any = filters.list || filters.saved || filters.text.trim();
   $("sorts").innerHTML = SORTS.map((name) => {
-    const entries = library.facet(name, filters).filter((entry) => entry.value || (name !== "year" && name !== "scene"));
+    const entries = library.facet(name, around()).filter((entry) => entry.value || (name !== "year" && name !== "scene"));
     entries.sort((a, b) => !a.value - !b.value); // "未分类" last
     if (entries.length < 2 && !filters[name].size) return "";
     const shown = wide.has(name) ? entries : entries.filter((entry, i) => i < 13 || filters[name].has(entry.value));
@@ -422,6 +429,9 @@ function openPanel(open) {
 
 function chooseFacet(name, value, { add = false } = {}) {
   const chosen = state.filters[name];
+  // Several of one category add up to more songs. Another category starts anew,
+  // unless the listener wants to narrow things down.
+  if (!state.stack) for (const other of FACETS) if (other !== name) state.filters[other].clear();
   const only = chosen.size === 1 && chosen.has(value);
   if (add) {
     if (chosen.has(value)) chosen.delete(value);
@@ -547,6 +557,7 @@ async function syncPlaylists() {
   try {
     await playlists.refresh();
     await home.shareToday();
+    await home.mix();
   } catch (error) {
     if (!unreachable(error)) toast(errorMessage(error));
   }
@@ -1048,6 +1059,7 @@ async function loadLibrary({ force = false } = {}) {
     state.admin = Boolean(server?.admin);
     state.ai = Boolean(server?.ai);
     state.picks = Boolean(server?.picks);
+    state.mixes = server?.mixes;
     showUpgrade(server?.newer);
     showTidy(server?.tidy);
     const stamp = `5|${server?.tidy?.version || ""}|${status.count}|${status.lastScan}|${server?.tracks || 0}|${server?.hidden.length || 0}|${new Date().toDateString()}`;
@@ -1587,8 +1599,16 @@ function bindFacets() {
     closeList();
     state.filters = emptyFilters();
     $("search").value = "";
+    state.letter = "";
+    state.facet = "";
     if (panelOpen()) openPanel(false);
     refreshView();
+  });
+  $("facet-stack").addEventListener("click", () => {
+    state.stack = !state.stack;
+    localStorage.setItem(STACK_KEY, state.stack ? "1" : "");
+    toast(state.stack ? "几类条件要同时满足，越选越少。" : "换一类就重新选。");
+    renderFacets();
   });
   $("letters").addEventListener("click", (event) => {
     const { letter } = event.target.closest("button")?.dataset || {};
@@ -1604,14 +1624,9 @@ function bindFacets() {
     } else if (facet === "kind" && value === "歌曲" && !state.filters.text.trim()) {
       state.filters.kind.clear();
       refreshView();
-    } else if (facet) chooseFacet(facet, value, { add: state.facetPicking || event.ctrlKey || event.metaKey });
+    } else if (facet) chooseFacet(facet, value, { add: true });
   });
   $("facet-search").addEventListener("input", () => renderFacets({ keepScroll: false }));
-  $("facet-multi").addEventListener("click", () => {
-    state.facetPicking = !state.facetPicking;
-    $("facet-panel").classList.toggle("picking", state.facetPicking);
-    $("facet-multi").setAttribute("aria-pressed", String(state.facetPicking));
-  });
   $("facet-done").addEventListener("click", () => openPanel(false));
   $("scrim").addEventListener("click", () => openPanel(false));
   phone.addEventListener("change", () => openPanel(false));
@@ -1619,7 +1634,7 @@ function bindFacets() {
     const action = event.target.closest("[data-act]")?.dataset.act;
     const entry = facetList.items[event.target.closest("[data-i]")?.dataset.i];
     if (!action || !entry) return;
-    const add = state.facetPicking || event.ctrlKey || event.metaKey;
+    const add = action === "tick" || event.ctrlKey || event.metaKey;
     chooseFacet(state.facet, entry.value, { add });
     // One tap on a name is the whole job on a phone.
     if (!add && phone.matches) openPanel(false);
