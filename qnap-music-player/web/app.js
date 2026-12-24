@@ -1803,7 +1803,7 @@ function bindInstalled() {
   if (stopped) {
     player.wary = true;
     $("stopped-text").textContent = stopped;
-    $("stopped-dialog").showModal();
+    if (!phoneApp.told()) $("stopped-dialog").showModal();
   }
   $("volume").hidden = Boolean(phoneApp); // the phone's own volume keys
 

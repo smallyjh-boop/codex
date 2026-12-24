@@ -198,3 +198,13 @@ sound. Not tested on the NAS.
 - Watch: `Sound` (volume, outputs) and `SoundScreen`. For an output that is not the system's own choice the app sets
   ExoPlayer's preferred device and its own volume, because the system's volume belongs to the system's choice.
 - Tried with pretended earphones on the computer; not yet on a watch.
+
+## 0.9.10
+
+- The owner's e-reader is a Moaan (MAS_EPD101_L61M101, 2 GB, a changed Android 8.1). It still stops; the cause is a guess: up to
+  Android 9 the system stops an app whose notification its own status bar cannot draw. `Crashes.survive` catches that.
+- After a stop an old system stays in `Crashes.bare`: no service or notification, MP3 from the NAS, the page drawn without the
+  graphics chip. The reason comes on a native screen before the page, with the app's own lines of the system log.
+- Tried on an Android 8.1 emulator (Chrome 69): lossless plays, a refused notification (`am crash`) no longer stops it, a
+  crash in native code (`kill -SEGV`) is explained. Not tried on the e-reader.
+- Without Google services the Wearable library put up a notification of its own; `WatchLink` now asks first.

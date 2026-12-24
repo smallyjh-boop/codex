@@ -1,5 +1,7 @@
 package dev.qnapmusic.app
 
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailabilityLight
 import com.google.android.gms.wearable.Asset
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.PutDataMapRequest
@@ -11,8 +13,14 @@ import com.google.android.gms.wearable.Wearable
  * only when both apps have the same package name and signature.
  */
 class WatchLink(private val app: MusicApp) {
+    // Asking anyway makes the library complain with a notification, on every
+    // e-reader without Google services.
+    private val possible get() = runCatching {
+        GoogleApiAvailabilityLight.getInstance().isGooglePlayServicesAvailable(app) == ConnectionResult.SUCCESS
+    }.getOrDefault(false)
+
     fun sendAccount() {
-        if (!app.account.signedIn) return
+        if (!app.account.signedIn || !possible) return
         val request = PutDataMapRequest.create("/music/account").apply {
             dataMap.putString("home", app.network.address(Network.Place.HOME))
             dataMap.putString("away", app.network.address(Network.Place.AWAY))
@@ -20,12 +28,12 @@ class WatchLink(private val app: MusicApp) {
             dataMap.putString("token", app.account.token)
             dataMap.putString("salt", app.account.salt)
         }
-        // Fails on phones without Google services; those have no watch to talk to.
         runCatching { Wearable.getDataClient(app).putDataItem(request.asPutDataRequest().setUrgent()) }
     }
 
     /** [done] gets "sent", "missing" (no watch with the app) or "failed". */
     fun sendSongs(songs: String, done: (String) -> Unit) {
+        if (!possible) return done("missing")
         runCatching {
             Wearable.getCapabilityClient(app).getCapability("qnap_music_watch", CapabilityClient.FILTER_ALL)
                 .addOnFailureListener { done("missing") }

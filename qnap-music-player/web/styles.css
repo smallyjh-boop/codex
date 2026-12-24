@@ -71,7 +71,7 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 .button svg { width: 16px; height: 16px; }
 .button:not(.primary):hover:enabled { background: var(--hover); }
 .button.primary { border-color: var(--accent); color: var(--on-accent); background: var(--accent); }
-.button.primary:hover:enabled { filter: brightness(1.08); }
+.button.primary:hover:enabled { opacity: 0.92; }
 
 .icon { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 6px; }
 .icon:hover { background: var(--hover); }
@@ -277,7 +277,7 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 .controls, .extras { display: flex; align-items: center; gap: 4px; }
 .extras { justify-content: flex-end; gap: 12px; }
 .play { width: 46px; height: 46px; border-radius: 50%; color: var(--on-accent); background: var(--accent); }
-.play:hover { background: var(--accent); filter: brightness(1.08); }
+.play:hover { background: var(--accent); }
 .play svg { width: 24px; height: 24px; }
 #repeat i { display: none; position: absolute; font: 700 9px/1 system-ui; }
 #repeat.one i { display: block; }
