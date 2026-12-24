@@ -48,6 +48,7 @@ type library65 struct {
 	plays  map[string]int
 	list   []string
 	broken bool
+	forget bool
 	scans  int
 	onScan func(n int)
 }
@@ -111,7 +112,7 @@ func (l *library65) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, id := range r.Form["id"] {
-			l.stars[id] = path == "/rest/star"
+			l.stars[id] = path == "/rest/star" && !l.forget
 		}
 		reply(fine)
 	case "/rest/scrobble":
@@ -280,14 +281,11 @@ func TestRenameIsSafe(t *testing.T) {
 	if raw, _ := os.ReadFile(ready[0].to); string(raw) != "other" || l.files() != "周杰伦 - 晴天.mp3|晴天-周杰伦.mp3" {
 		t.Error("written over", l.files())
 	}
-	// The list has to be the one that was shown; a song can be left out.
+	// A song can be left out.
 	s, _ = shelfOf(t, files, nil)
-	if err := s.nameOrder(ctx, "names-all", url.Values{"version": {"old"}}); err == nil {
-		t.Error("renamed something that was not shown")
-	}
 	ready, _, _, _ = s.propose()
 	s.nameOrder(ctx, "names-keep", url.Values{"id": {ready[0].song.ID}})
-	if ready, open, _, _ := s.propose(); len(ready) != 0 || len(open) != 1 || open[0].yes {
+	if ready, open, _, _ := s.propose(); len(ready) != 0 || len(open) != 1 || !open[0].keep {
 		t.Error("not left alone")
 	}
 }

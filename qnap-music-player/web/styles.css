@@ -152,7 +152,9 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 .search svg { position: absolute; top: 9px; left: 10px; width: 18px; height: 18px; color: var(--muted); }
 .search input { width: 100%; padding-left: 36px; background: var(--panel); }
 .top .search { margin-right: auto; }
-.offline { grid-area: offline; flex-wrap: wrap; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--picked); }
+.bars { grid-area: offline; }
+#names-find { width: 100%; margin: 10px 0; }
+.offline { flex-wrap: wrap; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--picked); }
 .offline span { flex: 1 1 160px; }
 .saving { display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .saving span { flex: 1; }

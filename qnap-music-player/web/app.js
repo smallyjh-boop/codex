@@ -1439,11 +1439,25 @@ function showUpgrade(newest) {
   $("app-state").textContent = (news ? `有新版 ${newest}` : "已是最新") + (crash ? `。上次意外退出：${crash}` : "");
   $("app-upgrade").hidden = !news;
   center.say("app", news ? `有新版 ${newest}` : mine);
-  if (news && localStorage.getItem("qmp.told") !== newest) {
-    localStorage.setItem("qmp.told", newest);
-    toast(`App 有新版 ${newest}，到设置里点“升级”。`);
-  }
+  if (news) offerUpgrade(`App 有新版 ${newest}`, "升级", () => $("app-upgrade").click());
 }
+
+// Stays until it is done or put off for a day.
+const LATER_KEY = "qmp.later";
+let offered = null;
+function offerUpgrade(text, label, go) {
+  const [what, until] = (localStorage.getItem(LATER_KEY) || "|0").split("|");
+  if (what === text && Date.now() < Number(until)) return;
+  if (offered?.text !== text) $("upgrade-text").textContent = text;
+  offered = { text, go };
+  $("upgrade-go").textContent = label;
+  $("upgrade-bar").hidden = false;
+}
+$("upgrade-go").addEventListener("click", () => offered.go());
+$("upgrade-later").addEventListener("click", () => {
+  localStorage.setItem(LATER_KEY, `${offered.text}|${Date.now() + 86_400_000}`);
+  $("upgrade-bar").hidden = true;
+});
 
 function showTidy(tidy) {
   state.tidy = tidy || null;
@@ -1964,19 +1978,20 @@ function bindEink() {
 
 function bindMenu() {
   $("app-upgrade").addEventListener("click", async () => {
-    $("app-upgrade").disabled = true;
-    $("app-state").textContent = "正在准备…";
+    const say = (text) => ($("app-state").textContent = $("upgrade-text").textContent = text);
+    $("app-upgrade").disabled = $("upgrade-go").disabled = true;
+    say("正在准备…");
     try {
       const { sum } = await state.client.app("android");
       if (!sum) throw new Error("NAS 现在下载不到新版，过一会儿再试。");
       phoneApp.upgrade(sum);
     } catch (error) {
-      $("app-state").textContent = errorMessage(error);
+      say(errorMessage(error));
     }
-    $("app-upgrade").disabled = false;
+    $("app-upgrade").disabled = $("upgrade-go").disabled = false;
   });
   player.addEventListener("upgrade", ({ detail }) => {
-    $("app-state").textContent = { loading: `已下载 ${detail.percent}%`, ready: "下载好了，请在弹出的窗口点安装", allow: "请先允许本 App 安装应用，再点一次升级", failed: "下载没有成功，请再试一次" }[detail.status];
+    $("app-state").textContent = $("upgrade-text").textContent = { loading: `已下载 ${detail.percent}%`, ready: "下载好了，请在弹出的窗口点安装", allow: "请先允许本 App 安装应用，再点一次升级", failed: "下载没有成功，请再试一次" }[detail.status];
   });
   player.quality = localStorage.getItem(QUALITY_KEY) || "auto";
   $("quality").value = player.quality;
@@ -2142,17 +2157,28 @@ const session = savedSession();
 if (session) resume(session);
 else showLogin();
 
+// The app may stay open for days as well.
+if (phoneApp) {
+  let asked = Date.now();
+  const look = async () => {
+    if (document.hidden || !state.client || state.client.alone || Date.now() - asked < 30 * 60_000) return;
+    asked = Date.now();
+    const server = await state.client.serverStatus().catch(() => null);
+    if (server) showUpgrade(server.newer);
+  };
+  document.addEventListener("visibilitychange", look);
+  setInterval(look, 10 * 60_000);
+}
+
 // A page may stay open for days while the NAS brings itself up to date.
 if (!installed) {
   let first = "";
-  let told = false;
   let touched = Date.now();
   let looking = false;
   const newPage = () => {
     const idle = Date.now() - touched > 5 * 60_000 && !player.playing && !state.picking && !document.querySelector("dialog[open]");
     if (idle && savedSession()) return location.reload();
-    if (!told) toast("播放器升级了，刷新网页就能用上新版。");
-    told = true;
+    offerUpgrade("播放器升级了，刷新后用上新版，播放列表会留着。", "刷新", () => location.reload());
   };
   const look = async () => {
     if (looking || document.hidden) return;

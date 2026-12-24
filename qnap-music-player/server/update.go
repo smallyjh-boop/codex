@@ -332,10 +332,10 @@ func (u *updater) follow(ctx context.Context, wanted func() bool) {
 			return
 		case <-time.After(wait):
 		}
-		wait = 20 * time.Minute
+		wait = 5 * time.Minute
 		u.settled()
 		u.mu.Lock()
-		old := time.Since(u.checked) > time.Hour
+		old := time.Since(u.checked) > 15*time.Minute
 		u.mu.Unlock()
 		if !wanted() {
 			continue
@@ -346,17 +346,22 @@ func (u *updater) follow(ctx context.Context, wanted func() bool) {
 		u.mu.Lock()
 		next := u.latest.Version
 		u.mu.Unlock()
-		if next != "" && newer(next, version) && next != u.state().Bad && u.quiet() {
+		if next != "" && newer(next, version) && next != u.state().Bad && u.silent(8*time.Minute) {
 			if err := u.install(ctx); err != nil {
 				log.Print("自动升级：", err)
+				u.mu.Lock()
+				u.problem = "没有装成：" + err.Error()
+				u.mu.Unlock()
 			}
 		}
 	}
 }
 
 // quiet says that nobody has started a song for a while.
-func (u *updater) quiet() bool {
-	return time.Since(time.Unix(u.lastPlay.Load(), 0)) > 15*time.Minute
+func (u *updater) quiet() bool { return u.silent(15 * time.Minute) }
+
+func (u *updater) silent(long time.Duration) bool {
+	return time.Since(time.Unix(u.lastPlay.Load(), 0)) > long
 }
 
 func (u *updater) summary(auto bool) map[string]any {

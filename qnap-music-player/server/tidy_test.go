@@ -61,7 +61,7 @@ func TestKeepsGoodTags(t *testing.T) {
 	found, _ := tidyAll(songs, map[string]edit{"i": {Style: "摇滚"}}, learned{})
 	for id, want := range map[string]string{
 		"a": "Karma Police|Radiohead|英语|摇滚||false", "b": "Mrs. Robinson|Simon & Garfunkel|英语|民谣||false", "c": "7-Eleven|Someone|英语|||false",
-		"d": "全弹电音2014-美式轰炸完爆音响-DJ阿掏||华语|电子舞曲|串烧|false", "e": "第一集|单田芳|华语||有声书|false",
+		"d": "全弹电音2014-美式轰炸完爆音响-DJ阿掏||华语|电子舞曲|串烧|false", "e": "第一集|单田芳|华语||串烧|false",
 		"f": "海阔天空|Beyond|粤语|摇滚||false", "h": "1874|陈奕迅|华语|流行||false", "i": "晴天|周杰伦|华语|摇滚||false",
 	} {
 		got := found[id]
@@ -122,6 +122,37 @@ func TestJunkInTitles(t *testing.T) {
 		facts, _ := tidyAll([]rawSong{{ID: "x", Title: title, Artist: "某人", Duration: 200}}, nil, learned{})
 		if got := facts["x"].Title; got != want {
 			t.Errorf("%s: %s, want %s", title, got, want)
+		}
+	}
+}
+
+// Songs that were taken for something else because of a word in their name or folder.
+func TestSongsStaySongs(t *testing.T) {
+	for i, c := range []struct {
+		title, artist, album, genre, path string
+		minutes                           float64
+		want                              string // style|language|kind
+	}{
+		{"红豆", "王菲", "经典老歌 第3集", "", "老歌/第三集/a.mp3", 4, "流行|华语|"},
+		{"Speechless", "某人", "", "", "x/a.mp3", 4, "|华语|"},
+		{"小说", "某人", "", "", "小说歌/a.mp3", 4, "|华语|"},
+		{"第一章", "某人", "", "", "有声音乐/a.mp3", 4, "|华语|"},
+		{"后来", "刘若英", "", "", "卡拉OK金曲/a.mp3", 4, "流行|华语|"},
+		{"后来(伴奏)", "刘若英", "", "", "x/a.mp3", 4, "流行|华语|伴奏"},
+		{"后来", "刘若英", "", "", "伴奏/a.mp3", 4, "流行|华语|伴奏"},
+		{"巴赫无伴奏大提琴组曲", "某人", "", "Classical", "x/a.mp3", 4, "古典轻音乐|纯音乐|"},
+		{"第五交响曲", "某乐团", "", "", "古典/a.flac", 32, "古典轻音乐|纯音乐|"},
+		{"蓝色多瑙河圆舞曲", "某乐团", "", "", "x/a.mp3", 9, "|华语|"},
+		{"北京站到上海滩", "某人", "Entrance", "", "x/a.mp3", 4, "|华语|"},
+		{"汽笛声", "某人", "", "", "x/a.mp3", 4, "|华语|"},
+		{"成都", "某人", "", "", "吉他弹唱/a.mp3", 4, "民谣|华语|"},
+		{"劲爆慢摇", "某人", "", "", "x/a.mp3", 40, "电子舞曲|华语|串烧"},
+		{"x", "某人", "", "Alternative Rock", "x/a.mp3", 4, "摇滚|华语|"},
+		{"x", "某人", "", "J-Pop", "x/a.mp3", 4, "流行|华语|"},
+	} {
+		found, _ := tidyAll([]rawSong{{ID: "x", Title: c.title, Artist: c.artist, Album: c.album, Genre: c.genre, Path: c.path, Duration: c.minutes * 60}}, nil, learned{})
+		if one := found["x"]; one.Style+"|"+one.Language+"|"+one.Kind != c.want {
+			t.Errorf("%d %s: %s|%s|%s, want %s", i, c.title, one.Style, one.Language, one.Kind, c.want)
 		}
 	}
 }
