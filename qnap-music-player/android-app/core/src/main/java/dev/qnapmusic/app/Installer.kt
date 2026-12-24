@@ -14,12 +14,15 @@ import org.json.JSONObject
 /**
  * Newer versions of this app, from the NAS. Android itself checks that they have
  * the same signature. From Android 12 on an app may renew itself without a
- * question; before that somebody has to say yes.
+ * question, once it is allowed to install apps; before that somebody has to say yes.
  */
 class Installer(private val app: MusicApp, private val kind: String) {
     data class Release(val version: String, val sum: String)
 
     val version: String get() = app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
+
+    /** Whether [install] needs nobody: somebody has allowed this app once to install apps, and Android is new enough. */
+    val alone: Boolean get() = Build.VERSION.SDK_INT >= 31 && app.packageManager.canRequestPackageInstalls()
 
     /** Hears on the main thread what came of [install]: a question to show, or that it failed. Without one a question waits for the next try. */
     @Volatile var onAnswer: ((question: Intent?, problem: String) -> Unit)? = null

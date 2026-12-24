@@ -3,12 +3,15 @@ package dev.qnapmusic.wear
 import android.Manifest
 import android.app.RemoteInput
 import android.content.ComponentName
+import android.content.Intent
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -449,7 +452,7 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
             Row("删除手表里的歌", "${app.saved.count} 首 · ${app.saved.bytes / 1_000_000} MB", R.drawable.ic_delete, R.color.pink) {
                 confirm("删除手表里的 ${app.saved.count} 首歌？\nNAS 上的还在。") { app.saved.clear() }
             },
-            Row(app.newest?.let { "升级到 ${it.version}" } ?: "版本 ${app.installer.version}", upgrading, R.drawable.ic_save, R.color.yellow, active = app.newest != null) { upgrade() },
+            Row(app.newest?.let { "升级到 ${it.version}" } ?: "版本 ${app.installer.version}", upgrades(), R.drawable.ic_save, R.color.yellow, active = app.newest != null) { upgrade() },
             Row("退出登录", app.account.user, R.drawable.ic_logout, R.color.grey) {
                 confirm("退出登录，并删除手表里的歌？") {
                     app.signOut()
@@ -461,7 +464,25 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
 
     // --- a newer version of this app; mostly it comes by itself, see UpgradeJob
 
-    private var upgrading = "充电时自动升级"
+    private var upgrading = ""
+
+    private fun upgrades() = when {
+        upgrading.isNotEmpty() -> upgrading
+        app.installer.alone -> "充电时自动升级"
+        Build.VERSION.SDK_INT >= 31 -> "点一下，允许自动升级"
+        else -> "点一下检查"
+    }
+
+    /** Asked for once; without such a page the installer asks. */
+    private fun allowed(): Boolean {
+        if (Build.VERSION.SDK_INT < 31 || app.installer.alone || askedToAllow) return true
+        askedToAllow = true
+        toast("请打开“允许”，再返回")
+        return runCatching {
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+        }.isFailure
+    }
+    private var askedToAllow = false
 
     private fun say(text: String) = runOnUiThread {
         upgrading = text
@@ -469,7 +490,7 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
     }
 
     private fun upgrade() {
-        if (upgrading.startsWith("正在")) return
+        if (upgrading.startsWith("正在") || !allowed()) return
         app.installer.onAnswer = { question, problem ->
             when {
                 question != null && runCatching { startActivity(question) }.isSuccess -> say("请在弹出的窗口点安装")

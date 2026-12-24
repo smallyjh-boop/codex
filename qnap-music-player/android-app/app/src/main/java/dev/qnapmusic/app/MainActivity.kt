@@ -78,6 +78,13 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    val upgrade by lazy { Upgrade(this, app) }
+
+    override fun onResume() {
+        super.onResume()
+        upgrade.resumed()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (app.crashes.pending) tellWhy() else start()

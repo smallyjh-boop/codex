@@ -1482,6 +1482,7 @@ function showUpgrade(newest) {
   $("app-state").textContent = (news ? `有新版 ${newest}` : "已是最新") + (crash ? `。上次意外退出：${crash}` : "");
   $("app-upgrade").hidden = !news;
   $("app-browser").hidden = !news || !phoneApp.upgradeInBrowser;
+  $("app-report").textContent = phoneApp.upgradeReport();
   center.say("app", news ? `有新版 ${newest}` : mine);
   if (news) offerUpgrade(`App 有新版 ${newest}`, "升级", () => $("app-upgrade").click());
 }
@@ -2050,6 +2051,7 @@ function bindEink() {
 
 function bindMenu() {
   for (const id of ["app-browse", "upgrade-browse"]) $(id).addEventListener("click", () => phoneApp.upgradeInBrowser());
+  $("app-allow").addEventListener("click", () => phoneApp.allowUpgrade());
   $("app-upgrade").addEventListener("click", async () => {
     const say = (text) => ($("app-state").textContent = $("upgrade-text").textContent = text);
     $("app-upgrade").disabled = $("upgrade-go").disabled = true;
@@ -2068,6 +2070,8 @@ function bindMenu() {
       loading: `已下载 ${detail.percent}%`,
       installing: "下载好了，正在安装，装好后请重新打开",
       ready: "请在弹出的窗口点“安装”；问到时允许 QNAP Music 安装应用。没弹出来就用浏览器下载",
+      refused: "系统还没允许 QNAP Music 安装应用。点“去允许”，打开后回来会接着装",
+      nopage: "这台设备没有允许安装的那一页，请用浏览器下载",
       stopped: "没有安装，想装时再点“升级”",
       space: "存储空间不够，装不下",
       signature: "这个 App 不是从你的 NAS 装的，要先卸载再装",
@@ -2076,7 +2080,12 @@ function bindMenu() {
       nobrowser: "这台设备没有浏览器，请用电脑打开播放器网页，下载安卓 App 后拷过来安装",
       failed: "没有成功，请再试一次，或用浏览器下载"
     }[detail.status];
-    if (["ready", "blocked", "failed"].includes(detail.status)) $("upgrade-browse").hidden = !phoneApp?.upgradeInBrowser;
+    if (offered) {
+      const refused = detail.status === "refused";
+      $("upgrade-go").textContent = refused ? "去允许" : "升级";
+      offered.go = refused ? () => phoneApp.allowUpgrade() : () => $("app-upgrade").click();
+    }
+    if (["ready", "refused", "nopage", "blocked", "failed"].includes(detail.status)) $("upgrade-browse").hidden = !phoneApp?.upgradeInBrowser;
   });
   player.quality = localStorage.getItem(QUALITY_KEY) || "auto";
   $("quality").value = player.quality;

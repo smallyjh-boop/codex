@@ -390,7 +390,11 @@
       </section>
       <section data-panel="app" hidden>
         <div id="app-setting" class="setting"><span class="what"><b id="app-version"></b><small id="app-state"></small></span><button id="app-upgrade" class="button" type="button" hidden>升级</button></div>
-        <div id="app-browser" class="setting" hidden><span class="what"><b>安装窗口没出来？</b><small>用浏览器下载，下载好了点开它安装。电纸书常要用这个办法。</small></span><button id="app-browse" class="button" type="button">用浏览器下载</button></div>
+        <div id="app-browser" hidden>
+          <div class="setting"><span class="what"><b>系统不让安装？</b><small>要先允许 QNAP Music 安装应用，允许一次就行，回来会接着装。打开的那页不对就回来再点一次，会换一页。</small></span><button id="app-allow" class="button" type="button">去允许</button></div>
+          <div class="setting"><span class="what"><b>安装窗口没出来？</b><small>用浏览器下载，下载好了点开它安装。</small></span><button id="app-browse" class="button" type="button">用浏览器下载</button></div>
+          <p id="app-report" class="hint"></p>
+        </div>
       </section>
       <section data-panel="folders" hidden>
           <div id="folder-list"></div>

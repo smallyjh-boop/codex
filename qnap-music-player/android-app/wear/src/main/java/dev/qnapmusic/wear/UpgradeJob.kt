@@ -6,7 +6,6 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
-import android.os.Build
 import java.util.concurrent.FutureTask
 
 /** On the charger the watch looks for a newer version of this app and puts it on. */
@@ -18,8 +17,8 @@ class UpgradeJob : JobService() {
             runCatching {
                 val found = app.installer.look()
                 app.newest = found
-                // Before Android 12 the system asks first, which makes sense only in the settings.
-                if (found != null && Build.VERSION.SDK_INT >= 31 && idle(app)) {
+                // Otherwise the system asks first, which makes sense only in the settings.
+                if (found != null && app.installer.alone && idle(app)) {
                     val file = app.installer.fetch(found.sum)
                     if (idle(app)) {
                         app.installer.install(file) // ends this app

@@ -256,4 +256,6 @@ sound. Not tested on the NAS.
   question (`UPDATE_PACKAGES_WITHOUT_USER_ACTION`), older ones ask.
 - The owner's e-reader (changed Android 8.1) does not upgrade in place, nor does another app that uses the same way. The old code stopped at
   `canRequestPackageInstalls`, before the installer was ever opened, and said nothing when the settings page was missing. That this is the cause is a guess.
-  Tried on an Android 8.1 emulator: 0.9.17 to 0.9.18 through the installer, permission asked there; the browser gets the file's address.
+  Tried on an Android 8.1 emulator: 0.9.17 to 0.9.18 through the installer, permission asked there; the browser gets the file's address. `Upgrade.report` shows on the settings page what the device has for installing.
+- Android asks before a self-upgrade until the app is allowed to install apps (`Installer.alone`). Tried on an Android 13 emulator (no watch): once
+  allowed, `UpgradeJob` went from 0.9.17 to 0.9.18 with nobody there; without it the session waits for a yes.
