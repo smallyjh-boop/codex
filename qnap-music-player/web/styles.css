@@ -593,3 +593,9 @@ dialog { padding: 22px; border: 0; border-radius: 20px; box-shadow: 0 20px 60px 
 .eink #seek { background: linear-gradient(#000, #000) center / 100% 2px no-repeat; }
 .eink #seek::-webkit-slider-runnable-track { height: 18px; background: linear-gradient(#000, #000) left center / var(--progress, 0%) 6px no-repeat; }
 .eink #seek::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin: 0; border: 0; border-radius: 50%; background: #000; }
+
+.report {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}

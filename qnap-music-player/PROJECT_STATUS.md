@@ -161,3 +161,10 @@ sound. Not tested on the NAS.
   compressed file of each song stay. Tested with Go and page tests only, not in a container or on the NAS.
 - The updater looked for releases in another repository, so no NAS got a new version by itself. Versions up to 0.9.3 have
   to be replaced by hand once; the old compose file also mounts the music read-only, so nothing could be cleared.
+
+## 0.9.5
+
+- The owner's e-reader still stops when music starts ("屡次停止运行"); the cause is not known. The app played by itself when
+  opened, so it stopped again before anyone could read the reason. Now it opens quietly, shows the reason, and plays without
+  float output, large stores and covers from then on (until the next version). Names in the app are no longer shortened, so
+  that the reason can be read. Not tested on the device.

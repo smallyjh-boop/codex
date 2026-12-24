@@ -42,7 +42,9 @@ class PlaybackService : MediaSessionService() {
 
     // Swiping the app away stops it only when nothing is playing.
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!(application as MusicApp).engine.exo.isPlaying) stopSelf()
+        val app = application as MusicApp
+        app.crashes.fine() // some devices end the whole app now
+        if (!app.engine.exo.isPlaying) stopSelf()
     }
 
     override fun onDestroy() {

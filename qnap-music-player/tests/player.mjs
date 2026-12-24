@@ -1215,6 +1215,14 @@ await Promise.all([
     await shows("Road", "暂停");
     check("重新打开 App 自动接着放", (await calls("play")).length === 1);
     check("重新打开 App 记得随机开关", (await page.getAttribute("#shuffle", "aria-pressed")) === "true");
+    await page.evaluate(() => localStorage.setItem("fake.stopped", "12-24 09:57 java.lang.IllegalStateException: 样本"));
+    await page.reload();
+    await shows("Road", "播放");
+    check("意外停止后写明原因，不自动播放", (await t.text("#stopped-text")).includes("样本") && !(await calls("play")).length && await t.fits());
+    await page.locator("#stopped-dialog button").tap();
+    await page.reload();
+    await shows("Road", "暂停");
+    check("原因只说一次，之后照常自动播放", !(await page.locator("#stopped-dialog").isVisible()));
     await t.menu("address");
     check("设置里显示两个地址的状态", /使用中 · 5 毫秒/.test(await t.text("#route-home")) && (await t.text("#route-away")) === "连不上");
     await t.menu("play");
