@@ -115,19 +115,20 @@ export function createHome({ state, library, playlists, ui }) {
 
   // --- playlists
 
-  let fixed = []; // always on top
+  // Always on top; filled with what is marked at that moment.
+  const fixed = [
+    { name: "我的收藏", mark: "heart", pick: (song) => song.starred, fixed: true },
+    { name: "不想听的", mark: "block", pick: (song) => song.rating === 1, fixed: true }
+  ];
+  const marked = (list) => library.songs.filter(list.pick);
   function renderLists() {
     if ($("lists-view").hidden) return;
     const lists = playlists.own;
-    fixed = [
-      { name: "我的收藏", mark: "heart", songs: library.songs.filter((song) => song.starred), fixed: true, starred: true },
-      { name: "不想听的", mark: "block", songs: library.songs.filter((song) => song.rating === 1), fixed: true }
-    ];
     $("fixed-lists").innerHTML = fixed
       .map(
         (list, i) => `<article class="list-row" data-i="${i}">
           <button type="button" class="cover sign" data-act="open" tabindex="-1" aria-hidden="true">${icon(list.mark)}</button>
-          <button type="button" class="title" data-act="open"><b>${list.name}</b><small>${number(list.songs.length)} 首</small></button>
+          <button type="button" class="title" data-act="open"><b>${list.name}</b><small>${number(marked(list).length)} 首</small></button>
           ${i ? "" : `<button type="button" class="icon" data-act="play" aria-label="播放${list.name}">${icon("play")}</button>`}
         </article>`
       )
@@ -148,8 +149,9 @@ export function createHome({ state, library, playlists, ui }) {
 
   $("fixed-lists").addEventListener("click", (event) => {
     const action = event.target.closest("[data-act]")?.dataset.act;
-    const list = fixed[event.target.closest("[data-i]")?.dataset.i];
     if (!action) return;
+    const kind = fixed[event.target.closest("[data-i]").dataset.i];
+    const list = { ...kind, songs: marked(kind) };
     if (!list.songs.length) return ui.toast(list.mark === "heart" ? "点歌曲旁边的心形就能收藏。" : "播放页的“更多”里可以标记不想听。");
     if (action === "play") ui.play(list);
     else ui.open(list);

@@ -726,6 +726,63 @@ await Promise.all([
     );
   }),
 
+  group("收藏和设置", 4188, { mock: { extraSongs: 0 }, viewport: { width: 390, height: 800 } }, async (t) => {
+    const { page, server } = t;
+    const heart = (title) => t.row(title).locator('[data-act="star"]').click();
+    const lists = async () => (await t.text("#fixed-lists")).replace(/\s+/g, " ");
+    await t.login();
+    await t.row("Lights").locator(".title").click();
+    await t.playing("Lights");
+    // 从播放条改标记，歌单页马上跟着变
+    await t.view("lists");
+    await page.evaluate(() => document.querySelector("#player-star").click());
+    await page.waitForFunction(() => /我的收藏\s*1 首/.test(document.querySelector("#fixed-lists").textContent));
+    await page.locator("#fixed-lists .title").first().click();
+    await t.count("1 首");
+    check("在歌单页收藏后马上能打开", (await t.titles()).join() === "Lights");
+    // 别的设备加的收藏，同步后出现在打开着的列表里
+    const known = server.songs.filter((song) => ["Road", "Lossless Ape"].includes(song.title));
+    for (const song of known) server.starred.add(song.id);
+    await page.evaluate(() => document.querySelector("#offline-retry").click());
+    await t.count("3 首");
+    check("打开着的收藏跟着同步更新", true);
+    await page.click('[data-facet="artist"]');
+    await page.locator("#facet-list .title", { hasText: "Test Artist" }).first().click();
+    await t.count("2 首");
+    await heart("Road");
+    await t.count("1 首");
+    check("取消收藏不清掉歌手筛选", /Test Artist/.test(await t.text("#active-filters")), await t.text("#active-filters"));
+    await t.view("lists");
+    check("收藏数量对得上", /我的收藏\s*2 首/.test(await lists()), await lists());
+
+    // 返回时先关“更多”
+    await page.click("#player-open");
+    await page.click(".more .drop summary");
+    await page.keyboard.press("Escape");
+    const full = () => page.locator(".player.full").count();
+    check("先关“更多”，播放页还在", (await full()) === 1 && !(await page.locator(".more .drop[open]").count()));
+    await page.keyboard.press("Escape");
+    check("再按才收起播放页", (await full()) === 0);
+
+    // 设置首页写着现在的状态
+    await t.menu("play");
+    await page.selectOption("#quality", "128");
+    await page.click("#menu-back");
+    check("改了音质，首页跟着变", (await t.text("#now-play")).includes("128"), await t.text("#now-play"));
+    await t.menu("look");
+    await page.selectOption("#eink", "on");
+    await page.click("#menu-back");
+    check("改了显示，首页跟着变", (await t.text("#now-look")) === "墨水屏");
+    await t.menu("look");
+    await page.selectOption("#eink", "off");
+    await t.menu("sound");
+    const out = await page.locator("#eq-presets button").evaluateAll((all) => all.filter((one) => one.getBoundingClientRect().right > document.querySelector("#menu").getBoundingClientRect().right).length);
+    check("音效预设都看得到", out === 0, out);
+    await t.menu("local");
+    await page.evaluate(() => document.querySelector("#local-input").dispatchEvent(new Event("cancel", { bubbles: true })));
+    check("没选文件时留在本机音乐", (await t.text("#menu-title")) === "本机音乐");
+  }),
+
   group("播放", 4178, {}, async (t) => {
     const { page, server } = t;
     await t.login();

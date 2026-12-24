@@ -140,7 +140,7 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 .play.small svg { width: 20px; height: 20px; }
 .list-row { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 12px; }
 .list-row:hover { background: var(--hover); }
-.list-row .cover { flex: none; width: 56px; height: 56px; border-radius: 8px; }
+.list-row .cover { flex: none; width: 56px; height: 56px; padding-bottom: 0; border-radius: 8px; }
 .pick { display: grid; gap: 2px; max-height: 50vh; margin: 12px -8px; overflow-y: auto; }
 .pick button { display: flex; justify-content: space-between; gap: 12px; padding: 12px 10px; border-radius: 8px; }
 .pick button:hover { background: var(--hover); }
@@ -332,8 +332,8 @@ dialog form { display: grid; margin-top: 18px; }
 .drop > div [aria-pressed="true"] { color: var(--accent); }
 .toolbar .drop > div { top: calc(100% + 6px); }
 .more .drop > div { bottom: calc(100% + 6px); }
-.cover.sign { display: grid; place-items: center; color: var(--accent); }
-.cover.sign svg { width: 24px; height: 24px; }
+.cover.sign { display: flex; align-items: center; justify-content: center; color: var(--accent); }
+.cover.sign svg { position: static; flex: none; width: 24px; height: 24px; }
 .what { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .what b { font-weight: 500; }
 .what small, .center .hint, #tidy-status { color: var(--muted); }

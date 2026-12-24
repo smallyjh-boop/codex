@@ -303,6 +303,22 @@ function tick(index, range) {
   renderToolbar();
 }
 
+// “我的收藏” and “不想听的” hold whatever is marked now; other filters stay.
+function followMarks() {
+  const { list } = state.filters;
+  if (!list?.pick) return false;
+  const songs = library.songs.filter(list.pick);
+  state.filters.list = { ...list, songs, ids: new Set(songs.map((song) => song.id)) };
+  return true;
+}
+
+function marksChanged() {
+  renderPlayer();
+  if (followMarks()) refreshView({ keepScroll: true });
+  else songList.draw(true);
+  if (state.page === "lists") home.render();
+}
+
 async function star(songs, starred) {
   const ids = songs.map((song) => song.id);
   const apply = (value) => {
@@ -310,10 +326,7 @@ async function star(songs, starred) {
       const song = library.byId.get(id);
       if (song) song.starred = value;
     }
-    renderPlayer();
-    const { list } = state.filters;
-    if (list?.starred) openList({ ...list, songs: library.songs.filter((song) => song.starred) }, { stay: true });
-    else songList.draw(true);
+    marksChanged();
   };
   apply(starred);
   try {
@@ -592,6 +605,7 @@ function renderSaved() {
   $("offline-saved").hidden = !saved.size && !local.size;
   $("saved-status").textContent = saved.size ? `已缓存 ${number(saved.size)} 首 · ${formatSize(saved.bytes)}` : "还没有缓存歌曲";
   $("saved-clear").hidden = !saved.size;
+  center.say("saved", saved.size ? `${number(saved.size)} 首` : "");
   $("saved-clear").textContent = clearing ? "确定删除" : "全部删除";
   $("logout").textContent = state.client?.alone ? "连接 NAS" : saved.size ? "退出并删除缓存" : "退出登录";
 }
@@ -668,6 +682,7 @@ function bindSaved() {
 // --- music files of this device
 
 const renderLocal = async () => {
+  center.say("local", local.size ? `${number(local.size)} 首` : "");
   const phone = Boolean(phoneApp);
   $("local-hint").textContent = deviceFiles
     ? `${phone ? "手机" : "电脑"}里的音乐也能放进来，自动认歌手、分类，断网照样听。文件留在原处，不改动。`
@@ -813,7 +828,7 @@ async function dislike() {
   if (!song) return;
   const before = song.rating;
   song.rating = before === 1 ? 0 : 1;
-  renderPlayer();
+  marksChanged();
   toast(song.rating ? "以后不再推荐这首。" : "可以再推荐这首了。");
   if (song.rating) player.next();
   try {
@@ -821,7 +836,7 @@ async function dislike() {
     saveLibrary();
   } catch (error) {
     song.rating = before;
-    renderPlayer();
+    marksChanged();
     toast(errorMessage(error));
   }
 }
@@ -988,6 +1003,7 @@ async function saveLibrary() {
 function showSongs(nas = state.nas) {
   state.nas = nas;
   library.setSongs(Local.merge(nas, local.songs));
+  followMarks();
 }
 
 let tidying;
@@ -1683,6 +1699,7 @@ function bindEink() {
     $("eink").value = eink.mode;
     $("eink-size").value = String(eink.size);
     $("eink-size-setting").hidden = $("wipe").hidden = !eink.on;
+    center.say("look", eink.on ? "墨水屏" : "");
     $("eink-hint").textContent = eink.detected ? "认出这是墨水屏" : "黑白、无动画、大字，列表一划翻一页";
   };
   const change = () => {
@@ -1715,11 +1732,14 @@ function bindMenu() {
   });
   player.quality = localStorage.getItem(QUALITY_KEY) || "auto";
   $("quality").value = player.quality;
+  const sayQuality = () => center.say("play", $("quality").selectedOptions[0]?.textContent.replace(/（.*/, ""));
+  sayQuality();
   $("endless").checked = localStorage.getItem(ENDLESS_KEY) !== "off";
   $("endless").addEventListener("change", () => localStorage.setItem(ENDLESS_KEY, $("endless").checked ? "on" : "off"));
   $("quality").addEventListener("change", () => {
     player.quality = $("quality").value;
     localStorage.setItem(QUALITY_KEY, player.quality);
+    sayQuality();
     toast("从下一首开始生效。");
   });
   $("open-menu").addEventListener("click", () => {
@@ -1729,11 +1749,6 @@ function bindMenu() {
     const row = (name) => document.querySelector(`[data-tab="${name}"]`);
     row("saved").hidden = alone;
     row("address").hidden = alone || !installed;
-    center.say("play", $("quality").selectedOptions[0].textContent.replace(/（.*/, ""));
-    center.say("look", eink.on ? "墨水屏" : "");
-    center.say("local", local.size ? `${number(local.size)} 首` : "");
-    center.say("saved", saved.size ? `${number(saved.size)} 首` : "");
-    center.say("address", $("route").textContent);
     $("refresh").hidden = alone && !deviceFiles;
     renderSaved();
     renderLocal();
@@ -1750,6 +1765,7 @@ function goBack() {
   else if ($("edit-dialog").open) $("edit-dialog").close();
   else if ($("name-dialog").open) $("name-dialog").close();
   else if ($("pick-dialog").open) $("pick-dialog").close();
+  else if (document.querySelector("details.drop[open]")) document.querySelector("details.drop[open]").open = false;
   else if (panelOpen()) openPanel(false);
   else if (!$("queue-panel").hidden) $("queue-panel").hidden = true;
   else if (playerOpen()) openPlayer(false);
@@ -1777,6 +1793,7 @@ function bindInstalled() {
     $("route-away").textContent = text(network.away, network.awayMs, "away");
     $("route").hidden = Boolean(state.client?.alone);
     $("route").textContent = { home: "在家", away: "Tailscale", none: "未连接" }[network.active];
+    center.say("address", $("route").textContent);
   };
   const network = installed.network();
   $("address-home").value = $("edit-home").value = network.home;

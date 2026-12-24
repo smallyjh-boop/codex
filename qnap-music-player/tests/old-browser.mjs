@@ -63,6 +63,10 @@ try {
   check("登录后进入", await until('!document.querySelector("#app-view").hidden'));
   await until('document.querySelectorAll(".cover").length > 2');
   await picture("old-home");
+  await run(`document.querySelector('[data-view="lists"]').click()`);
+  const sign = await run('(() => { const [box, mark] = [".cover.sign", ".cover.sign svg"].map((one) => document.querySelector(one).getBoundingClientRect()); return [box.height, mark.left + mark.width / 2 - box.left - box.width / 2, mark.top + mark.height / 2 - box.top - box.height / 2]; })()');
+  check("固定歌单一行高，图标居中", sign[0] < 60 && Math.abs(sign[1]) < 2 && Math.abs(sign[2]) < 2, sign.join());
+  await picture("old-lists");
   await run(`document.querySelector('[data-view="songs"]').click()`);
   check("歌曲列出来", await until('document.querySelectorAll("#song-list .row").length > 5'));
   await picture("old-songs");

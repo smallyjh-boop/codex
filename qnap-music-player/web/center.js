@@ -311,7 +311,8 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
   });
   $("menu-back").addEventListener("click", () => show(START));
   $("menu").addEventListener("cancel", (event) => {
-    if (page === START) return;
+    // Choosing no file in the window of the system says “cancel” too.
+    if (event.target !== $("menu") || page === START) return;
     event.preventDefault(); // Esc goes one step back first
     show(START);
   });
