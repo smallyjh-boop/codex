@@ -74,7 +74,7 @@ input[type="search"], input[type="text"], input[type="password"], input[type="ur
 .button.primary:hover:enabled { opacity: 0.92; }
 
 .icon { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 6px; }
-.icon:hover { background: var(--hover); }
+.icon:not(.play):hover { background: var(--hover); }
 .icon[aria-pressed="true"] { color: var(--accent); }
 .star { color: var(--muted); }
 .star[aria-pressed="true"] { color: var(--love); }
@@ -494,7 +494,7 @@ a.button { color: inherit; text-decoration: none; }
 .icon { border-radius: 50%; }
 .icon svg { width: 22px; height: 22px; }
 .song .icon svg { width: 19px; height: 19px; }
-.icon:hover { background: var(--soft); }
+.icon:not(.play):hover { background: var(--soft); }
 button, .button { transition: background-color 0.15s, color 0.15s, transform 0.1s; -webkit-tap-highlight-color: transparent; }
 .button:active, .icon:active, .sorts button:active { transform: scale(0.96); }
 button:disabled { opacity: 0.35; }
