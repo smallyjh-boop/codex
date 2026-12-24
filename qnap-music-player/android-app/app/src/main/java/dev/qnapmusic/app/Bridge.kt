@@ -138,6 +138,10 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
     @JavascriptInterface
     fun crash(): String = app.crashes.last()
 
+    /** The same once, right after it happened; empty otherwise. */
+    @JavascriptInterface
+    fun stopped(): String = app.crashes.news()
+
     @JavascriptInterface
     fun playAt(index: Int, autoplay: Boolean, serial: Int) = onMain { engine.playAt(index, autoplay, serial) }
 

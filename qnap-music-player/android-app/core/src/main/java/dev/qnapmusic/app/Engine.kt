@@ -37,7 +37,8 @@ class Engine(
     private val context: Context,
     private val network: Network,
     private val account: Account,
-    private val saved: SavedSongs
+    private val saved: SavedSongs,
+    private val crashes: Crashes
 ) : Player.Listener {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -60,13 +61,15 @@ class Engine(
         val renderers = object : DefaultRenderersFactory(context) {
             // Without the equalizer 24-bit files go out in full; with it everything is 16 bit.
             override fun buildAudioSink(context: Context, float: Boolean, params: Boolean): AudioSink =
-                DefaultAudioSink.Builder(context).setEnableFloatOutput(!equalizing)
+                DefaultAudioSink.Builder(context).setEnableFloatOutput(!equalizing && !crashes.gentle)
                     .setAudioProcessors(if (equalizing) arrayOf(equalizer) else emptyArray()).build()
         }
         // Lossless files need more in store than the usual 50 seconds of a compressed one.
         val memory = (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).memoryClass // MB
-        val store = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(60_000, 180_000, 1_000, 3_000).setTargetBufferBytes(minOf(48, memory / 5) shl 20).build()
+        val store = DefaultLoadControl.Builder().apply {
+            if (crashes.gentle) setBufferDurationsMs(30_000, 50_000, 2_500, 5_000).setTargetBufferBytes(8 shl 20)
+            else setBufferDurationsMs(60_000, 180_000, 1_000, 3_000).setTargetBufferBytes(minOf(48, memory / 5) shl 20)
+        }.build()
         return ExoPlayer.Builder(context, renderers).setLoadControl(store)
             .setMediaSourceFactory(
                 // Converted MP3 files carry no index; their fixed bitrate is enough to seek.
@@ -121,6 +124,7 @@ class Engine(
     private var reportedStart = false
     private var reportedPlay = false
     private var ticks = 0
+    private var steady = 0 // seconds the music has played since it was started
     var ready = false
         private set
 
@@ -148,6 +152,7 @@ class Engine(
         worker.execute { if (queue === songs) keep(songs) }
         savePosition()
         if (songs.isEmpty()) {
+            crashes.fine()
             exo.stop()
             exo.clearMediaItems()
             offset = 0
@@ -177,12 +182,21 @@ class Engine(
     fun play() {
         if (current == null) return
         if (exo.mediaItemCount == 0) return load(true, positionMs)
+        starting()
         if (exo.playbackState == Player.STATE_IDLE) exo.prepare()
         if (exo.playbackState == Player.STATE_ENDED) return load(true)
         exo.play()
     }
 
-    fun pause() = exo.pause()
+    fun pause() {
+        crashes.fine()
+        exo.pause()
+    }
+
+    private fun starting() {
+        steady = 0
+        crashes.starting()
+    }
 
     fun next() {
         if (index + 1 < queue.size) index += 1 else if (repeat == "all") index = 0 else return
@@ -222,7 +236,7 @@ class Engine(
             query += "maxBitRate" to (cap().takeIf { it > 0 } ?: 320).toString()
             query += "timeOffset" to startSeconds.toString()
         }
-        val cover = if (song.cover.isEmpty()) null else account.media("getCoverArt", "id" to song.cover, "size" to "512")
+        val cover = if (song.cover.isEmpty() || crashes.gentle) null else account.media("getCoverArt", "id" to song.cover, "size" to "512")
         return MediaItem.Builder()
             .setMediaId(song.id)
             .setUri(file ?: account.media("stream", *query.toTypedArray()))
@@ -251,6 +265,7 @@ class Engine(
             reportedPlay = false
         }
         waitingForNetwork = false
+        if (autoplay) starting()
         exo.setMediaItem(item(song, file, transcoding, offset), if (transcoding) 0 else startMs)
         prepareNext()
         exo.playWhenReady = autoplay
@@ -306,6 +321,7 @@ class Engine(
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = sendState()
 
     override fun onPlayerError(error: PlaybackException) {
+        crashes.fine() // stopped properly
         val song = current ?: return
         val networkError = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
             error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
@@ -371,6 +387,7 @@ class Engine(
 
     private fun tick() {
         if (exo.isPlaying) {
+            if (++steady == 20) crashes.fine()
             val song = current
             if (song != null) {
                 if (!reportedStart) {

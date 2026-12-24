@@ -24,6 +24,6 @@ open class MusicApp : Application() {
         account = Account(this)
         saved = SavedSongs(this, network, account)
         local = LocalMusic(this)
-        engine = Engine(this, network, account, saved)
+        engine = Engine(this, network, account, saved, crashes)
     }
 }

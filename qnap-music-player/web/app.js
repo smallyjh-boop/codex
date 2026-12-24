@@ -1763,6 +1763,7 @@ function bindMenu() {
 function goBack() {
   if ($("menu").open) center.back() || $("menu").close();
   else if ($("edit-dialog").open) $("edit-dialog").close();
+  else if ($("stopped-dialog").open) $("stopped-dialog").close();
   else if ($("name-dialog").open) $("name-dialog").close();
   else if ($("pick-dialog").open) $("pick-dialog").close();
   else if (document.querySelector("details.drop[open]")) document.querySelector("details.drop[open]").open = false;
@@ -1784,6 +1785,13 @@ function bindInstalled() {
   if (!installed) return;
   for (const id of ["nas-addresses", "autoplay-setting"]) $(id).hidden = false;
   $("web-address").hidden = true;
+  // Starting the music by itself again would only stop the app again.
+  const stopped = phoneApp?.stopped();
+  if (stopped) {
+    player.wary = true;
+    $("stopped-text").textContent = stopped;
+    $("stopped-dialog").showModal();
+  }
   $("volume").hidden = Boolean(phoneApp); // the phone's own volume keys
 
   const render = (network) => {

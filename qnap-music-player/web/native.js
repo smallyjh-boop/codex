@@ -25,6 +25,7 @@ const app = (host) => ({
   openTailscale: () => host.openTailscale(),
   version: () => host.version?.() || "",
   crash: () => host.crash?.() || "",
+  stopped: () => host.stopped?.() || "",
   upgrade: (sum) => host.upgrade(sum),
   setEqualizer: (gains) => host.setEqualizer?.(JSON.stringify(gains))
 });
@@ -206,7 +207,7 @@ export class NativePlayer extends Player {
       this.update(event.state);
       super.emit("queue");
       super.emit("track");
-      if (this.autoplay && songs.length && !this.playing) bridge.play();
+      if (this.autoplay && !this.wary && songs.length && !this.playing) bridge.play();
     } else if (event.type === "state") {
       if (this.adopting || event.state.serial !== this.serial) return;
       const changed = event.state.index !== this.index;

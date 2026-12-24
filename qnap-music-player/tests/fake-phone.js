@@ -60,6 +60,11 @@
     stopSaving: command("stopSaving", () => {}),
     removeSaved: command("removeSaved", (ids) => JSON.parse(ids).forEach((id) => delete files[id])),
     clearSaved: command("clearSaved", () => Object.keys(files).forEach((id) => delete files[id])),
+    stopped: () => {
+      const why = localStorage.getItem("fake.stopped") || "";
+      localStorage.removeItem("fake.stopped");
+      return why;
+    },
     sync: () => send({ type: "ready", state: state() })
   };
   window.fakePhone = {
