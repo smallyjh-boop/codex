@@ -43,10 +43,11 @@ type choices struct { // qnap/settings.json
 	OnlineOff    bool             `json:"onlineOff"` // nothing is asked on the internet
 	SourcesOff   []string         `json:"sourcesOff"`
 	UpdateManual bool             `json:"updateManual"`
-	Apart        []string         `json:"apart,omitempty"`     // copies that are different songs after all
-	AutoClean    bool             `json:"autoClean,omitempty"` // spare copies are cleared once a day
-	Keep         []string         `json:"keep,omitempty"`      // files put back from the bin, never cleared by themselves
-	Limits       map[string][]int `json:"limits"`              // account -> libraries it may hear; missing: all
+	Apart        []string         `json:"apart,omitempty"`       // copies that are different songs after all
+	ManualClean  bool             `json:"manualClean,omitempty"` // spare copies wait for the owner
+	NoMixes      []string         `json:"noMixes,omitempty"`     // accounts without playlists made for them
+	Keep         []string         `json:"keep,omitempty"`        // files put back from the bin, never cleared by themselves
+	Limits       map[string][]int `json:"limits"`                // account -> libraries it may hear; missing: all
 }
 
 func (n *navidrome) folderList() []folder {
@@ -65,6 +66,7 @@ func (n *navidrome) choose(change func(*choices) error) error {
 	defer n.mu.Unlock()
 	next := n.choices
 	next.Folders, next.Off, next.Apart, next.Keep = slices.Clone(next.Folders), slices.Clone(next.Off), slices.Clone(next.Apart), slices.Clone(next.Keep)
+	next.NoMixes = slices.Clone(next.NoMixes)
 	limits := map[string][]int{}
 	for name, ids := range next.Limits {
 		limits[name] = ids

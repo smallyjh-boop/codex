@@ -38,6 +38,7 @@ export function seeded(text) {
   };
 }
 
+export const DECADES_FROM = 1950; // older years are mistakes in the tags
 const decade = (song) => (song.year ? Math.floor(song.year / 10) * 10 : 0);
 const daysSince = (date, now) => (date ? (now - Date.parse(date)) / DAY : Infinity);
 export const allowed = (song) => song.rating !== 1; // one star means "不想听"

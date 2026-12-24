@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -62,6 +63,7 @@ func main() {
 	s.catalog.more = func() learned {
 		more := learned{online: s.online.snapshot()}
 		more.aiArtists, more.aiSongs, more.aiNames = s.ai.answers()
+		more.same = s.ai.sames()
 		return more
 	}
 	s.copies = newCopies(data, nav, s.catalog, s.tracks)
@@ -209,6 +211,9 @@ func (s *server) rest(w http.ResponseWriter, r *http.Request) {
 	case "qnapPick":
 		s.pick(w, r)
 		return
+	case "qnapMix":
+		s.mix(w, r)
+		return
 	case "qnapWish":
 		s.wish(w, r)
 		return
@@ -262,6 +267,7 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 	name, admin := s.nav.isAdmin(query)
 	s.nav.mu.Lock()
 	_, limited := s.nav.choices.Limits[name]
+	mixes := !slices.Contains(s.nav.choices.NoMixes, name)
 	s.nav.mu.Unlock()
 	if limited && !admin {
 		hidden = []string{} // this account cannot hear the parts, so it keeps the whole
@@ -269,7 +275,7 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 	// Phone and PC programs from before 0.6 want a list of folders.
 	reply(map[string]any{"status": "ok", "version": apiVersion, "qnapStatus": map[string]any{
 		"admin":   admin,
-		"folders": []string{}, "tracks": found, "hidden": hidden, "tidy": s.catalog.summary(), "ai": s.ai.ready(), "picks": s.ai.picks(), "newer": s.updates.appVersion(),
+		"folders": []string{}, "tracks": found, "hidden": hidden, "tidy": s.catalog.summary(), "ai": s.ai.ready(), "picks": s.ai.picks(), "mixes": mixes, "newer": s.updates.appVersion(),
 	}})
 }
 

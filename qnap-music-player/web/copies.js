@@ -1,5 +1,5 @@
 // 清理重复: shows the copies of one song side by side. Spare copies are only
-// cleared by themselves if that is switched on, and cleared files only move into a bin
+// cleared by themselves unless that is switched off, and cleared files only move into a bin
 // on the NAS. See server/copies.go.
 
 const PAGE = 20;
@@ -63,12 +63,15 @@ export function createCopies({ $, state, toast, number, escapeHtml, errorMessage
       : (same ? button("same", `清理这 ${number(same)} 个`, "", "primary") : "") + button("find", checked ? "重新找" : "开始找");
     $("clean-auto-setting").hidden = view.auto === undefined; // a server from before 0.9.4
     $("clean-auto").checked = Boolean(view.auto);
-    $("clean-auto-text").textContent = "每天一次，没人听歌时做。每首歌留音质最好的无损、有损各一份，其余先进回收站；放回去的不会再自动清理。" + (view.autoSaid ? `上次 ${when(view.autoAt)}：${view.autoSaid}` : "");
+    $("clean-now").hidden = !view.auto || Boolean(busy.job);
+    $("clean-auto-text").textContent = "每天一次，没人听歌时做。每首歌留音质最好的无损、有损各一份；名字对不上的由 AI 确认（填了密钥才有）；视频不动；放回去的不会再清理。" + (view.autoSaid ? `上次 ${when(view.autoAt)}：${view.autoSaid}` : "");
     $("clean-bin-text").textContent = bin ? `${number(bin)} 个文件，占 ${size(binSize)}` : "空的";
     $("clean-bin-open").hidden = !bin && !inBin;
     $("clean-bin-open").textContent = inBin ? "收起" : "查看";
     $("clean-choose").hidden = inBin;
     $("clean-sum").textContent = count && !inBin ? `${number(count)} 首歌有几个版本，建议清掉 ${number(drop)} 个，省 ${size(dropSize)}。` : inBin ? "" : "没有别的重复了。";
+    $("clean-by-hand").hidden = inBin;
+    $("clean-list").hidden = $("clean-do").hidden = !inBin && !$("clean-by-hand").open;
     $("clean-list").innerHTML = inBin
       ? list
           .map(
@@ -91,7 +94,7 @@ export function createCopies({ $, state, toast, number, escapeHtml, errorMessage
           )
           .join("");
     const pages = Math.ceil(count / PAGE);
-    $("clean-pager").hidden = pages < 2;
+    $("clean-pager").hidden = pages < 2 || $("clean-list").hidden;
     $("clean-page").textContent = `第 ${offset / PAGE + 1} / ${number(pages)} 页`;
     $("clean-back").disabled = !offset;
     $("clean-on").disabled = offset + PAGE >= count;
@@ -116,6 +119,7 @@ export function createCopies({ $, state, toast, number, escapeHtml, errorMessage
   }
 
   const acts = {
+    now: () => send("copies-auto-now"),
     find: () => send("copies-find"),
     stop: () => send("copies-stop"),
     same(_value, pressed) {
@@ -176,9 +180,10 @@ export function createCopies({ $, state, toast, number, escapeHtml, errorMessage
   });
   $("clean-auto").addEventListener("change", async ({ target }) => {
     const on = target.checked;
-    if (await send(on ? "copies-auto-on" : "copies-auto-off")) toast(on ? "已打开，没人听歌时开始第一次。" : "已关掉自动清理。");
+    if (await send(on ? "copies-auto-on" : "copies-auto-off")) toast(on ? "已打开，没人听歌时开始。" : "已关掉自动清理。");
     else target.checked = Boolean(view?.auto);
   });
+  $("clean-by-hand").addEventListener("toggle", () => view && open && render());
   $("clean-one").addEventListener("change", () => {
     offset = 0;
     choice.clear();
@@ -187,6 +192,13 @@ export function createCopies({ $, state, toast, number, escapeHtml, errorMessage
   ear.addEventListener("ended", () => heard && acts.hear(heard));
 
   return {
+    // For the page with the folders.
+    async showBin() {
+      $("clean-by-hand").open = false;
+      inBin = true;
+      offset = 0;
+      area.hidden = !(await send("copies"));
+    },
     async open() {
       open = true;
       offset = 0;

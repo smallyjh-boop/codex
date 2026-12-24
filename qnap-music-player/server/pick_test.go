@@ -40,7 +40,7 @@ func TestAINames(t *testing.T) {
 	var items []string
 	for i, one := range a.waiting() {
 		name := map[string]string{"Mou Mou Yue Shou": "某某乐手", "某某乐手": "Mou Mou Yue Shou", "路人": "曲库里没有的人"}[one.Artist]
-		if one.name && name != "" {
+		if one.what == askName && name != "" {
 			items = append(items, fmt.Sprintf(`{"n":%d,"name":"%s"}`, i+1, name))
 		}
 	}
@@ -59,7 +59,7 @@ func TestAINames(t *testing.T) {
 		t.Error("an invented artist:", got)
 	}
 	for _, one := range a.waiting() {
-		if one.name {
+		if one.what == askName {
 			t.Error("asked again about", one.Artist)
 		}
 	}

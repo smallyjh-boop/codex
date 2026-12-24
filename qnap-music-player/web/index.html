@@ -23,6 +23,7 @@
     <link rel="modulepreload" href="saved.js" />
     <link rel="modulepreload" href="recommend.js" />
     <link rel="modulepreload" href="playlists.js" />
+    <link rel="modulepreload" href="mixes.js" />
     <link rel="modulepreload" href="home.js" />
   </head>
   <body>
@@ -115,6 +116,12 @@
           <button id="new-list" class="button" type="button">新建歌单</button>
         </div>
         <div id="fixed-lists"></div>
+        <section id="mixes-part" hidden>
+          <div class="setting"><label class="what" for="mixes-on"><b>为你整理</b><small>把收藏的和常听的歌按感觉分成歌单，每周一换新；接了 AI 就由 AI 来分。改过名或改过歌的归你，不再更换。</small></label>
+            <button id="mixes-again" class="button" type="button">重新整理</button><input id="mixes-on" type="checkbox" /></div>
+          <div id="mixes"></div>
+          <h2>我的歌单</h2>
+        </section>
         <p id="lists-empty" class="hint">还没有歌单。在“歌曲”里勾选几首，点“加到歌单”就能建一个；歌单存在 NAS 上，每台设备都看得到；有本机歌曲的歌单只在这台设备上。</p>
         <div id="lists"></div>
       </section>
@@ -127,10 +134,11 @@
         <button type="button" data-facet="folder" hidden>目录</button>
       </nav>
 
-      <aside id="facet-panel" class="facets" aria-label="筛选">
+      <aside id="facet-panel" class="facets picking" aria-label="筛选">
         <div class="facet-head">
           <input id="facet-search" type="search" autocomplete="off" />
-          <button id="facet-multi" class="button" type="button" aria-pressed="false">多选</button>
+          <small id="facet-hint">同类可多选，歌会变多</small>
+          <button id="facet-stack" class="button" type="button" aria-pressed="false">叠加条件</button>
           <button id="facet-done" class="button primary" type="button">完成</button>
         </div>
         <div id="letters" class="letters" aria-label="按首字母" hidden></div>
@@ -277,6 +285,7 @@
         <h3>曲库</h3>
         <button type="button" class="go" data-tab="folders" data-admin hidden><span>音乐目录</span><small id="now-folders"></small><svg><use href="#i-on" /></svg></button>
         <button type="button" class="go" data-tab="info" data-admin hidden><span>补全歌曲信息</span><small id="now-info"></small><svg><use href="#i-on" /></svg></button>
+        <button type="button" class="go" data-tab="ai" data-admin hidden><span>AI</span><small id="now-ai"></small><svg><use href="#i-on" /></svg></button>
         <button type="button" class="go" data-tab="clean" data-admin hidden><span>清理重复</span><small id="now-clean"></small><svg><use href="#i-on" /></svg></button>
         <div class="setting"><span id="library-status"></span><button id="refresh" class="button" type="button">更新曲库</button></div>
         <h3 data-admin hidden>管理</h3>
@@ -362,6 +371,7 @@
       </section>
       <section data-panel="folders" hidden>
           <div id="folder-list"></div>
+          <div id="folder-bin"></div>
           <button id="folder-add" class="button" type="button">添加目录</button>
           <div id="folder-browser" hidden></div>
           <label class="setting">自动找新歌
@@ -386,16 +396,31 @@
           <div id="ask-list"></div>
           <div class="route-actions"><button id="ask-all" class="button" type="button">这些都对</button></div>
         </div>
-        <h3>AI</h3>
-        <p class="hint">填了密钥，AI 就来帮忙：整理时，给规则和网上都定不了的歌手归类，把同一位歌手的不同写法合到一起，每位只问一次；听歌时，排今日推荐和主题歌单，按一句话选歌，找相似的歌，接着往下放。不填、用完或连不上，就按规则来。AI 不动文件，也不决定删哪首。</p>
+      </section>
+      <section data-panel="ai" hidden>
+        <p class="hint">先按规则来，规则定不了的才问 AI，每样只问一次。没填密钥、用完或连不上，就只按规则。</p>
+        <ul class="hint">
+          <li>整理：归类、认歌手、理顺歌名和歌手的写法</li>
+          <li>重复：名字不同但像同一首的，由它确认</li>
+          <li>听歌：今日推荐、为你整理、一句话选歌、相似的歌、接着放</li>
+          <li>歌词：搜不到时，换正确的歌名和歌手再搜（不会编歌词）</li>
+        </ul>
         <p id="ai-state" class="hint"></p>
         <div id="ai-actions" class="route-actions">
           <button id="ai-try" class="button" type="button">先试 30 项</button>
-          <button id="ai-run" class="button" type="button">全部归类</button>
+          <button id="ai-run" class="button" type="button">全部处理</button>
           <button id="ai-stop" class="button" type="button">停止</button>
-          <button id="ai-forget" class="button" type="button">清掉 AI 的分类</button>
+          <button id="ai-forget" class="button" type="button">清掉 AI 的结果</button>
         </div>
         <div id="ai-picks-setting" class="setting" hidden><label class="what" for="ai-picks"><b>推荐和选歌也用 AI</b><small>会把候选歌的歌名、歌手，和你爱听的歌手、风格发给 AI</small></label><input id="ai-picks" type="checkbox" /></div>
+        <form id="ai-tune" class="route-form">
+          <label>每月最多用多少万 token<input id="ai-limit" type="number" min="1" max="1000000" step="1" required /></label>
+          <label>回答不好时自动重问<select id="ai-retry">
+            <option value="0">不重问</option><option value="1">1 次</option><option value="2">2 次</option><option value="3">3 次</option><option value="5">5 次</option>
+          </select></label>
+          <p class="hint">漏答、答非所问、挑的歌太少或总是同一位歌手，都算不好。重问也算 token。</p>
+          <div class="route-actions"><button class="button" type="submit">保存</button></div>
+        </form>
         <details id="ai-settings">
           <summary>接口设置</summary>
           <form id="ai-form" class="route-form">
@@ -410,24 +435,26 @@
             <label>密钥（只存在 NAS 上）<input id="ai-key" type="password" autocomplete="off" /></label>
             <label>模型<input id="ai-model" type="text" list="ai-models" autocapitalize="none" autocomplete="off" /></label>
             <datalist id="ai-models"></datalist>
-            <label>每月最多用多少万 token<input id="ai-limit" type="number" min="1" max="100000" /></label>
             <div class="route-actions"><button class="button primary" type="submit">保存并测试</button><button id="ai-list" class="button" type="button">列出模型</button></div>
           </form>
         </details>
       </section>
       <section data-panel="clean" hidden>
         <section id="clean" hidden>
-          <p class="hint">除非打开自动清理，你点了才清理。文件先移到音乐目录里的“重复歌曲回收”，可以放回。</p>
+          <p class="hint">重复的文件只移到音乐目录里的“重复歌曲回收”，不会真的删，随时可以放回。</p>
           <p id="clean-said" role="status" hidden></p>
           <p id="clean-locked" class="hint" hidden></p>
-          <div class="setting"><span class="what"><b>完全一样的文件</b><small id="clean-same"></small></span><span id="clean-find" class="acts"></span></div>
-          <div id="clean-auto-setting" class="setting" hidden><label class="what" for="clean-auto"><b>自动清理重复的歌</b><small id="clean-auto-text"></small></label><input id="clean-auto" type="checkbox" /></div>
+          <div id="clean-auto-setting" class="setting" hidden><label class="what" for="clean-auto"><b>自动清理重复的歌</b><small id="clean-auto-text"></small></label><button id="clean-now" class="button" type="button" data-act="now">现在就清理</button><input id="clean-auto" type="checkbox" /></div>
           <div class="setting"><span class="what"><b>回收站</b><small id="clean-bin-text"></small></span><button id="clean-bin-open" class="button" type="button" data-act="bin">查看</button></div>
+          <details id="clean-by-hand">
+            <summary>自己挑</summary>
+            <div class="setting"><span class="what"><b>完全一样的文件</b><small id="clean-same"></small></span><span id="clean-find" class="acts"></span></div>
           <div id="clean-choose">
             <label class="setting"><span class="what"><b>同一首歌的不同版本</b><small id="clean-sum"></small></span>
               <select id="clean-one"><option value="two">无损、有损各留一份</option><option value="one">只留最好的</option></select>
             </label>
           </div>
+          </details>
           <div id="clean-list"></div>
           <div id="clean-do" class="route-actions"></div>
           <div id="clean-pager" class="route-actions" hidden><button id="clean-back" class="button" type="button" data-act="back">上一页</button><span id="clean-page"></span><button id="clean-on" class="button" type="button" data-act="on">下一页</button></div>

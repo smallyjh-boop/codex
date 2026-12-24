@@ -38,6 +38,7 @@ func setUp(t *testing.T, web fakeWeb, songs []rawSong) (*online, *ai) {
 	c.more = func() learned {
 		more := learned{online: o.snapshot()}
 		more.aiArtists, more.aiSongs, more.aiNames = a.answers()
+		more.same = a.sames()
 		return more
 	}
 	c.raw = songs
@@ -210,12 +211,16 @@ func TestAI(t *testing.T) {
 		}
 		asked++
 		content := `好的：{"items":[{"n":1,"style":"民谣","language":"华语","scenes":["安静","火星"]},{"n":2,"style":"不存在的","artist":"乙队"},{"n":99,"style":"摇滚"}]}`
+		if strings.Contains(string(body), "没有歌手信息") {
+			content = `{"items":[{"n":1,"style":"不存在的","artist":"乙队"}]}`
+		}
 		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": content}}}, "usage": map[string]any{"total_tokens": 700}})
 	}))
 	defer service.Close()
 	songs := untagged("歌一", "歌二", "丙丁-乙队")
 	songs[0].Artist, songs[1].Artist = "无名甲", "无名甲"
 	_, a := setUp(t, func(*http.Request) (int, string) { return 500, "" }, songs)
+	a.state.Retry = new(int) // see TestAITellsCopies
 	form := map[string][]string{"url": {service.URL}, "key": {"k"}, "model": {"m"}, "limit": {"1"}}
 	if err := a.order(context.Background(), "ai-set", form); err != nil {
 		t.Fatal(err)
@@ -225,6 +230,9 @@ func TestAI(t *testing.T) {
 		t.Fatalf("%d to ask, want one artist and one song", n)
 	}
 	if err := a.run(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.run(context.Background(), false); err != nil { // 1400 tokens now
 		t.Fatal(err)
 	}
 	facts := a.catalog.found
@@ -237,7 +245,6 @@ func TestAI(t *testing.T) {
 	if len(a.waiting()) != 1 { // the artist just learned is a new question
 		t.Errorf("%+v", a.waiting())
 	}
-	a.run(context.Background(), false) // 1400 tokens now
 	if err := a.sort(context.Background(), []aiItem{{Name: "x"}}); err == nil || !strings.Contains(err.Error(), "上限") {
 		t.Error("over the limit:", err)
 	}
