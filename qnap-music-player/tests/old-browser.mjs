@@ -79,6 +79,7 @@ try {
   const head = await run('(() => { const one = document.querySelector("#opened .cover").getBoundingClientRect(); return [one.width, one.height]; })()');
   check("打开的专辑封面小而方", head[1] < 100 && Math.abs(head[0] - head[1]) < 2, head.join());
   await picture("old-album");
+  await run(`document.querySelector('#facet-tabs [data-facet="sorts"]').click()`);
   await run('document.querySelector("#show-all").click()');
   const top = await run('document.querySelector("#song-list").scrollTop');
   await run('document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }))');
