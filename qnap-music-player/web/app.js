@@ -2131,6 +2131,36 @@ const session = savedSession();
 if (session) resume(session);
 else showLogin();
 
+// A page may stay open for days while the NAS brings itself up to date.
+if (!installed) {
+  let first = "";
+  let told = false;
+  let touched = Date.now();
+  let looking = false;
+  const newPage = () => {
+    const idle = Date.now() - touched > 5 * 60_000 && !player.playing && !state.picking && !document.querySelector("dialog[open]");
+    if (idle && savedSession()) return location.reload();
+    if (!told) toast("播放器升级了，刷新网页就能用上新版。");
+    told = true;
+  };
+  const look = async () => {
+    if (looking || document.hidden) return;
+    looking = true;
+    try {
+      const now = (await fetch("./", { method: "HEAD", cache: "no-store" })).headers.get("X-Version");
+      first ||= now || "";
+      if (now && now !== first) newPage();
+    } catch {
+      // the NAS cannot be reached; there is another time
+    }
+    looking = false;
+  };
+  for (const kind of ["pointerdown", "keydown"]) document.addEventListener(kind, () => (touched = Date.now()), true);
+  document.addEventListener("visibilitychange", look);
+  setInterval(look, 10 * 60_000);
+  look();
+  navigator.serviceWorker?.addEventListener("message", (event) => event.data === "updated" && newPage());
+}
 if (!installed && "serviceWorker" in navigator && window.isSecureContext) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 }

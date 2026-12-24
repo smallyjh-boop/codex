@@ -57,6 +57,7 @@ func loadWeb(dir string) (http.Handler, error) {
 		header.Set("Content-Type", item.kind)
 		header.Set("Cache-Control", "no-cache")
 		header.Set("ETag", item.tag)
+		header.Set("X-Version", version) // pages that stay open notice an upgrade
 		header.Set("Vary", "Accept-Encoding")
 		header.Set("X-Content-Type-Options", "nosniff")
 		if r.Header.Get("If-None-Match") == item.tag {

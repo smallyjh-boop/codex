@@ -335,7 +335,7 @@ func (u *updater) follow(ctx context.Context, wanted func() bool) {
 		wait = 20 * time.Minute
 		u.settled()
 		u.mu.Lock()
-		old := time.Since(u.checked) > 6*time.Hour
+		old := time.Since(u.checked) > time.Hour
 		u.mu.Unlock()
 		if !wanted() {
 			continue
