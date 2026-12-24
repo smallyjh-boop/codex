@@ -89,6 +89,7 @@ function centre() {
     ...Array.from({ length: 21 }, (_, i) => ({ title: `歌${i}`, artist: "某人", copies: [copy(`c${i}`, "mp3", 320, false), copy(`d${i}`, "mp3", 128, true, i ? "" : "整轨里的歌")] }))
   ];
   let same = 0;
+  let auto = false;
   let bin = [];
   let work = null;
   const cleaning = (form) => {
@@ -108,10 +109,11 @@ function centre() {
     if (order === "copies-apart") groups = groups.filter((one) => one.copies[0].id !== ids[0]);
     if (order === "bin-restore") bin = ids.length ? bin.filter((one) => !ids.includes(one.id)) : [];
     if (order === "bin-empty") bin = [];
+    if (order.startsWith("copies-auto-")) auto = order === "copies-auto-on";
     const at = Number(form.get("offset"));
     const list = form.get("bin") === "true" ? bin : groups;
     return {
-      busy: busy || { job: "", done: 0, total: 0, said }, same, sameSize: same * 5e6, checked: same ? "x" : "", bin: bin.length, binSize: bin.length * 4e6,
+      busy: busy || { job: "", done: 0, total: 0, said }, same, sameSize: same * 5e6, checked: same ? "x" : "", auto, autoSaid: "移走了 3 首，0.1 GB。", autoAt: "2026-01-02T03:04:05Z", bin: bin.length, binSize: bin.length * 4e6,
       list: list.slice(at, at + 20), count: list.length, drop: groups.length, dropSize: 1e8, locked: ["/share/Old"]
     };
   };

@@ -416,10 +416,11 @@
       </section>
       <section data-panel="clean" hidden>
         <section id="clean" hidden>
-          <p class="hint">你点了才清理。文件先移到音乐目录里的“重复歌曲回收”，可以放回。</p>
+          <p class="hint">除非打开自动清理，你点了才清理。文件先移到音乐目录里的“重复歌曲回收”，可以放回。</p>
           <p id="clean-said" role="status" hidden></p>
           <p id="clean-locked" class="hint" hidden></p>
           <div class="setting"><span class="what"><b>完全一样的文件</b><small id="clean-same"></small></span><span id="clean-find" class="acts"></span></div>
+          <div id="clean-auto-setting" class="setting" hidden><label class="what" for="clean-auto"><b>自动清理重复的歌</b><small id="clean-auto-text"></small></label><input id="clean-auto" type="checkbox" /></div>
           <div class="setting"><span class="what"><b>回收站</b><small id="clean-bin-text"></small></span><button id="clean-bin-open" class="button" type="button" data-act="bin">查看</button></div>
           <div id="clean-choose">
             <label class="setting"><span class="what"><b>同一首歌的不同版本</b><small id="clean-sum"></small></span>

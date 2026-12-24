@@ -1,9 +1,10 @@
-// 清理重复: shows the copies of one song side by side. Nothing is ever cleared by
-// itself, and cleared files only move into a bin on the NAS. See server/copies.go.
+// 清理重复: shows the copies of one song side by side. Spare copies are only
+// cleared by themselves if that is switched on, and cleared files only move into a bin
+// on the NAS. See server/copies.go.
 
 const PAGE = 20;
 
-export function createCopies({ $, state, toast, number, escapeHtml, errorMessage, reload, sure, size, pausePlayer }) {
+export function createCopies({ $, state, toast, number, escapeHtml, errorMessage, reload, sure, size, when, pausePlayer }) {
   let view = null;
   let offset = 0;
   let inBin = false;
@@ -60,6 +61,9 @@ export function createCopies({ $, state, toast, number, escapeHtml, errorMessage
     $("clean-find").innerHTML = busy.job
       ? button("stop", "停止")
       : (same ? button("same", `清理这 ${number(same)} 个`, "", "primary") : "") + button("find", checked ? "重新找" : "开始找");
+    $("clean-auto-setting").hidden = view.auto === undefined; // a server from before 0.9.4
+    $("clean-auto").checked = Boolean(view.auto);
+    $("clean-auto-text").textContent = "每天一次，没人听歌时做。每首歌留音质最好的无损、有损各一份，其余先进回收站；放回去的不会再自动清理。" + (view.autoSaid ? `上次 ${when(view.autoAt)}：${view.autoSaid}` : "");
     $("clean-bin-text").textContent = bin ? `${number(bin)} 个文件，占 ${size(binSize)}` : "空的";
     $("clean-bin-open").hidden = !bin && !inBin;
     $("clean-bin-open").textContent = inBin ? "收起" : "查看";
@@ -169,6 +173,11 @@ export function createCopies({ $, state, toast, number, escapeHtml, errorMessage
     choice.set(target.dataset.copy, target.checked);
     target.closest(".copy").querySelector("i").textContent = target.checked ? "清掉" : "留下";
     renderDo();
+  });
+  $("clean-auto").addEventListener("change", async ({ target }) => {
+    const on = target.checked;
+    if (await send(on ? "copies-auto-on" : "copies-auto-off")) toast(on ? "已打开，没人听歌时开始第一次。" : "已关掉自动清理。");
+    else target.checked = Boolean(view?.auto);
   });
   $("clean-one").addEventListener("change", () => {
     offset = 0;

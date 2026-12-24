@@ -154,3 +154,10 @@ sound. Not tested on the NAS.
 
 - Menus as agreed with the owner: settings are one page of groups with a small page behind each line, see
   `08-设置中心.md`; favourites and disliked songs moved to 歌单; fewer buttons after ticking songs and on the player page.
+
+## 0.9.4
+
+- Spare copies can be cleared once a day (`follow` in `server/copies.go`), off by default: the best lossless and the best
+  compressed file of each song stay. Tested with Go and page tests only, not in a container or on the NAS.
+- The updater looked for releases in another repository, so no NAS got a new version by itself. Versions up to 0.9.3 have
+  to be replaced by hand once; the old compose file also mounts the music read-only, so nothing could be cleared.

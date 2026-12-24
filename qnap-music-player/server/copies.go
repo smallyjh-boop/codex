@@ -25,7 +25,8 @@ import (
 // Clearing out copies of the same song. This is the only part of the program that
 // touches music files, and only when the administrator asks: it moves them into a
 // folder of their own below the music folder, can put them back, and deletes them
-// for good only when told to empty that folder.
+// for good only when told to empty that folder. Spare copies can also be moved
+// there once a day, see follow; that is off unless switched on.
 
 const binName = "重复歌曲回收"
 
@@ -65,10 +66,13 @@ type copies struct {
 	checked bool
 	same    [][]string // songs whose files are equal byte for byte, the one to keep first
 	bin     []binned
+	auto    string // how the last cleaning by itself ended, and when
+	autoAt  time.Time
+	handed  map[string]bool // listener and song whose plays were counted over; a second try must not add them again
 }
 
 func newCopies(data string, nav *navidrome, c *catalog, t *tracks) *copies {
-	s := &copies{binFile: filepath.Join(data, "qnap", "recycled.json"), sumFile: filepath.Join(data, "qnap", "sums.json"), nav: nav, catalog: c, tracks: t}
+	s := &copies{binFile: filepath.Join(data, "qnap", "recycled.json"), sumFile: filepath.Join(data, "qnap", "sums.json"), nav: nav, catalog: c, tracks: t, handed: map[string]bool{}}
 	if raw, err := os.ReadFile(s.binFile); err == nil {
 		if err := json.Unmarshal(raw, &s.bin); err != nil {
 			log.Print("回收清单读不了：", err)
@@ -454,10 +458,12 @@ func (s *copies) clear(ctx context.Context, list []move, equal bool) error {
 	s.bin = slices.DeleteFunc(s.bin, func(one binned) bool { return taken[one.To] && !moved[one.To] })
 	err = writeFile(s.binFile, s.bin)
 	left := s.same[:0:0]
+	away := map[string]bool{}
+	for _, one := range planned {
+		away[one.ID] = moved[one.To]
+	}
 	for _, set := range s.same {
-		set = slices.DeleteFunc(slices.Clone(set), func(id string) bool {
-			return slices.ContainsFunc(planned, func(one binned) bool { return one.ID == id && moved[one.To] })
-		})
+		set = slices.DeleteFunc(slices.Clone(set), func(id string) bool { return away[id] })
 		if len(set) > 1 {
 			left = append(left, set)
 		}
@@ -528,6 +534,22 @@ func (s *copies) restore(ctx context.Context, ids []string) error {
 		}
 	}
 	s.mu.Unlock()
+	// What is wanted back is not cleared again behind the owner's back.
+	if err := s.nav.choose(func(c *choices) error {
+		known := map[string]bool{}
+		for _, path := range c.Keep {
+			known[path] = true
+		}
+		for _, one := range list {
+			if !known[one.From] {
+				known[one.From] = true
+				c.Keep = append(c.Keep, one.From)
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
 	back, failed := map[string]bool{}, ""
 	for i, one := range list {
 		if ctx.Err() != nil {
@@ -603,6 +625,151 @@ func (s *copies) empty(ctx context.Context) error {
 	}
 	s.say(text)
 	return err
+}
+
+// --- once a day, if switched on
+
+const autoJob = "正在自动清理"
+
+func (s *copies) wanted() bool {
+	s.nav.mu.Lock()
+	defer s.nav.mu.Unlock()
+	return s.nav.choices.AutoClean
+}
+
+// follow clears spare copies once a day while nobody listens.
+func (s *copies) follow(ctx context.Context, quiet func() bool) {
+	var last time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Minute):
+		}
+		if !s.wanted() {
+			last = time.Time{} // switched on again, it starts soon
+		} else if time.Since(last) >= 24*time.Hour && quiet() && s.start(ctx, autoJob, s.automatic) == nil {
+			last = time.Now()
+		}
+	}
+}
+
+// automatic clears the spare copies first, which leaves fewer files to compare.
+func (s *copies) automatic(ctx context.Context) error {
+	var said []string
+	clear := func(list []move, equal bool) error {
+		if !s.wanted() {
+			return errors.New("已停止。")
+		}
+		if len(list) == 0 {
+			return nil
+		}
+		err := s.clear(ctx, list, equal)
+		s.mu.Lock()
+		if err == nil {
+			said = append(said, s.said)
+		}
+		s.mu.Unlock()
+		return cmp.Or(err, ctx.Err())
+	}
+	err := clear(s.spare(), false)
+	if err == nil {
+		if err = s.find(ctx); err == nil {
+			err = clear(s.alike(true), true)
+		}
+	}
+	if errors.Is(err, context.Canceled) {
+		err = errors.New("已停止，下次接着做。")
+	}
+	if err != nil {
+		said = append(said, err.Error())
+	}
+	if len(said) == 0 {
+		said = append(said, "没有要清理的。")
+	}
+	if locked := s.locked(); len(locked) > 0 {
+		said = append(said, strings.Join(locked, "、")+" 只能读，里面的清理不了。")
+	}
+	s.mu.Lock()
+	s.auto, s.autoAt = strings.Join(said, ""), time.Now()
+	s.said = s.auto
+	s.mu.Unlock()
+	if err != nil {
+		return errors.New(s.auto)
+	}
+	return nil
+}
+
+// locked are the music folders in which nothing can be moved.
+func (s *copies) locked() []string {
+	list := []string{}
+	for _, item := range s.nav.folderList() {
+		if !item.Off && !writable(item.Path) {
+			list = append(list, item.Host)
+		}
+	}
+	return list
+}
+
+// careful says whether a file may go in favour of another without anybody
+// looking. Everything the owner or a listener could miss stays: files put back
+// before, songs said to be different, and copies in another folder than the one
+// kept while some accounts may not hear every folder.
+func (s *copies) careful() func(drop, into rawSong) bool {
+	s.nav.mu.Lock()
+	defer s.nav.mu.Unlock()
+	limited := len(s.nav.choices.Limits) > 0
+	keep, apart := map[string]bool{}, map[string]bool{}
+	for _, path := range s.nav.choices.Keep {
+		keep[path] = true
+	}
+	for _, pair := range s.nav.choices.Apart {
+		apart[pair] = true
+	}
+	return func(drop, into rawSong) bool {
+		return !keep[drop.full()] && !apart[pairOf(drop.ID, into.ID)] && (!limited || drop.LibraryPath == into.LibraryPath)
+	}
+}
+
+// spare lists the copies next to a better one of the same sort: of every song the
+// best lossless and the best compressed file stay.
+func (s *copies) spare() []move {
+	found, songs := s.catalog.current()
+	byID := make(map[string]rawSong, len(songs))
+	for _, song := range songs {
+		byID[song.ID] = song
+	}
+	fixed, may := s.fixture(), s.careful()
+	var list []move
+	for _, song := range songs {
+		fact := found[song.ID]
+		into, known := byID[fact.Better]
+		if fact.Double && known && fixed(song) == "" && may(song, into) {
+			list = append(list, move{song.ID, into.ID})
+		}
+	}
+	return list
+}
+
+// alike lists what can go of the files that are equal byte for byte.
+func (s *copies) alike(careful bool) []move {
+	_, songs := s.catalog.current()
+	byID := make(map[string]rawSong, len(songs))
+	for _, song := range songs {
+		byID[song.ID] = song
+	}
+	may := s.careful()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var list []move
+	for _, set := range s.same {
+		for _, id := range set[1:] {
+			if !careful || may(byID[id], byID[set[0]]) {
+				list = append(list, move{id, set[0]})
+			}
+		}
+	}
+	return list
 }
 
 // --- what listeners keep about a song
@@ -710,6 +877,9 @@ func (s *copies) handOver(ctx context.Context, moves []move) error {
 				if err != nil {
 					played = time.Now()
 				}
+				if s.handed[listener.Username+"|"+one.drop] {
+					continue
+				}
 				for range min(old.Count, manyPlays) {
 					plays.Add("id", one.into)
 					plays.Add("time", strconv.FormatInt(played.UnixMilli(), 10))
@@ -727,6 +897,9 @@ func (s *copies) handOver(ctx context.Context, moves []move) error {
 					return err
 				}
 				plays["id"], plays["time"] = plays["id"][n:], plays["time"][n:]
+			}
+			for _, one := range part {
+				s.handed[listener.Username+"|"+one.drop] = true
 			}
 		}
 	}
@@ -828,18 +1001,22 @@ func (s *copies) order(ctx context.Context, order string, form url.Values) error
 		}
 		return nil
 	case "copies-same":
-		var list []move
-		s.mu.Lock()
-		for _, set := range s.same {
-			for _, id := range set[1:] {
-				list = append(list, move{id, set[0]})
-			}
-		}
-		s.mu.Unlock()
+		list := s.alike(false)
 		if len(list) == 0 {
 			return errors.New("没有完全一样的文件。")
 		}
 		return s.start(ctx, "正在清理", func(ctx context.Context) error { return s.clear(ctx, list, true) })
+	case "copies-auto-on", "copies-auto-off":
+		on := order == "copies-auto-on"
+		if err := s.nav.choose(func(c *choices) error { c.AutoClean = on; return nil }); err != nil {
+			return err
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !on && s.job == autoJob {
+			s.halt()
+		}
+		return nil
 	case "copies-clear":
 		list, err := s.plan(ids)
 		if err != nil {
@@ -889,8 +1066,12 @@ func (s *copies) view(form url.Values) map[string]any {
 		}
 	}
 	bin := slices.Clone(s.bin)
+	auto, autoAt := s.auto, ""
+	if !s.autoAt.IsZero() {
+		autoAt = s.autoAt.UTC().Format(time.RFC3339)
+	}
 	s.mu.Unlock()
-	view := map[string]any{"busy": busy, "same": same, "sameSize": equal, "checked": checked}
+	view := map[string]any{"busy": busy, "same": same, "sameSize": equal, "checked": checked, "auto": s.wanted(), "autoSaid": auto, "autoAt": autoAt}
 	var inBin int64
 	for _, one := range bin {
 		inBin += one.Size
@@ -924,13 +1105,7 @@ func (s *copies) view(form url.Values) map[string]any {
 		list = append(list, map[string]any{"title": best.Title, "artist": strings.Join(best.Artists, " / "), "copies": copies})
 	}
 	view["list"], view["count"], view["drop"], view["dropSize"] = list, len(groups), drop, spare
-	locked := []string{}
-	for _, item := range s.nav.folderList() {
-		if !item.Off && !writable(item.Path) {
-			locked = append(locked, item.Host)
-		}
-	}
-	view["locked"] = locked
+	view["locked"] = s.locked()
 	return view
 }
 

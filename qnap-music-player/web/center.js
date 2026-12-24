@@ -197,7 +197,7 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     return false;
   }
 
-  const copies = createCopies({ $, state, toast, number, escapeHtml, errorMessage, reload, sure, size, pausePlayer });
+  const copies = createCopies({ $, state, toast, number, escapeHtml, errorMessage, reload, sure, size, when, pausePlayer });
   $("menu").addEventListener("close", copies.close);
 
   const acts = {
