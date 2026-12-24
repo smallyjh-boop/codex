@@ -76,6 +76,7 @@ func main() {
 		return !nav.choices.UpdateManual
 	})
 	go s.keepUp(ctx)
+	go s.copies.follow(ctx, updates.quiet)
 	go daily(ctx, data, func() bool { return nav.adminName() != "" })
 
 	listener := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: s.routes(), ReadHeaderTimeout: 20 * time.Second}

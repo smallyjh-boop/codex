@@ -33,7 +33,7 @@ import (
 // the image and is not changed.
 
 const (
-	releaseRepo = "smallyjh-boop/codex"
+	releaseRepo = "smallyjh-boop/qnap-musicplay"
 	releaseMark = "qnap-music-v" // the tags of this program in the repository
 )
 
@@ -346,13 +346,17 @@ func (u *updater) follow(ctx context.Context, wanted func() bool) {
 		u.mu.Lock()
 		next := u.latest.Version
 		u.mu.Unlock()
-		quiet := time.Since(time.Unix(u.lastPlay.Load(), 0)) > 15*time.Minute
-		if next != "" && newer(next, version) && next != u.state().Bad && quiet {
+		if next != "" && newer(next, version) && next != u.state().Bad && u.quiet() {
 			if err := u.install(ctx); err != nil {
 				log.Print("自动升级：", err)
 			}
 		}
 	}
+}
+
+// quiet says that nobody has started a song for a while.
+func (u *updater) quiet() bool {
+	return time.Since(time.Unix(u.lastPlay.Load(), 0)) > 15*time.Minute
 }
 
 func (u *updater) summary(auto bool) map[string]any {

@@ -206,3 +206,106 @@ func TestMissingSongsHideNothing(t *testing.T) {
 		t.Errorf("%+v", found["b"])
 	}
 }
+
+func TestClearingByItself(t *testing.T) {
+	ctx := context.Background()
+	twice := func() *shelf {
+		x, y := song("x", "x.mp3", 128), song("y", "deep/x.mp3", 128)
+		x.Artist, y.Artist = "", "" // only their bytes say that they are the same
+		return copiesOf(t, []rawSong{x, y}, map[string]string{"x": "sound", "y": "sound"})
+	}
+	l := twice()
+	if l.wanted() || l.view(url.Values{})["auto"] != false {
+		t.Error("on without being asked")
+	}
+	if err := l.automatic(ctx); err == nil || !l.has("deep/x.mp3") {
+		t.Error("cleared while switched off", err)
+	}
+	if err := l.order(ctx, "copies-auto-on", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.automatic(ctx); err != nil || l.has("deep/x.mp3") || !l.has("x.mp3") || !l.has(binName+"/deep/x.mp3") || !strings.Contains(l.auto, "移走了 1 首") {
+		t.Error(err, l.auto)
+	}
+	// Put back, it stays, also after a new start; by hand it can still go.
+	if err := l.restore(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	l.catalog.again()
+	if err := l.automatic(ctx); err != nil || !l.has("deep/x.mp3") {
+		t.Error("cleared again what was put back", err)
+	}
+	if raw, _ := os.ReadFile(l.nav.settingsFile()); !strings.Contains(string(raw), "deep/x.mp3") {
+		t.Error("not remembered")
+	}
+	if len(l.alike(false)) != 1 {
+		t.Error("cannot be cleared by hand any more")
+	}
+
+	l = twice()
+	l.order(ctx, "copies-auto-on", nil)
+	l.nav.choose(func(c *choices) error { c.Apart = []string{pairOf("x", "y")}; return nil })
+	if err := l.automatic(ctx); err != nil || !l.has("deep/x.mp3") {
+		t.Error("cleared songs said to be different", err)
+	}
+
+	// An account that may not hear every folder would lose the song.
+	l = twice()
+	l.order(ctx, "copies-auto-on", nil)
+	if err := l.find(ctx); err != nil {
+		t.Fatal(err)
+	}
+	l.nav.choose(func(c *choices) error { c.Limits["kid"] = []int{2}; return nil })
+	if len(l.alike(true)) != 1 {
+		t.Error("the same folder is fine")
+	}
+	l.catalog.raw[1].LibraryPath = "/elsewhere"
+	if len(l.alike(true)) != 0 {
+		t.Error("cleared from a folder somebody else needs")
+	}
+}
+
+func TestSpareCopiesGoByThemselves(t *testing.T) {
+	ctx := context.Background()
+	songs := []rawSong{song("flac", "a.flac", 900), song("ape", "b.ape", 700), song("mp3", "c.mp3", 320), song("mp3low", "d.mp3", 128),
+		song("live", "e.mp3", 128), song("nobody", "f.mp3", 64)}
+	songs[4].Duration = 400
+	songs[5].Artist, songs[5].Title = "", "无名"
+	contents := map[string]string{"flac": "1", "ape": "22", "mp3": "333", "mp3low": "4444", "live": "55555", "nobody": "666666"}
+	l := copiesOf(t, songs, contents)
+	l.order(ctx, "copies-auto-on", nil)
+	if err := l.automatic(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for path, stays := range map[string]bool{"a.flac": true, "b.ape": false, "c.mp3": true, "d.mp3": false, "e.mp3": true, "f.mp3": true} {
+		if l.has(path) != stays {
+			t.Errorf("%s stays: %v", path, !stays)
+		}
+	}
+	plays := func() (n int) {
+		for _, one := range l.asked {
+			if strings.HasPrefix(one, "kid /rest/scrobble") {
+				n++
+			}
+		}
+		return n
+	}
+	if plays() != 1 {
+		t.Errorf("%q", l.asked)
+	}
+	// A second try does not count the plays again.
+	if err := l.handOver(ctx, []move{{"mp3low", "mp3"}}); err != nil || plays() != 1 {
+		t.Error(err, l.asked)
+	}
+	if err := l.restore(ctx, []string{"ape"}); err != nil {
+		t.Fatal(err)
+	}
+	l.catalog.again()
+	if err := l.automatic(ctx); err != nil || !l.has("b.ape") {
+		t.Error("cleared again what was put back", err)
+	}
+	// Switching off stops the work.
+	if l.order(ctx, "copies-auto-off", nil); l.automatic(ctx) == nil {
+		t.Error("went on")
+	}
+}

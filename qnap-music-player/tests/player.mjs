@@ -312,6 +312,15 @@ await Promise.all([
 
     // 清理重复
     await t.menu("clean");
+    await page.locator("#clean-auto").waitFor();
+    check("自动清理默认关着，写着上次的结果", !(await page.isChecked("#clean-auto")) && (await t.text("#clean-auto-text")).includes("移走了 3 首"));
+    await page.check("#clean-auto");
+    await t.toast("已打开");
+    await t.menu("clean");
+    await page.waitForFunction(() => document.querySelector("#clean-auto").checked);
+    check("打开后记在 NAS 上", t.server.requests.some((r) => r.do === "copies-auto-on"));
+    await page.uncheck("#clean-auto");
+    await t.toast("已关掉");
     await page.click('#clean-find [data-act="find"]');
     await page.locator('#clean-find [data-act="stop"]').waitFor();
     const same = page.locator('#clean-find [data-act="same"]');
