@@ -1,15 +1,12 @@
-package dev.qnapmusic.wear
+package dev.qnapmusic.app
 
-import dev.qnapmusic.app.Account
-import dev.qnapmusic.app.Network
-import dev.qnapmusic.app.Song
 import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The few questions the watch asks the NAS. All calls block. */
+/** The few questions the watch and the car ask the NAS. All calls block. */
 class Nas(private val network: Network, private val account: Account) {
     class WrongPassword : IOException()
 

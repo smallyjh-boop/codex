@@ -227,6 +227,21 @@ export class SubsonicClient {
     return this.request("qnapFailed", { id, said, device }, true);
   }
 
+  // What was played and skipped, see history in web/recommend.js; null from an older NAS.
+  async heard(params) {
+    try {
+      return (await this.request("qnapHeard", params, true)).qnapHeard || null;
+    } catch (error) {
+      if (error instanceof SubsonicError) return null;
+      throw error;
+    }
+  }
+
+  // Playing on a television or loudspeaker, see web/cast.js.
+  async cast(order, params = {}) {
+    return (await this.request("qnapCast", { do: order, ...params }, true)).qnapCast;
+  }
+
   // See web/place.js. Has to arrive even when the page is being closed.
   tellPlace(place) {
     return this.request("qnapPlace", place, true, { keepalive: true });

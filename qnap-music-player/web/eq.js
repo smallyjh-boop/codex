@@ -41,6 +41,20 @@ export class WebEqualizer {
     this.level = 1; // see loudness.js, where the volume of the player itself is fixed
   }
 
+  // Another player element takes over for the next song.
+  follow(audio) {
+    this.audio = audio;
+    if (this.chain) this.connect(audio);
+  }
+
+  connect(audio) {
+    const { context, volume, sources } = this.chain;
+    if (sources.has(audio)) return;
+    sources.add(audio);
+    context.createMediaElementSource(audio).connect(volume);
+    audio.addEventListener("play", () => context.resume());
+  }
+
   setLevel(level) {
     this.level = level;
     if (this.chain) this.set(this.wanted);
@@ -66,9 +80,9 @@ export class WebEqualizer {
         filter.Q.value = WIDTH;
         return filter;
       });
-      [context.createMediaElementSource(this.audio), volume, ...filters, destination].reduce((from, to) => (from.connect(to), to));
-      this.chain = { context, volume, filters };
-      this.audio.addEventListener("play", () => context.resume());
+      [volume, ...filters, destination].reduce((from, to) => (from.connect(to), to));
+      this.chain = { context, volume, filters, sources: new WeakSet() };
+      this.connect(this.audio);
     }
     const { context, volume, filters } = this.chain;
     volume.gain.value = (on ? 10 ** (headroom(gains) / 20) : 1) * this.level;

@@ -270,7 +270,7 @@ sound. Not tested on the NAS.
 - `web/more.js` (menu of one song, sleep timer, order of the queue, swipes), `web/import.js` (a list of names becomes songs).
 - Sleep timer: the page counts in a browser (`Player.setSleep`), `Engine.setSleep` in the Android app, because the page sleeps with the screen off. The end of a
   song is ExoPlayer's `pauseAtEndOfMediaItems`. In `state()`, `sleep` is seconds left, -1 for the end of the song, 0 for none. The watch has no button for it yet.
-- Left out on purpose: loudness levelling (31,000 songs would have to be measured), casting, Android Auto, crossfade.
+- Left out on purpose: loudness levelling (31,000 songs would have to be measured), casting, Android Auto, crossfade. All came later, see 0.9.22 and 0.9.26.
 - Sleep timer tried on an Android 8.1 emulator (Chrome 69): stops after its minute with the screen off, stops at the end of the song, and “play” then goes on
   with the next one. Swiping, dragging and the lock screen of an iPhone were only tried in a browser on the computer.
 
@@ -289,6 +289,17 @@ sound. Not tested on the NAS.
 - Only the device used last is offered, and only if it is not the one that asks. The Android app tells it from `Engine.kt`, because its page sleeps.
 - People who share one account see each other's place; that is what "不用了" and the setting are for.
 - Tried with the real Navidrome between two browsers, the watch with a made-up NAS. Not tried on real devices.
+
+## 0.9.26
+
+- `server/cast.go` (`qnapCast`), `web/cast.js`: the NAS is the DLNA controller, so nothing depends on the phone. It looks for devices itself; phone and PC
+  apps help (`Televisions.kt`, `desktop/network.js`) because a container may not hear the answers. Media goes out under `/cast/<secret>/` without a login.
+  Only private IPv4 addresses are spoken to. One session per account. No AirPlay or Chromecast.
+- Crossfade: two players for a few seconds, in `web/player.js` and in `Engine.kt`. If the next song is not ready in time it follows without one.
+- `Shelves.kt`, `PlaybackService.kt`: Android Auto. Only cars, assistants and trusted apps may browse.
+- `server/heard.go` (`qnapHeard`): played and skipped songs of all devices, by account.
+- Tried: casting with gmediarender (24/96 FLAC, DSD, MP3, AC3) including seek, pause, volume and going on to the next; browsing, playing and
+  crossfade of the Android part with Robolectric. Not tried with a real television, car or phone.
 
 ## 0.9.25
 

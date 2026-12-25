@@ -9,6 +9,7 @@ const bridge = window.QnapNative;
 const SHUFFLE_KEY = "qmp.shuffle";
 
 let found = null; // waits for the phone's answer
+let screens = null;
 
 const app = (host) => ({
   network: () => JSON.parse(host.network()),
@@ -32,6 +33,17 @@ const app = (host) => ({
   allowUpgrade: () => host.allowUpgrade(),
   upgradeReport: () => host.upgradeReport?.() || "",
   setEqualizer: (gains) => host.setEqualizer?.(JSON.stringify(gains)),
+  setFade: host.setFade && ((seconds) => host.setFade(seconds)),
+  // Addresses of televisions and loudspeakers in the home network, for web/cast.js.
+  findScreens:
+    host.findScreens &&
+    (() =>
+      window.QnapDesktop
+        ? host.findScreens()
+        : new Promise((resolve) => {
+            screens = resolve;
+            host.findScreens();
+          })),
   setStereo: host.setStereo && ((on) => host.setStereo(on)),
   setEven: host.setEven && ((on) => host.setEven(on))
 });
@@ -222,6 +234,10 @@ export class NativePlayer extends Player {
       super.emit("queue");
       super.emit("track");
       if (this.autoplay && !this.wary && songs.length && !this.playing) bridge.play();
+    } else if (event.type === "queue") {
+      // Chosen in the car.
+      Object.assign(this, { adopting: true, autoplay: false });
+      bridge.sync();
     } else if (event.type === "state") {
       if (this.adopting || event.state.serial !== this.serial) return;
       const changed = event.state.index !== this.index;
@@ -241,6 +257,8 @@ export class NativePlayer extends Player {
       picked?.(event.picked);
     } else if (event.type === "found") {
       found?.(event.addresses);
+    } else if (event.type === "screens") {
+      screens?.(event.places);
     } else if (event.type === "watch") {
       this.saved?.emit("watch", event.status);
     } else if (event.type === "upgrade") {

@@ -20,6 +20,7 @@ const check = (name, ok, detail = "") =>
 let running = 0;
 const waiting = [];
 async function group(name, port, { mock, ...contextOptions }, run) {
+  if (process.env.ONLY && !process.env.ONLY.split(",").includes(name)) return; // a few groups, while working on them
   if (running >= 5) await new Promise((resolve) => waiting.push(resolve));
   else running += 1;
   // Songs long enough not to end while a check is still looking; see t.finish.
@@ -747,6 +748,129 @@ await Promise.all([
     await page.waitForFunction(() => decodeURIComponent(document.querySelector("#player-cover").src).includes("Again</text>"));
     check("播放页的封面写着歌名和歌手", decodeURIComponent(await page.getAttribute("#player-cover", "src")).includes("Test Artist"));
     check("画出来的图浏览器能显示", await page.evaluate(() => document.querySelector("#player-cover").naturalWidth > 0));
+  }),
+
+  group("淡入淡出", 4201, { mock: { seconds: 20, extraSongs: 0 } }, async (t) => {
+    const { page, server } = t;
+    for (const song of server.songs) song.duration = 20;
+    await page.evaluate(() => {
+      window.sounding = []; // every element that plays, with its volume
+      const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () {
+        if (!window.sounding.includes(this)) window.sounding.push(this);
+        return play.call(this);
+      };
+    });
+    const sounds = () => page.evaluate(() => window.sounding.filter((audio) => !audio.paused).map((audio) => ({ at: audio.currentTime, volume: audio.volume })));
+    const nearEnd = (before) => page.evaluate((seconds) => {
+      const audio = window.sounding.find((one) => !one.paused);
+      audio.currentTime = audio.duration - seconds;
+    }, before);
+    await t.login();
+    await t.count("7 首");
+    await t.menu("play");
+    await page.selectOption("#fade", "3");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await t.row("Sunrise").locator(".title").click();
+    await t.playing("Sunrise");
+    await nearEnd(3.2);
+    await page.waitForFunction(() => document.querySelector("#player-title").textContent === "Lights");
+    await page.waitForFunction(() => window.sounding.filter((audio) => !audio.paused && audio.currentTime > 0.6).length === 2);
+    const both = await sounds();
+    const [old, fresh] = both.sort((a, b) => b.at - a.at);
+    check("快放完时下一首渐渐进来，两首一起响", old.at > 16 && fresh.at < 3 && old.volume > 0.05 && fresh.volume > 0.05 && old.volume < 0.8, both);
+    await page.waitForFunction(() => window.sounding.filter((audio) => !audio.paused).length === 1);
+    const [one] = await sounds();
+    check("之后只剩新的一首，音量恢复", one.at > 1 && Math.abs(one.volume - 0.8 * 10 ** (-8 / 20)) < 0.01, one);
+    await page.click("#play");
+    check("暂停管用", (await sounds()).length === 0);
+    await page.click("#play");
+    await nearEnd(1.5);
+    await page.waitForTimeout(600);
+    check("同一张专辑里不混在一起", (await sounds()).length === 1 && (await t.text("#player-title")) === "Lights", await sounds());
+    await page.waitForFunction(() => document.querySelector("#player-title").textContent === "Road");
+    await t.row("Sunrise").locator(".title").click();
+    await page.waitForFunction(() => document.querySelector("#player-title").textContent === "Sunrise" && window.sounding.some((audio) => !audio.paused && audio.currentTime > 0.05 && audio.duration > 1));
+    await nearEnd(2.5);
+    await page.waitForFunction(() => window.sounding.filter((audio) => !audio.paused).length === 2);
+    await page.click("#play");
+    await page.waitForTimeout(300);
+    check("过渡中按暂停，两首都停", (await sounds()).length === 0);
+  }),
+
+  group("投屏", 4202, { mock: { seconds: 60, extraSongs: 0 } }, async (t) => {
+    const { page, server } = t;
+    const { cast } = server;
+    const silent = () => page.evaluate(() => document.querySelector("#audio").paused);
+    const orders = () => cast.orders.map(([name]) => name).filter((name) => name !== "find").join();
+    await t.login();
+    await t.count("7 首");
+    await t.row("Sunrise").locator(".title").click();
+    await t.playing("Sunrise");
+    await page.click("#cast-button");
+    await page.waitForSelector("#cast-list button");
+    check("列出家里的设备", (await t.text("#cast-list")).includes("客厅电视") && (await t.fits()), await t.text("#cast-list"));
+    await page.click("#cast-list button");
+    await page.waitForFunction(() => document.querySelector("#cast-text").textContent === "客厅电视");
+    const [, first] = cast.orders.find(([name]) => name === "start");
+    check("整个队列交给 NAS，本机不响", first.songs.split(",")[first.index] === "song-3" && first.songs.split(",").length === 7 && (await silent()), first);
+    cast.now.position = 30;
+    await page.waitForFunction(() => /^0:3\d/.test(document.querySelector("#time").textContent));
+    cast.now.index += 1;
+    cast.now.position = 0;
+    await page.waitForFunction(() => document.querySelector("#player-title").textContent === "Lights");
+    check("电视放到下一首，页面跟着变", await silent());
+    await page.click("#next");
+    await page.waitForTimeout(300);
+    await page.click("#play");
+    await page.waitForTimeout(300);
+    check("下一首和暂停由 NAS 执行", orders() === "start,jump,pause" && !cast.now.playing && (await silent()), orders());
+    await page.click("#play");
+    await page.click("#cast-button");
+    await page.fill("#cast-volume", "45");
+    await page.locator("#cast-volume").dispatchEvent("change");
+    await page.click("#cast-close");
+    await page.waitForTimeout(300);
+    check("能调电视的音量", cast.now.volume === 45);
+    await page.click("#shuffle");
+    await page.waitForTimeout(300);
+    check("随机后新的顺序也送过去，不重放这首", cast.orders.at(-1)[0] === "queue" && !("position" in cast.orders.at(-1)[1]), cast.orders.at(-1));
+    const title = await t.text("#player-title");
+    await page.reload();
+    await page.waitForFunction((name) => document.querySelector("#cast-text").textContent === "客厅电视" && document.querySelector("#player-title").textContent === name, title);
+    check("重新打开页面，接着遥控", !/start.*start/.test(orders()) && (await silent()), orders());
+    cast.now.position = 41;
+    await page.waitForFunction(() => /^0:4\d/.test(document.querySelector("#time").textContent));
+    cast.now = null;
+    cast.problem = "客厅电视 在放别的了";
+    await t.toast("在放别的了");
+    await page.waitForFunction(() => document.querySelector("#audio").currentTime > 40);
+    check("电视被别人用了，回到本机，停在原处", (await silent()) && (await t.text("#cast-text")) === "" && (await t.text("#player-title")) === title);
+    await page.click("#play");
+    await page.waitForFunction(() => !document.querySelector("#audio").paused);
+    check("之后本机照常播放", true);
+  }),
+
+  group("各设备的跳过合起来", 4203, { mock: { seconds: 60, extraSongs: 0 } }, async (t) => {
+    const { page, server } = t;
+    server.heard = [["song-2", 9, 1]];
+    await page.evaluate(() => localStorage.setItem("qmp.history", JSON.stringify([["song-1", 8, 0]])));
+    await t.login();
+    await t.count("7 首");
+    const history = () => page.evaluate(async () => (await import("./recommend.js")).history.read());
+    await page.waitForFunction(async () => (await import("./recommend.js")).history.read().length === 2);
+    check("以前的记录送到 NAS，别的设备的拿回来", server.heard.length === 2 && JSON.stringify((await history()).map(([id]) => id).sort()) === '["song-1","song-2"]', await history());
+    await t.row("Sunrise").locator(".title").click();
+    await t.playing("Sunrise");
+    await page.waitForFunction(() => document.querySelector("#audio").currentTime > 1.3);
+    await page.click("#next");
+    await page.waitForTimeout(300);
+    check("跳过的马上算数", (await history()).some(([id, , skipped]) => id === "song-3" && skipped === 1), await history());
+    await page.reload();
+    await t.count("7 首");
+    await page.waitForTimeout(500);
+    check("只送一次，不重复算", server.heard.length === 3 && (await history()).length === 3, server.heard);
   }),
 
   group("换设备接着听", 4196, { mock: { seconds: 60, extraSongs: 0 } }, async (t) => {
@@ -1724,6 +1848,10 @@ await Promise.all([
     await page.evaluate(() => window.fakePhone.stale());
     await page.waitForTimeout(100);
     check("过期的状态不会让界面跳回去", (await t.text("#player-title")) === "Road");
+    const before = (await calls("setQueue")).length;
+    await page.evaluate(() => window.fakePhone.car());
+    await shows("Road", "暂停");
+    check("车机上点歌后手机界面跟着换队列，不再发回去", (await calls("setQueue")).length === before);
     check("切歌不重复发送队列", (await calls("setQueue")).length === 1);
     await page.locator("#play").tap();
     await shows("Road", "播放");

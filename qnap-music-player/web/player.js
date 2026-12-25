@@ -22,7 +22,7 @@ export function isLanHost(hostname) {
   );
 }
 
-const SAFARI = /AppleWebKit\//.test(navigator.userAgent) && !/Chrome\/|Chromium\//.test(navigator.userAgent);
+export const SAFARI = /AppleWebKit\//.test(navigator.userAgent) && !/Chrome\/|Chromium\//.test(navigator.userAgent);
 
 export class Player extends EventTarget {
   constructor(audio) {
@@ -35,21 +35,84 @@ export class Player extends EventTarget {
     this.shuffle = false;
     this.saved = null; // songs on this device, see saved.js
     this.sleep = null; // when to stop: { at: ms } or { song: true }, after this one
+    this.fade = 0; // seconds in which a song goes over into the next
+    this.leaving = null; // the song before, on its way out: { audio, link, timer }
+    this.entering = 1; // how far the volume of the new one has come
     this.away = null; // the PC app says whether the NAS is reached from outside
     this.reset();
 
-    audio.addEventListener("play", () => this.emit("state"));
-    audio.addEventListener("pause", () => this.emit("state"));
-    audio.addEventListener("ended", () => this.next({ automatic: true }));
-    audio.addEventListener("timeupdate", () => {
+    this.listen(audio);
+    this.bindMediaKeys();
+  }
+
+  listen(audio) {
+    const on = (name, action) => audio.addEventListener(name, () => audio === this.audio && action());
+    on("play", () => this.emit("state"));
+    on("pause", () => {
+      if (!audio.ended) this.endFade();
+      this.emit("state");
+    });
+    on("ended", () => this.next({ automatic: true }));
+    on("timeupdate", () => {
       this.checkSleep();
       if (!audio.paused) this.report();
       if (!audio.paused) this.tellPosition();
       if (!audio.paused && this.duration - this.position < 60) this.fetchAhead();
       this.emit("time");
+      if (!audio.paused) this.checkFade();
     });
-    audio.addEventListener("error", () => this.recover());
-    this.bindMediaKeys();
+    on("error", () => this.recover());
+  }
+
+  // --- one song goes over into the next: both play for a few seconds
+
+  checkFade() {
+    const { fade, current, position, duration } = this;
+    if (!fade || this.leaving || this.repeat === "one" || this.sleep?.song) return;
+    const left = duration - position;
+    if (!(left > 0.3 && left <= fade)) return;
+    const next = this.queue[this.index + 1] || (this.repeat === "all" ? this.queue[0] : null);
+    // The songs of an album belong together as they are, and jingles are too short.
+    if (!next || next === current || (current.album && current.album === next.album)) return;
+    if (duration < fade * 4 || (next.duration && next.duration < fade * 4)) return;
+    const old = this.audio;
+    this.audio = this.spare;
+    this.spare = null;
+    if (!this.audio) this.listen((this.audio = new Audio()));
+    this.leaving = { audio: old, link: this.used };
+    this.used = null;
+    this.entering = 0;
+    this.emit("swap");
+    this.handing = true;
+    this.next({ automatic: true });
+    this.handing = false;
+    const loud = old.volume;
+    const begun = Date.now();
+    let heard = 0; // when the new one could be heard first
+    this.leaving.timer = setInterval(() => {
+      const now = Date.now();
+      const out = Math.min(1, (now - begun) / (left * 1000));
+      if (!heard && !this.audio.paused && this.audio.currentTime > 0) heard = now;
+      const come = heard ? Math.min(1, (now - heard) / (left * 700)) : 0;
+      old.volume = loud * Math.cos((out * Math.PI) / 2);
+      this.entering = Math.sin((come * Math.PI) / 2);
+      this.emit("volume");
+      if (out === 1 && (come === 1 || !heard)) this.endFade();
+    }, 40);
+  }
+
+  endFade() {
+    if (!this.leaving) return;
+    const { audio, link, timer } = this.leaving;
+    clearInterval(timer);
+    this.leaving = null;
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+    if (link) URL.revokeObjectURL(link);
+    this.spare = audio;
+    this.entering = 1;
+    this.emit("volume");
   }
 
   emit(name, detail) {
@@ -57,6 +120,7 @@ export class Player extends EventTarget {
   }
 
   reset() {
+    this.endFade();
     this.dropAhead();
     this.queue = [];
     this.original = []; // queue order before shuffling
@@ -323,6 +387,8 @@ export class Player extends EventTarget {
   load({ autoplay = true, forceTranscode = false, plain = false, fromNas = forceTranscode } = {}) {
     const song = this.current;
     if (!song) return;
+    const before = this.leaving?.audio;
+    if (!this.handing) this.endFade();
     this.local = !fromNas && Boolean(this.saved?.has(song.id));
     this.transcoding = !this.local && (forceTranscode || this.needsTranscode(song));
     this.plain = plain; // MP3, which everything plays
@@ -339,7 +405,7 @@ export class Player extends EventTarget {
     } else this.dropAhead();
     if (autoplay) this.start();
     else this.audio.pause();
-    this.saved?.prepare(song, this.queue[this.index + 1] || (this.repeat === "all" ? this.queue[0] : null));
+    this.saved?.prepare(song, this.queue[this.index + 1] || (this.repeat === "all" ? this.queue[0] : null), this.handing && before?.src);
     this.describe(song);
     this.emit("track");
   }
@@ -459,7 +525,7 @@ export class Player extends EventTarget {
     if (!("mediaSession" in navigator)) return;
     const handlers = {
       play: () => this.start(),
-      pause: () => this.audio.pause(),
+      pause: () => this.playing && this.toggle(),
       previoustrack: () => this.previous(),
       nexttrack: () => this.next(),
       seekto: (details) => this.seek(details.seekTime)

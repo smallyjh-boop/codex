@@ -23,6 +23,8 @@
     return result;
   };
   window.QnapNative = {
+    setFade: command("setFade", () => {}),
+    findScreens: command("findScreens", () => send({ type: "screens", places: ["http://192.168.1.9:49152/about.xml"] })),
     setStereo: command("setStereo", () => {}),
     setEven: command("setEven", () => {}),
     deviceId: () => "fake-phone",
@@ -74,6 +76,11 @@
   window.fakePhone = {
     calls,
     advance: () => { s.index += 1; changed(); }, // next song started in the background
+    car: () => { // a list chosen in the car
+      Object.assign(s, { queue: JSON.stringify(JSON.parse(s.queue).slice(1)), index: 0, serial: s.serial + 2, playing: true, position: 0 });
+      changed();
+      send({ type: "queue" });
+    },
     asleep: () => { s.sleep = 0; s.playing = false; changed(); }, // the time was up
     network: (change) => { Object.assign(net, change); changed(); send({ type: "network", network: net }); },
     stale: () => send({ type: "state", state: { ...state(), serial: s.serial - 1, index: 0 } })
