@@ -1108,6 +1108,17 @@ function openPlayer(open) {
   lyrics.render();
 }
 
+// Back to the player page, where the queue was opened from there.
+let queueFromPlayer = false;
+function showQueue(open) {
+  $("queue-panel").hidden = !open;
+  if (open) {
+    queueFromPlayer = playerOpen();
+    openPlayer(false);
+    renderQueue({ reveal: true });
+  } else if (queueFromPlayer && player.current) openPlayer(true);
+}
+
 // The cover comes from the NAS; without it the app's icon stands in.
 $("player-cover").addEventListener("error", () => {
   if (!$("player-cover").src.endsWith("icon.svg")) $("player-cover").src = "icon.svg";
@@ -1289,11 +1300,6 @@ function bindPlayer() {
     localStorage.setItem(VOLUME_KEY, $("volume").value);
   });
 
-  const showQueue = (open) => {
-    $("queue-panel").hidden = !open;
-    if (open) openPlayer(false);
-    if (open) renderQueue({ reveal: true });
-  };
   $("open-queue").addEventListener("click", () => showQueue($("queue-panel").hidden));
   $("queue-close").addEventListener("click", () => showQueue(false));
   $("queue-save").addEventListener("click", () => player.queue.length && home.saveAs("", player.queue));
@@ -2182,7 +2188,7 @@ function goBack() {
   else if (state.openSort && $("queue-panel").hidden && !playerOpen()) {
     state.openSort = "";
     renderSortBar();
-  } else if (!$("queue-panel").hidden) $("queue-panel").hidden = true;
+  } else if (!$("queue-panel").hidden) showQueue(false);
   else if (playerOpen()) openPlayer(false);
   else if (state.picking) clearSelection();
   else if (state.page === "songs" && state.many) {

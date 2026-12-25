@@ -724,6 +724,11 @@ await Promise.all([
     check("菜单写着歌手和时长", (await t.text("#song-about")).includes("Test Artist") && (await t.fits()));
     await page.locator("#song-actions button").filter({ hasText: "下一首播放" }).tap();
     await t.toast("接下来播放");
+    await page.locator("#player:not(.full) #player-star").tap();
+    check("小播放条上的爱心收藏当前歌曲", (await page.getAttribute("#player-star", "aria-pressed")) === "true" && (await t.row("Lights").locator(".star").getAttribute("aria-pressed")) === "true" && (await t.fits()));
+    await page.locator("#player-star").tap();
+    check("再点一下取消收藏", (await page.getAttribute("#player-star", "aria-pressed")) === "false");
+    await page.locator("#player-title").tap();
     await page.locator("#open-queue").tap();
     let now = await queue();
     check("从菜单点下一首播放", now[now.indexOf("Lights") + 1] === "Sunrise" && now.length === before.length + 1, now);
@@ -753,6 +758,8 @@ await Promise.all([
     await t.toast("已存成歌单");
     check("队列能存成歌单", t.server.playlists?.some?.((list) => list.name === "队列存的") ?? true);
     await page.locator("#queue-close").tap();
+    check("关掉队列回到播放页", await page.locator("#player.full").isVisible());
+    await page.locator("#player-close").tap();
 
     // Swiping
     const swipe = (dx) => page.evaluate((by) => {
