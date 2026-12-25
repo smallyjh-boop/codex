@@ -1,6 +1,6 @@
 import { SubsonicClient, SubsonicError, md5 } from "./api.js";
 import { FACETS, Library, cache, downloadSongs, updateSongs, hires, lossless, qualityText } from "./library.js";
-import { Player } from "./player.js";
+import { Player, SAFARI } from "./player.js";
 import { NativePlayer, SavedOnPhone, deviceFiles, pcApp, phoneApp } from "./native.js";
 import { CHOICES, Local, MixedClient, isLocal } from "./local.js";
 import { createHome } from "./home.js";
@@ -14,6 +14,7 @@ import { Playlists } from "./playlists.js";
 import { history } from "./recommend.js";
 import { SavedInBrowser, estimateBytes } from "./saved.js";
 import { EVEN_KEY, Loudness, volumeWorks } from "./loudness.js";
+import { bindCast } from "./cast.js";
 import { FOLLOW_KEY, Places } from "./place.js";
 
 const $ = (id) => document.getElementById(id);
@@ -21,6 +22,7 @@ const SESSION_KEY = "qmp.session";
 const STEREO_KEY = "qmp.stereo";
 const QUALITY_KEY = "qmp.quality";
 const VOLUME_KEY = "qmp.volume";
+const FADE_KEY = "qmp.fade";
 const AUTOPLAY_KEY = "qmp.autoplay";
 const VIEW_KEY = "qmp.view";
 const STACK_KEY = "qmp.stack";
@@ -1125,6 +1127,8 @@ function showQueue(open) {
 
 drawMissing(document);
 
+const cast = bindCast({ $, toast, escapeHtml, library, phoneApp, pcApp, errorMessage }, player);
+
 let controls = "";
 function renderControls() {
   // The phone reports often; e-ink must not redraw for nothing.
@@ -1163,18 +1167,24 @@ function followListening() {
   // The song playing now. Positions stop arriving while a phone is locked, so
   // a skip is judged by the clock.
   let heard = null;
+  let sharing = 0;
+  const note = (id, skipped) => {
+    history.add(id, skipped);
+    clearTimeout(sharing);
+    sharing = setTimeout(() => state.client && history.share(state.client), 20_000);
+  };
   const settle = () => {
     if (!heard?.duration) return;
     const song = library.byId.get(heard.id);
     const enough = heard.position >= Math.min(heard.duration / 2, 240);
     if (enough) {
-      history.add(heard.id, false);
+      note(heard.id, false);
       if (song) {
         const change = { plays: (song.plays || 0) + 1, played: new Date().toISOString() };
         Object.assign(song, change);
         if (isLocal(song.id)) local.note([song.id], change);
       }
-    } else if (heard.position > 1 && Date.now() - heard.since < 30_000) history.add(heard.id, true);
+    } else if (heard.position > 1 && Date.now() - heard.since < 30_000) note(heard.id, true);
   };
   player.addEventListener("time", () => {
     if (player.playing && heard) Object.assign(heard, { position: Math.max(heard.position, player.position), duration: player.duration });
@@ -1526,11 +1536,13 @@ function enter(client) {
   $("password").value = "";
   $("route").hidden = Boolean(client.alone) || !$("route").textContent;
   showView(localStorage.getItem(VIEW_KEY) || "home");
-  lookElsewhere(playlists.open(client).then(loadLibrary));
+  const ready = playlists.open(client).then(loadLibrary);
+  lookElsewhere(ready);
+  history.share(client);
   if (phoneApp) player.resume({ autoplay: localStorage.getItem(AUTOPLAY_KEY) !== "off" });
   // Known first, so a restored song plays from this device.
   savedOpen = client.alone || saved.open(client);
-  Promise.all([savedOpen, local.open()]).then(() => phoneApp || client !== state.client || restoreQueue());
+  Promise.all([savedOpen, local.open()]).then(() => phoneApp || client !== state.client || restoreQueue()).then(() => ready).then(() => client === state.client && cast.resume(client));
 }
 
 // --- another device was playing something
@@ -2107,8 +2119,26 @@ const canSetVolume = Boolean(phoneApp) || volumeWorks();
 function setVolume() {
   if (phoneApp) return;
   const level = loudness.level;
-  $("audio").volume = Number($("volume").value) * (canSetVolume ? level : 1);
+  player.audio.volume = Number($("volume").value) * (canSetVolume ? level : 1) * player.entering;
   if (!canSetVolume) webEqualizer.setLevel(level);
+}
+
+// Two songs at once need two volumes, which iPhones do not allow.
+function bindFade() {
+  const tell = (seconds) => {
+    if (phoneApp) phoneApp.setFade?.(seconds);
+    else player.fade = seconds;
+  };
+  const able = phoneApp ? Boolean(phoneApp.setFade) : canSetVolume && !SAFARI;
+  $("fade-setting").hidden = !able;
+  $("fade").value = able ? localStorage.getItem(FADE_KEY) || "0" : "0";
+  $("fade").addEventListener("change", () => {
+    localStorage.setItem(FADE_KEY, $("fade").value);
+    tell(Number($("fade").value));
+  });
+  player.addEventListener("swap", () => webEqualizer?.follow(player.audio));
+  player.addEventListener("volume", setVolume);
+  tell(Number($("fade").value));
 }
 
 function bindEven() {
@@ -2414,6 +2444,7 @@ bindInstalled();
 bindFollow();
 bindEven();
 bindStereo();
+bindFade();
 bindKeys();
 $("offline-retry").addEventListener("click", () => loadLibrary());
 

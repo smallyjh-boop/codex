@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.core.app.NotificationCompat
@@ -15,18 +16,21 @@ import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.SessionError
 import androidx.media3.datasource.DataSourceBitmapLoader
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
-/** Notification, lock screen, headset and Bluetooth controls. */
+/** Notification, lock screen, headset, Bluetooth and car controls. */
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
-    private var session: MediaSession? = null
+class PlaybackService : MediaLibraryService() {
+    private var session: MediaLibrarySession? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -36,7 +40,7 @@ class PlaybackService : MediaSessionService() {
         val images = DataSourceBitmapLoader(
             MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor()), engine.dataSources
         )
-        session = MediaSession.Builder(this, SessionPlayer(engine))
+        session = MediaLibrarySession.Builder(this, SessionPlayer(engine), Car(application as MusicApp))
             .setBitmapLoader(CacheBitmapLoader(images))
             .setSessionActivity(
                 PendingIntent.getActivity(
@@ -72,6 +76,66 @@ class PlaybackService : MediaSessionService() {
     }
 }
 
+/** Lets a car show the lists of [Shelves] and play from them. */
+@OptIn(UnstableApi::class)
+private class Car(private val app: MusicApp) : MediaLibraryService.MediaLibrarySession.Callback {
+    private val worker = MoreExecutors.listeningDecorator(Executors.newFixedThreadPool(2))
+    private val shelves get() = app.shelves
+
+    // What is in the library is nobody else's business.
+    private fun known(browser: MediaSession.ControllerInfo) =
+        browser.isTrusted || browser.packageName == app.packageName || browser.packageName in CARS
+
+    private fun <T : Any> ask(browser: MediaSession.ControllerInfo, what: () -> LibraryResult<T>): ListenableFuture<LibraryResult<T>> =
+        if (!known(browser)) Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_PERMISSION_DENIED))
+        else worker.submit(Callable { runCatching(what).getOrElse { LibraryResult.ofError(SessionError.ERROR_IO) } })
+
+    private fun page(items: List<MediaItem>, page: Int, size: Int): ImmutableList<MediaItem> {
+        val from = minOf(items.size.toLong(), page.toLong() * size).toInt()
+        return ImmutableList.copyOf(items.subList(from, minOf(items.size.toLong(), from.toLong() + size).toInt()))
+    }
+
+    override fun onGetLibraryRoot(
+        session: MediaLibraryService.MediaLibrarySession, browser: MediaSession.ControllerInfo, params: MediaLibraryService.LibraryParams?
+    ) = ask(browser) { LibraryResult.ofItem(shelves.root(), params) }
+
+    override fun onGetChildren(
+        session: MediaLibraryService.MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int,
+        params: MediaLibraryService.LibraryParams?
+    ) = ask(browser) { LibraryResult.ofItemList(page(shelves.children(parentId), page, pageSize), params) }
+
+    override fun onSearch(
+        session: MediaLibraryService.MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, params: MediaLibraryService.LibraryParams?
+    ) = ask(browser) {
+        session.notifySearchResultChanged(browser, query, shelves.found(query).size, params)
+        LibraryResult.ofVoid(params)
+    }
+
+    override fun onGetSearchResult(
+        session: MediaLibraryService.MediaLibrarySession, browser: MediaSession.ControllerInfo, query: String, page: Int, pageSize: Int,
+        params: MediaLibraryService.LibraryParams?
+    ) = ask(browser) { LibraryResult.ofItemList(page(shelves.found(query), page, pageSize), params) }
+
+    override fun onSetMediaItems(
+        session: MediaSession, controller: MediaSession.ControllerInfo, items: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = worker.submit(Callable {
+        if (!known(controller)) throw UnsupportedOperationException()
+        val item = items.getOrNull(maxOf(0, startIndex)) ?: throw UnsupportedOperationException()
+        val words = item.requestMetadata.searchQuery
+        val (songs, first) = if (words != null || item.mediaId.isEmpty()) shelves.said(words.orEmpty()) to 0 else shelves.chosen(item.mediaId)
+        if (songs.isEmpty()) throw UnsupportedOperationException()
+        SessionPlayer.chosen = songs to first
+        MediaSession.MediaItemsWithStartPosition(listOf(item), 0, C.TIME_UNSET)
+    })
+
+    private companion object {
+        val CARS = setOf(
+            "com.google.android.projection.gearhead", "com.google.android.carassistant", "com.google.android.googlequicksearchbox",
+            "com.android.bluetooth", "com.google.android.bluetooth"
+        )
+    }
+}
+
 /** The usual one; once the system refused it, one without buttons and style. */
 @OptIn(UnstableApi::class)
 private class PlainNotification(private val context: Context, private val crashes: Crashes) : MediaNotification.Provider {
@@ -101,6 +165,7 @@ private class SessionPlayer(private val engine: Engine) : ForwardingSimpleBasePl
     private val commands = Player.Commands.Builder().addAll(
         COMMAND_PLAY_PAUSE, COMMAND_STOP, COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, COMMAND_SEEK_TO_NEXT,
         COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+        COMMAND_SET_MEDIA_ITEM, COMMAND_CHANGE_MEDIA_ITEMS, COMMAND_PREPARE,
         COMMAND_GET_CURRENT_MEDIA_ITEM, COMMAND_GET_METADATA, COMMAND_GET_TIMELINE, COMMAND_GET_AUDIO_ATTRIBUTES
     ).build()
 
@@ -128,6 +193,24 @@ private class SessionPlayer(private val engine: Engine) : ForwardingSimpleBasePl
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         if (playWhenReady) engine.play() else engine.pause()
         return Futures.immediateVoidFuture()
+    }
+
+    // Only what [Car] has looked up is played, never an address from another app.
+    override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
+        chosen?.let { (songs, first) -> engine.playList(songs, first) }
+        chosen = null
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleAddMediaItems(index: Int, mediaItems: List<MediaItem>): ListenableFuture<*> = Futures.immediateVoidFuture()
+    override fun handleRemoveMediaItems(fromIndex: Int, toIndex: Int): ListenableFuture<*> = Futures.immediateVoidFuture()
+    override fun handleMoveMediaItems(fromIndex: Int, toIndex: Int, newIndex: Int): ListenableFuture<*> = Futures.immediateVoidFuture()
+    override fun handleReplaceMediaItems(fromIndex: Int, toIndex: Int, mediaItems: List<MediaItem>): ListenableFuture<*> = Futures.immediateVoidFuture()
+    override fun handlePrepare(): ListenableFuture<*> = Futures.immediateVoidFuture()
+
+    companion object {
+        @Volatile
+        var chosen: Pair<List<Song>, Int>? = null
     }
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {

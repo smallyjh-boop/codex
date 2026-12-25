@@ -4,9 +4,11 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import java.util.Calendar
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import org.json.JSONArray
 
 /**
  * Tells the NAS where this device is in its music, so that another one can go on
@@ -74,6 +76,14 @@ class Places(context: Context, private val network: Network, private val account
             }.getOrDefault(false)
             if (!arrived) now.lost = true // the songs have to go again
         }
+    }
+
+    /** Played through or skipped while no page was there to see it, see server/heard.go. */
+    fun tellHeard(id: String, skipped: Boolean) {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val event = JSONArray().put(JSONArray().put(id).put(hour).put(if (skipped) 1 else 0))
+        val path = account.path("qnapHeard", "events" to event.toString(), "since" to Int.MAX_VALUE.toString(), "f" to "json")
+        worker.execute { runCatching { network.get(path).disconnect() } }
     }
 
     /** A song that had to be skipped: the NAS looks at the file, see server/failed.go. */

@@ -4,7 +4,7 @@ const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, net, proto
 const fs = require("node:fs");
 const path = require("node:path");
 const { LocalFiles, MUSIC } = require("./local.js");
-const { Network } = require("./network.js");
+const { Network, findScreens } = require("./network.js");
 
 // Reserved name that exists only inside this app. An https address makes the
 // page behave as on a normal website (saved songs, media controls).
@@ -140,6 +140,7 @@ if (!app.requestSingleInstanceLock()) {
     });
     ipcMain.on("recheck", () => network.check().then(send));
     ipcMain.handle("find", () => network.find());
+    ipcMain.handle("findScreens", () => findScreens());
     ipcMain.on("openTailscale", openTailscale);
     ipcMain.handle("localRoots", () => local.shown());
     ipcMain.handle("localDrop", (_event, id) => local.drop(id));

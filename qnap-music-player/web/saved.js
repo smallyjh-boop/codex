@@ -266,9 +266,9 @@ export class SavedInBrowser extends Saved {
     return this.links.get(id);
   }
 
-  prepare(current, next) {
+  prepare(current, next, leaving) {
     for (const [id, url] of this.links) {
-      if (id === current?.id || id === next?.id) continue;
+      if (id === current?.id || id === next?.id || url === leaving) continue; // the last is still to be heard
       URL.revokeObjectURL(url);
       this.links.delete(id);
     }

@@ -176,10 +176,24 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
     @JavascriptInterface
     fun setQuality(value: String) = onMain { engine.setQuality(value) }
 
-    /** Every song as loud as the others. */
+    /** Surround sound as two channels. */
     @JavascriptInterface
     fun setStereo(on: Boolean) = onMain { if (engine.stereo != on) engine.stereo = on }
 
+    /** Seconds in which a song goes over into the next, 0 for never. */
+    @JavascriptInterface
+    fun setFade(seconds: Int) = onMain { if (engine.fade != seconds) engine.fade = seconds.coerceIn(0, 12) }
+
+    /** Televisions and loudspeakers in the home network. Answers with a "screens" event. */
+    @JavascriptInterface
+    fun findScreens() {
+        Thread {
+            val list = runCatching { Televisions.find() }.getOrDefault(emptyList())
+            activity.send(JSONObject().put("type", "screens").put("places", JSONArray(list)))
+        }.start()
+    }
+
+    /** Every song as loud as the others. */
     @JavascriptInterface
     fun setEven(on: Boolean) = onMain { if (engine.evenly != on) engine.evenly = on }
 

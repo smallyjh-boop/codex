@@ -29,6 +29,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Android Auto: the lists of core/Shelves.kt on the screen of a car. -->
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+        <service android:name="dev.qnapmusic.app.PlaybackService" android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
         <!-- The watch app asks through Bluetooth; works with this app closed. -->
         <service android:name=".WatchListener" android:exported="true">
             <intent-filter>

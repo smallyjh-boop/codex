@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"math"
@@ -227,25 +228,42 @@ const (
 )
 
 func (m *mixdown) get(ctx context.Context, audio string) (string, error) {
+	return m.make(ctx, cut{audio: audio}, "flac", mixedWait)
+}
+
+// make gives a finished file in two channels, "flac" or "mp3".
+func (m *mixdown) make(ctx context.Context, piece cut, kind string, wait time.Duration) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	of := audio + " " + stampOf(audio)
+	of := fmt.Sprint(piece.audio, " ", stampOf(piece.audio), " ", piece.start, " ", piece.end, " ", kind)
 	if at := slices.IndexFunc(m.files, func(one mixedFile) bool { return one.of == of }); at >= 0 {
 		return m.files[at].path, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, mixedWait)
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	from, err := listen(ctx, audio)
+	from, err := listen(ctx, piece.audio)
 	if err != nil {
 		return "", err
 	}
 	from.channels = 2
-	file, err := os.CreateTemp("", "qnap-two-*.flac")
+	file, err := os.CreateTemp("", "qnap-two-*."+kind)
 	if err != nil {
 		return "", err
 	}
 	file.Close()
-	args := append([]string{"-v", "error", "-nostdin", "-i", "file:" + audio, "-map", "0:a:0", "-map_metadata", "-1"}, flacFor(from)...)
+	args := []string{"-v", "error", "-nostdin"}
+	if piece.start > 0 {
+		args = append(args, "-ss", strconv.FormatFloat(piece.start, 'f', 3, 64))
+	}
+	if piece.end > 0 {
+		args = append(args, "-t", strconv.FormatFloat(math.Max(0.1, piece.end-piece.start), 'f', 3, 64))
+	}
+	args = append(args, "-i", "file:"+piece.audio, "-map", "0:a:0", "-map_metadata", "-1")
+	if kind == "mp3" {
+		args = append(args, "-af", "aresample,"+twoChannels, "-c:a", "libmp3lame", "-b:a", "320k", "-f", "mp3")
+	} else {
+		args = append(args, flacFor(from)...)
+	}
 	if err := exec.CommandContext(ctx, "ffmpeg", append(args, "-y", file.Name())...).Run(); err != nil {
 		os.Remove(file.Name())
 		return "", err

@@ -378,6 +378,29 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
         const levels = { "song-1": -8, "song-2": -22, "song-3": -10 };
         return subsonic(res, { qnapLoudness: { levels: Object.fromEntries(ids.filter((id) => levels[id]).map((id) => [id, levels[id]])) } });
       }
+      if (method === "qnapHeard" && !server.old) {
+        for (const event of JSON.parse(one("events"))) server.heard.push(event);
+        return subsonic(res, { qnapHeard: { last: server.heard.length, since: Number(one("since")), events: server.heard.slice(Number(one("since"))) } });
+      }
+      if (method === "qnapCast" && !server.old) {
+        const { cast } = server;
+        const order = one("do");
+        if (order !== "state") cast.orders.push([order, Object.fromEntries(["songs", "index", "position", "volume", "found", "base", "repeat"].map((key) => [key, one(key)]).filter(([, value]) => value !== undefined && value !== null))]);
+        if (order === "find") return subsonic(res, { qnapCast: { screens: cast.screens } });
+        if (order === "start") cast.now = { on: true, screen: one("screen"), name: "客厅电视", volume: 20, repeat: "off", sleep: 0, problem: "" };
+        if (order === "stop") cast.now = null;
+        const { now } = cast;
+        if (now) {
+          if (one("songs")) now.ids = one("songs").split(",");
+          if (["start", "queue", "jump"].includes(order)) Object.assign(now, { index: Number(one("index")), playing: true, moving: true, duration: 100 });
+          if (one("position")) now.position = Number(one("position"));
+          else if (order === "jump") now.position = 0;
+          if (order === "play" || order === "pause") now.playing = now.moving = order === "play";
+          if (order === "volume") now.volume = Number(one("volume"));
+          if (one("serial")) now.serial = Number(one("serial"));
+        }
+        return subsonic(res, { qnapCast: now || { on: false, problem: cast.problem } });
+      }
       if (method === "qnapPlace" && !server.old) {
         if (url.searchParams.has("index")) {
           server.places.push(Object.fromEntries(url.searchParams));
@@ -462,6 +485,8 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
   server.songsSent = [];
   server.measured = []; // ids asked together
   server.places = []; // what devices told
+  server.heard = []; // played and skipped, from all devices
+  server.cast = { orders: [], now: null, screens: [{ id: "uuid:tv", name: "客厅电视", model: "TV 1" }], problem: "" };
   server.other = undefined; // what another device was playing
   server.songs = songs;
   server.requests = [];

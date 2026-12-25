@@ -3,27 +3,65 @@
 // on the device in a few milliseconds and sends nothing anywhere.
 
 import { lossless } from "./library.js";
+import { isLocal } from "./local.js";
 
 const DAY = 86_400_000;
 const HISTORY_KEY = "qmp.history";
 const HISTORY_SIZE = 1500;
 
-// --- what happened on this device: [song id, hour of day, 1 = skipped early]
+// --- what was heard: [song id, hour of day, 1 = skipped early]
+// The NAS puts the devices of an account together, see server/heard.go. Kept here
+// are what it knows, what is on its way there, and what is new.
+
+const SENDING_KEY = "qmp.history.sending"; // { batch, events }
+const NEW_KEY = "qmp.history.new";
+const MARK_KEY = "qmp.history.mark"; // how much of the NAS's list is here
+const SHARED_SIZE = 3000;
+
+function kept(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+const keep = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
 export const history = {
-  read() {
+  read: () => [...kept(HISTORY_KEY, []), ...kept(SENDING_KEY, { events: [] }).events, ...kept(NEW_KEY, [])],
+  add(id, skipped) {
+    const key = isLocal(id) ? HISTORY_KEY : NEW_KEY; // music of this device is nobody else's
+    keep(key, [...kept(key, []).slice(1 - (key === NEW_KEY ? HISTORY_SIZE : SHARED_SIZE)), [id, new Date().getHours(), skipped ? 1 : 0]]);
+  },
+  async share(client) {
+    if (this.busy || client.alone) return;
+    this.busy = true;
     try {
-      return JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+      const mark = kept(MARK_KEY, null);
+      if (!localStorage.getItem(SENDING_KEY)) {
+        const all = [...(mark === null ? kept(HISTORY_KEY, []) : []), ...kept(NEW_KEY, [])]; // the first time everything goes
+        const events = all.filter(([id]) => !isLocal(id));
+        if (mark === null) keep(HISTORY_KEY, all.filter(([id]) => isLocal(id)));
+        if (events.length) keep(SENDING_KEY, { batch: Math.random().toString(36).slice(2), events });
+        keep(NEW_KEY, []);
+        if (mark === null) keep(MARK_KEY, 0);
+      }
+      const { batch = "", events = [] } = kept(SENDING_KEY, {});
+      const got = await client.heard({ batch, events: JSON.stringify(events), since: mark || 0 });
+      if (!got) return; // an older NAS: it all stays here
+      const before = got.since < (mark || 0) ? [] : kept(HISTORY_KEY, []);
+      keep(HISTORY_KEY, [...before, ...got.events].slice(-SHARED_SIZE));
+      keep(MARK_KEY, got.last);
+      localStorage.removeItem(SENDING_KEY);
     } catch {
-      return [];
+      // the next time
+    } finally {
+      this.busy = false;
     }
   },
-  add(id, skipped) {
-    const list = this.read().slice(1 - HISTORY_SIZE);
-    list.push([id, new Date().getHours(), skipped ? 1 : 0]);
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
-  },
-  clear: () => localStorage.removeItem(HISTORY_KEY)
+  clear() {
+    for (const key of [HISTORY_KEY, SENDING_KEY, NEW_KEY, MARK_KEY]) localStorage.removeItem(key);
+  }
 };
 
 // The same seed gives the same list, so today's list stays put all day.

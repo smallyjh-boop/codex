@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import dev.qnapmusic.app.Installer
 import dev.qnapmusic.app.MusicApp
+import dev.qnapmusic.app.Nas
 import dev.qnapmusic.app.SavedSongs
 import dev.qnapmusic.app.Song
 

@@ -337,6 +337,14 @@ ul.hint { margin: 0 0 12px; padding-left: 20px; }
 .now span { color: var(--muted); font-size: 12px; }
 .controls, .extras { display: flex; align-items: center; gap: 4px; }
 .extras { justify-content: flex-end; gap: 12px; }
+#cast-button { display: flex; align-items: center; justify-content: center; gap: 6px; }
+#cast-button[aria-pressed="true"] { width: auto; padding: 0 8px; color: var(--accent); }
+#cast-text { max-width: 9em; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+#cast-text:empty { display: none; }
+#cast-volume { flex: 1; max-width: 260px; }
+#cast-list button[aria-pressed="true"] { background: var(--picked); }
+#cast-list span { color: var(--muted); font-size: 13px; }
+.full .extras #cast-button { margin-left: auto; }
 .play { width: 46px; height: 46px; border-radius: 50%; color: var(--on-accent); background: var(--accent); }
 .play:hover { background: var(--accent); }
 .play svg { width: 24px; height: 24px; }
@@ -483,6 +491,7 @@ dialog form { display: grid; margin-top: 18px; }
   .now img { width: 44px; height: 44px; }
   .player:not(.full) #shuffle, .player:not(.full) #repeat { display: none; } /* on the open player page */
   .controls { gap: 0; }
+  .player:not(.full) #cast-button { display: none; }
   .extras .count, #volume { display: none; } /* phones use the volume keys */
   .player:not(.full) .now > div { flex: 1; }
   .player:not(.full) #player-star { flex: none; width: 34px; height: 44px; }

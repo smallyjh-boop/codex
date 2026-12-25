@@ -25,6 +25,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.cos
+import kotlin.math.sin
 import org.json.JSONObject
 
 /**
@@ -51,9 +53,9 @@ class Engine(
 
     // Saved songs are plain files; everything else comes from the NAS.
     val dataSources: DataSource.Factory = DefaultDataSource.Factory(context, NasDataSource.Factory(network))
-    private val equalizer = Equalizer()
+    private var equalizer = Equalizer()
     private var equalizing = false // the player was built with the equalizer in it
-    var exo: ExoPlayer = build(context)
+    var exo: ExoPlayer = build(context, equalizer)
         private set
 
     /** Where the sound goes, null for the system's choice, and how loud there (0 to 1). */
@@ -66,7 +68,7 @@ class Engine(
         output = device
         loudness = volume
         exo.setPreferredAudioDevice(device)
-        exo.volume = volume * level
+        loud()
     }
 
     // --- every song as loud as the others
@@ -116,7 +118,7 @@ class Engine(
             override fun run() {
                 step += 1
                 level = from + (to - from) * step / 20
-                exo.volume = loudness * level
+                loud()
                 if (step < 20) main.postDelayed(this, 50)
             }
         }
@@ -124,10 +126,105 @@ class Engine(
         move.run()
     }
 
+    private fun loud() {
+        exo.volume = loudness * level * entering
+    }
+
+    // --- one song goes over into the next: both play for a few seconds
+
+    /** Seconds, 0 for never. */
+    var fade: Int
+        get() = prefs.getInt("fade", 0)
+        set(value) {
+            prefs.edit().putInt("fade", value).apply()
+            dropIncoming()
+        }
+
+    private var incoming: ExoPlayer? = null // the next song, made ready
+    private var incomingSound: Equalizer? = null
+    private var leaving: ExoPlayer? = null // the song before, on its way out
+    private var entering = 1f // how far the volume of the new one has come
+    private var fading: Runnable? = null
+    private val cross = Runnable(::crossOver)
+
+    /** Once a second while music plays. */
+    private fun watchEnd() {
+        if (fade == 0 || leaving != null || sleepAfterSong || repeat == "one" || crashes.gentle) return
+        val song = current ?: return
+        val next = following() ?: return
+        // The songs of an album belong together as they are, and jingles are too short.
+        if (next.id == song.id || (song.album.isNotEmpty() && song.album == next.album)) return
+        if (durationMs < fade * 4000L || next.seconds in 1 until fade * 4) return
+        val left = durationMs - positionMs
+        if (left < 500 || left > fade * 1000L + 8000) return dropIncoming()
+        if (incoming == null) {
+            val sound = Equalizer()
+            incomingSound = sound
+            incoming = build(context, sound).apply {
+                volume = 0f
+                setMediaItem(following(next))
+                prepare()
+            }
+        }
+        main.removeCallbacks(cross)
+        main.postDelayed(cross, maxOf(0L, left - fade * 1000L))
+    }
+
+    private fun dropIncoming() {
+        main.removeCallbacks(cross)
+        incoming?.release()
+        incoming = null
+    }
+
+    private fun crossOver() {
+        val next = incoming ?: return
+        val left = durationMs - positionMs
+        // Not ready, or something changed: then it follows as usual, without a gap.
+        if (!exo.isPlaying || sleepAfterSong || next.playbackState != Player.STATE_READY || left < 300 || left > fade * 1000L + 1500 ||
+            next.currentMediaItem?.mediaId != following()?.id
+        ) return dropIncoming()
+        val old = exo
+        incoming = null
+        old.removeListener(this)
+        if (old.mediaItemCount > 1) old.removeMediaItems(1, old.mediaItemCount)
+        old.setAudioAttributes(ATTRIBUTES, false) // or the new one would silence it
+        val loudBefore = old.volume
+        leaving = old
+        entering = 0f
+        exo = next
+        equalizer = incomingSound!!
+        exo.setPreferredAudioDevice(output)
+        exo.addListener(this)
+        arrived(next.currentMediaItem)
+        exo.play()
+        onPlayer?.invoke()
+        val begun = SystemClock.elapsedRealtime()
+        val move = object : Runnable {
+            override fun run() {
+                val part = minOf(1f, (SystemClock.elapsedRealtime() - begun) / left.toFloat())
+                old.volume = loudBefore * cos(part * HALF_TURN)
+                entering = sin(minOf(1f, part * 1.4f) * HALF_TURN)
+                loud()
+                if (part < 1f) main.postDelayed(this, 40) else endFade()
+            }
+        }
+        fading = move
+        move.run()
+    }
+
+    private fun endFade() {
+        val old = leaving ?: return
+        fading?.let(main::removeCallbacks)
+        leaving = null
+        old.release()
+        entering = 1f
+        loud()
+    }
+
     /** Called with a new player: the notification has to follow it. */
     var onPlayer: (() -> Unit)? = null
 
-    private fun build(context: Context): ExoPlayer {
+    private fun build(context: Context, equalizer: Equalizer): ExoPlayer {
         equalizer.gains = savedGains() ?: DoubleArray(Bands.FREQUENCIES.size)
         equalizing = savedGains() != null
         val renderers = object : DefaultRenderersFactory(context) {
@@ -140,17 +237,14 @@ class Engine(
         val memory = (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).memoryClass // MB
         val store = DefaultLoadControl.Builder().apply {
             if (crashes.gentle) setBufferDurationsMs(30_000, 50_000, 2_500, 5_000).setTargetBufferBytes(8 shl 20)
-            else setBufferDurationsMs(60_000, 180_000, 1_000, 3_000).setTargetBufferBytes(minOf(48, memory / 5) shl 20)
+            else setBufferDurationsMs(60_000, 180_000, 1_000, 3_000).setTargetBufferBytes((if (fade > 0) minOf(32, memory / 8) else minOf(48, memory / 5)) shl 20)
         }.build()
         return ExoPlayer.Builder(context, renderers).setLoadControl(store)
             .setMediaSourceFactory(
                 // Converted MP3 files carry no index; their fixed bitrate is enough to seek.
                 DefaultMediaSourceFactory(dataSources, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true))
             )
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                true
-            )
+            .setAudioAttributes(ATTRIBUTES, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
@@ -162,6 +256,8 @@ class Engine(
     /** An empty list plays files untouched. */
     fun setEqualizer(gains: List<Double>) {
         prefs.edit().putString("equalizer", gains.joinToString(",")).apply()
+        dropIncoming()
+        endFade()
         val wanted = savedGains()
         equalizer.gains = wanted ?: DoubleArray(Bands.FREQUENCIES.size)
         if ((wanted != null) == equalizing) return
@@ -171,7 +267,7 @@ class Engine(
         val loaded = old.mediaItemCount > 0
         old.removeListener(this)
         old.release()
-        exo = build(context)
+        exo = build(context, equalizer)
         setOutput(output, loudness)
         exo.pauseAtEndOfMediaItems = sleepAfterSong
         exo.addListener(this)
@@ -231,12 +327,22 @@ class Engine(
         savePosition()
         if (songs.isEmpty()) {
             crashes.fine()
+            dropIncoming()
+            endFade()
             exo.stop()
             exo.clearMediaItems()
             offset = 0
         } else {
             prepareNext()
         }
+    }
+
+    /** Chosen in the car: the screen of the phone has to learn it. */
+    fun playList(songs: List<Song>, start: Int) {
+        if (songs.isEmpty()) return
+        setQueue(songs, start, serial + 1)
+        playAt(start, true, serial)
+        send("queue") {}
     }
 
     fun playAt(newIndex: Int, autoplay: Boolean, newSerial: Int) {
@@ -277,6 +383,7 @@ class Engine(
 
     fun pause() {
         crashes.fine()
+        endFade()
         exo.pause()
     }
 
@@ -311,7 +418,8 @@ class Engine(
         val sound = prefs.getString("equalizer", "")
         val same = evenly
         val two = stereo
-        prefs.edit().clear().putString("equalizer", sound).putBoolean("even", same).putBoolean("stereo", two).apply() // the sound belongs to the phone
+        val over = fade
+        prefs.edit().clear().putString("equalizer", sound).putBoolean("even", same).putBoolean("stereo", two).putInt("fade", over).apply() // the sound belongs to the phone
     }
 
     // --- loading
@@ -350,6 +458,8 @@ class Engine(
         plain: Boolean = sameSong && this.plain
     ) {
         val song = current ?: return
+        endFade()
+        if (!sameSong) settle()
         val file = fileOf(song, fromNas)
         transcoding = file == null && (force || song.needsTranscode(cap()))
         this.plain = plain
@@ -375,20 +485,34 @@ class Engine(
 
     // Queue the following song behind the current one so it starts without a gap.
     private fun prepareNext() {
+        dropIncoming()
         if (exo.mediaItemCount == 0) return
         if (exo.mediaItemCount > 1) exo.removeMediaItems(1, exo.mediaItemCount)
-        val song = when {
-            repeat == "one" -> current
-            index + 1 < queue.size -> queue[index + 1]
-            repeat == "all" -> queue.firstOrNull()
-            else -> null
-        } ?: return
+        exo.addMediaItem(following(following() ?: return))
+    }
+
+    private fun following(): Song? = when {
+        repeat == "one" -> current
+        index + 1 < queue.size -> queue[index + 1]
+        repeat == "all" -> queue.firstOrNull()
+        else -> null
+    }
+
+    private fun following(song: Song): MediaItem {
         val file = fileOf(song)
-        exo.addMediaItem(item(song, file, file == null && song.needsTranscode(cap())))
+        return item(song, file, file == null && song.needsTranscode(cap()))
     }
 
     override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
         if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+        arrived(item)
+        exo.removeMediaItem(0)
+        prepareNext()
+    }
+
+    /** The next song has begun by itself. */
+    private fun arrived(item: MediaItem?) {
+        settle()
         if (repeat != "one") index = if (index + 1 < queue.size) index + 1 else 0
         transcoding = item?.localConfiguration?.tag == true
         plain = false
@@ -397,8 +521,6 @@ class Engine(
         reportedStart = false
         reportedPlay = false
         adjust()
-        exo.removeMediaItem(0)
-        prepareNext()
         savePosition(0)
         sendState()
     }
@@ -424,6 +546,7 @@ class Engine(
             crashes.fine()
             setSleep(0, false)
         }
+        if (!playWhenReady) endFade()
         sendState()
     }
 
@@ -517,6 +640,8 @@ class Engine(
                 }
             }
             places.playing(queue, index, positionMs)
+            listened(song)
+            watchEnd()
             // The page counts the seconds itself; slow storage and e-ink like it calm.
             if (ticks++ % 10 == 0) {
                 savePosition()
@@ -524,6 +649,28 @@ class Engine(
             }
         }
         main.postDelayed(::tick, 1000)
+    }
+
+    // The page notes what is skipped; without one (a watch, a car, a closed app) this does.
+    private var heard: Song? = null
+    private var heardMs = 0L
+    private var heardSince = 0L
+
+    private fun listened(song: Song?) {
+        if (heard !== song) {
+            heardMs = 0
+            heardSince = SystemClock.elapsedRealtime()
+        }
+        heard = song
+        heardMs = maxOf(heardMs, positionMs)
+    }
+
+    private fun settle() {
+        val song = heard ?: return
+        heard = null
+        if (onEvent != null || LocalMusic.isLocal(song.id)) return
+        if (heardMs >= minOf(song.seconds * 500L, 240_000L)) places.tellHeard(song.id, false)
+        else if (heardMs > 1000 && SystemClock.elapsedRealtime() - heardSince < 30_000) places.tellHeard(song.id, true)
     }
 
     private fun scrobble(song: Song, played: Boolean) {
@@ -580,5 +727,11 @@ class Engine(
 
     private fun send(type: String, fill: JSONObject.() -> Unit) {
         onEvent?.invoke(JSONObject().put("type", type).apply(fill))
+    }
+
+    private companion object {
+        const val HALF_TURN = (Math.PI / 2).toFloat()
+        val ATTRIBUTES: AudioAttributes =
+            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
     }
 }

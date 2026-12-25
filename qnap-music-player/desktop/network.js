@@ -2,6 +2,7 @@
 // otherwise Tailscale. The same rules as Network.kt and Address.kt on the phone.
 const fs = require("node:fs");
 const net = require("node:net");
+const dgram = require("node:dgram");
 const os = require("node:os");
 
 const DEFAULT_PORT = 18090;
@@ -50,6 +51,42 @@ const knock = (base) =>
     };
     socket.on("connect", () => end(true)).on("timeout", () => end(false)).on("error", () => end(false));
   });
+
+// Asks the home network for televisions and loudspeakers; the NAS cannot always
+// hear their answers itself, see server/cast.go. Takes a few seconds.
+async function findScreens(own = Object.values(os.networkInterfaces()).flat().map((one) => one.address), wait = 3500) {
+  const question =
+    'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n';
+  const found = new Set();
+  const ask = (address) =>
+    new Promise((resolve) => {
+      const socket = dgram.createSocket("udp4");
+      const end = () => {
+        try {
+          socket.close();
+        } catch {
+          // closed already
+        }
+        resolve();
+      };
+      socket.on("error", end);
+      socket.on("message", (answer) => {
+        const place = /^location:\s*(http:\/\/\S+)/im.exec(answer.toString())?.[1];
+        if (place) found.add(place);
+      });
+      socket.bind(0, address, () => {
+        const send = () => socket.send(question, 1900, "239.255.255.250", () => {});
+        send();
+        const again = setTimeout(send, 1000);
+        setTimeout(() => {
+          clearTimeout(again);
+          end();
+        }, wait);
+      });
+    });
+  await Promise.all([...new Set(own)].filter((address) => neighbours(address).length).map(ask));
+  return [...found];
+}
 
 class Network {
   constructor(file, fetch, onChange) {
@@ -163,4 +200,4 @@ class Network {
   }
 }
 
-module.exports = { Network, normalize, neighbours, isTailscaleIp };
+module.exports = { Network, findScreens, normalize, neighbours, isTailscaleIp };

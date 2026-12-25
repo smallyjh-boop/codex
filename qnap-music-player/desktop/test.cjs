@@ -4,7 +4,7 @@ const { _electron } = require("playwright");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { Network, normalize, neighbours, isTailscaleIp } = require("./network.js");
+const { Network, findScreens, normalize, neighbours, isTailscaleIp } = require("./network.js");
 
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -20,6 +20,9 @@ const check = (name, ok, detail = "") => {
   check("识别 Tailscale 地址", isTailscaleIp("100.64.0.1") && !isTailscaleIp("100.1.0.1"));
 
   check("只在家里的网段找 NAS", neighbours("192.168.1.10").length === 253 && !neighbours("100.64.0.1").length && !neighbours("8.8.8.8").length);
+
+  const places = await findScreens(["8.8.8.8", "::1"], 100);
+  check("只在家里的网段找电视和音箱", places.length === 0, places);
 
   const { startMockSubsonic } = await import("../tests/mock-subsonic.mjs");
   const start = (port) => startMockSubsonic(port);

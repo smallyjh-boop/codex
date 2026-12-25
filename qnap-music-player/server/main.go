@@ -33,6 +33,8 @@ type server struct {
 	loudness  loudness
 	failed    failures
 	mixed     mixdown
+	heard     heard
+	casts     casts
 	artwork   artwork
 	web       http.Handler
 	stop      func()
@@ -79,6 +81,8 @@ func main() {
 	s := &server{nav: nav, web: web, identity: &identity{file: filepath.Join(data, "qnap", "who.key")}, tracks: newTracks(data, nav), catalog: newCatalog(data, nav),
 		places:   places{file: filepath.Join(data, "qnap", "places.json")},
 		loudness: loudness{file: filepath.Join(data, "qnap", "loud.json"), measure: measureLoudness},
+		heard:    heard{file: filepath.Join(data, "qnap", "heard.json")},
+		casts:    casts{file: filepath.Join(data, "qnap", "cast.json")},
 		failed:   failures{file: filepath.Join(data, "qnap", "failed.json"), wake: make(chan struct{}, 1)}}
 	s.online = newOnline(data, nav, s.catalog)
 	s.ai = newAI(data, s.catalog, s.online)
@@ -185,6 +189,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/server/health", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("/server/setup", s.setup)
 	mux.HandleFunc("/rest/", s.rest)
+	mux.HandleFunc("/cast/", s.castFile)
 	mux.Handle("/", s.web)
 	return mux
 }
@@ -269,6 +274,12 @@ func (s *server) rest(w http.ResponseWriter, r *http.Request) {
 		return
 	case "qnapFailed":
 		s.reportFailed(w, r)
+		return
+	case "qnapHeard":
+		s.heardOf(w, r)
+		return
+	case "qnapCast":
+		s.cast(w, r)
 		return
 	case "qnapPlace":
 		s.place(w, r)
