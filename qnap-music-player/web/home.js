@@ -3,6 +3,7 @@
 
 import { isLocal } from "./local.js";
 import { makeMixes, weekOf } from "./mixes.js";
+import { findSongs } from "./import.js";
 import { TODAY } from "./playlists.js";
 import { PER_LIST, Taste, allowed, daily, fromWish, fromWords, more, portrait, proposals, shelves, similar } from "./recommend.js";
 
@@ -234,9 +235,10 @@ export function createHome({ state, library, playlists, ui }) {
   // Always on top; filled with what is marked at that moment.
   const fixed = [
     { name: "我的收藏", mark: "heart", pick: (song) => song.starred, fixed: true },
+    { name: "最近听过", mark: "clock", songs: () => library.songs.filter((song) => song.played).sort((a, b) => (Date.parse(b.played) || 0) - (Date.parse(a.played) || 0)).slice(0, 200), fixed: true },
     { name: "不想听的", mark: "block", pick: (song) => song.rating === 1, fixed: true }
   ];
-  const marked = (list) => library.songs.filter(list.pick);
+  const marked = (list) => (list.songs ? list.songs() : library.songs.filter(list.pick));
   function renderLists() {
     if ($("lists-view").hidden) return;
     const lists = playlists.own;
@@ -245,7 +247,7 @@ export function createHome({ state, library, playlists, ui }) {
         (list, i) => `<article class="list-row" data-i="${i}">
           <button type="button" class="cover sign" data-act="open" tabindex="-1" aria-hidden="true">${icon(list.mark)}</button>
           <button type="button" class="title" data-act="open"><b>${list.name}</b><small>${number(marked(list).length)} 首</small></button>
-          ${i ? "" : `<button type="button" class="icon" data-act="play" aria-label="播放${list.name}">${icon("play")}</button>`}
+          ${list.mark === "block" ? "" : `<button type="button" class="icon" data-act="play" aria-label="播放${list.name}">${icon("play")}</button>`}
         </article>`
       )
       .join("");
@@ -277,7 +279,7 @@ export function createHome({ state, library, playlists, ui }) {
     if (!action) return;
     const kind = fixed[event.target.closest("[data-i]").dataset.i];
     const list = { ...kind, songs: marked(kind) };
-    if (!list.songs.length) return ui.toast(list.mark === "heart" ? "点歌曲旁边的心形就能收藏。" : "播放页的“更多”里可以标记不想听。");
+    if (!list.songs.length) return ui.toast({ heart: "点歌曲旁边的心形就能收藏。", clock: "听过一半的歌会记在这里。", block: "播放页的“更多”里可以标记不想听。" }[list.mark]);
     if (action === "play") ui.play(list);
     else ui.open(list);
   });
@@ -291,6 +293,54 @@ export function createHome({ state, library, playlists, ui }) {
     if (action === "edit") editName(list);
   });
   $("new-list").addEventListener("click", () => editName(null, []));
+
+  // --- a list of names from another app
+
+  let found = null;
+  const forget = () => {
+    found = null;
+    $("import-go").textContent = "找歌";
+    $("import-found").textContent = "";
+    $("import-missing").hidden = true;
+  };
+  $("import-open").addEventListener("click", () => {
+    $("import-text").value = "";
+    forget();
+    $("import-dialog").showModal();
+  });
+  $("import-cancel").addEventListener("click", () => $("import-dialog").close());
+  $("import-text").addEventListener("input", forget);
+  $("import-file").addEventListener("click", () => $("import-input").click());
+  $("import-input").addEventListener("change", async () => {
+    const [file] = $("import-input").files;
+    $("import-input").value = "";
+    if (!file) return;
+    const bytes = await file.arrayBuffer();
+    let text;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      text = new TextDecoder("gb18030").decode(bytes); // from an older Windows program
+    }
+    forget();
+    $("import-text").value = text;
+  });
+  $("import-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (found) {
+      $("import-dialog").close();
+      return editName(null, found);
+    }
+    const { songs, missing } = findSongs($("import-text").value, library.songs);
+    if (!songs.length && !missing.length) return ui.toast("先把歌名贴进来，每行一首。");
+    $("import-found").textContent = `找到 ${number(songs.length)} 首${missing.length ? `，曲库里没有 ${number(missing.length)} 首` : ""}。`;
+    $("import-missing").hidden = !missing.length;
+    $("import-missing").querySelector("summary").textContent = "看看没有的是哪些";
+    $("import-missing").querySelector("pre").textContent = missing.join("\n");
+    if (!songs.length) return;
+    found = songs;
+    $("import-go").textContent = "存成歌单";
+  });
 
   // --- naming, for new and existing playlists
 

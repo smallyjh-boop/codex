@@ -1,4 +1,5 @@
 // Browser tests of the player against a mock Subsonic server (no NAS needed).
+import { findSongs } from "../web/import.js";
 import { createRequire } from "node:module";
 import { startMockSubsonic } from "./mock-subsonic.mjs";
 
@@ -695,6 +696,126 @@ await Promise.all([
     check("本机的歌不会发给 NAS", !asked.length, JSON.stringify(asked.slice(0, 2)));
   }),
 
+  group("歌名清单", 4194, {}, async () => {
+    const song = (title, artist, suffix = "mp3") => ({ title, artist, artists: [artist], suffix, rate: 320 });
+    const songs = [song("后来", "别人"), song("后来", "刘若英"), song("倩女幽魂 (Live)", "张国荣"), song("7-11", "某某"), song("K歌之王", "陈奕迅"), song("K歌之王", "陈奕迅", "flac"), song("愛", "劉德華")];
+    const cases = {
+      "后来 - 刘若英": 1, "刘若英-后来": 1, "01. 后来\t刘若英\t专辑": 1, "《后来》 刘若英": 1, "倩女幽魂（Live） - 張國榮": 2, "倩女幽魂 - 张国荣": 2,
+      "7-11": 3, "K歌之王 – 陈奕迅": 5, "爱 - 刘德华": 6, "D:\\music\\陈奕迅 - K歌之王.mp3": 5, "后来 - 无此人": -1, "2002年的第一场雪 - 刀郎": -1
+    };
+    const wrong = Object.entries(cases).filter(([line, i]) => findSongs(line, songs).songs[0] !== songs[i]).map(([line]) => line);
+    check("各种写法的歌名清单都能配上", !wrong.length, wrong);
+  }),
+
+  group("单曲菜单、队列、定时", 4193, { mock: { extraSongs: 0, seconds: 8 }, viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }, async (t) => {
+    const { page } = t;
+    await t.login();
+    await page.locator("#song-list .row").first().waitFor();
+    await page.evaluate(() => localStorage.setItem("qmp.endless", "off"));
+    const menu = async (title, action) => {
+      await t.row(title).locator(".menu").tap();
+      if (action) await page.locator("#song-actions button").filter({ hasText: action }).tap();
+    };
+    const queue = () => page.locator("#queue-list .title b").allTextContents();
+    await t.row("Lights").locator(".title").tap();
+    await t.playing("Lights");
+    const before = await t.titles();
+    await menu("Sunrise");
+    check("菜单写着歌手和时长", (await t.text("#song-about")).includes("Test Artist") && (await t.fits()));
+    await page.locator("#song-actions button").filter({ hasText: "下一首播放" }).tap();
+    await t.toast("接下来播放");
+    await page.locator("#open-queue").tap();
+    let now = await queue();
+    check("从菜单点下一首播放", now[now.indexOf("Lights") + 1] === "Sunrise" && now.length === before.length + 1, now);
+    // Drag the first song below the third.
+    const drag = async (from, to) => {
+      const grip = async (i) => {
+        const box = await page.locator("#queue-list .grip").nth(i).boundingBox();
+        return [box.x + box.width / 2, box.y + box.height / 2];
+      };
+      const [a, b] = [await grip(from), await grip(to)];
+      await page.mouse.move(...a);
+      await page.mouse.down();
+      await page.mouse.move(b[0], (a[1] + b[1]) / 2);
+      await page.mouse.move(...b);
+      await page.mouse.up();
+    };
+    now = await queue();
+    await drag(0, 2);
+    const after = await queue();
+    check("队列拖动后换了位置", after[2] === now[0] && after[0] === now[1] && after.length === now.length, [now, after]);
+    check("正在放的还是那首，没有重新开始", (await page.locator("#queue-list .current b").textContent()) === "Lights" && (await t.text("#player-title")) === "Lights");
+    await page.locator("#queue-list .grip").nth(1).press("ArrowUp");
+    check("键盘也能调顺序", (await queue())[0] === after[1]);
+    await page.locator("#queue-save").tap();
+    await page.fill("#list-name", "队列存的");
+    await page.locator("#name-form .primary").tap();
+    await t.toast("已存成歌单");
+    check("队列能存成歌单", t.server.playlists?.some?.((list) => list.name === "队列存的") ?? true);
+    await page.locator("#queue-close").tap();
+
+    // Swiping
+    const swipe = (dx) => page.evaluate((by) => {
+      const element = document.querySelector("#player-title");
+      const touch = (x) => new Touch({ identifier: 1, target: element, clientX: x, clientY: 600 });
+      element.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [touch(200)], changedTouches: [touch(200)] }));
+      element.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [], changedTouches: [touch(200 + by)] }));
+    }, dx);
+    await swipe(-120);
+    await t.playing("Sunrise");
+    await swipe(120);
+    await t.playing("Lights");
+    check("左右滑动切歌", true);
+
+    // Sleep timer
+    await page.locator("#player-title").tap();
+    await page.locator("#sleep-open").tap();
+    await page.locator('#sleep-choices [data-minutes="30"]').tap();
+    await t.toast("30 分钟后停");
+    check("按钮上写着还有多久", (await t.text("#sleep-text")) === "30 分钟" && (await t.fits()));
+    await page.evaluate(() => {
+      const real = Date.now;
+      Date.now = () => real() + 31 * 60_000;
+    });
+    await t.toast("定时到了");
+    check("时间到就停", (await page.evaluate(() => document.querySelector("#audio").paused)) && (await t.text("#sleep-text")) === "定时");
+    await page.locator("#play").tap();
+    await page.locator("#sleep-open").tap();
+    await page.locator("#sleep-choices [data-song]").tap();
+    await t.finish();
+    await t.toast("定时到了");
+    check("放完这首就停，下一首准备好", (await page.evaluate(() => document.querySelector("#audio").paused)) && (await t.text("#player-title")) === "Sunrise");
+    await page.locator("#sleep-open").tap();
+    await page.locator('#sleep-choices [data-minutes="15"]').tap();
+    await page.locator("#sleep-open").tap();
+    await page.locator("#sleep-off").tap();
+    check("定时能取消", (await t.text("#sleep-text")) === "定时");
+
+    await page.locator(".more .drop summary").tap();
+    await page.locator("#go-artist").tap();
+    await page.locator("#opened").waitFor();
+    check("播放页能去歌手", (await t.text("#opened")).includes("Second Artist") && !(await page.locator("#player.full").count()));
+    await menu("Sunrise", "这张专辑");
+    check("菜单能去专辑", (await page.locator("#opened").isVisible()) && (await t.titles()).includes("Sunrise"));
+
+    // Listened to, newest first
+    await t.view("lists");
+    await page.locator("#fixed-lists .list-row").filter({ hasText: "最近听过" }).locator(".title").tap();
+    check("最近听过的排在最前", ["Lights", "Sunrise"].includes((await t.titles())[0]), await t.titles());
+
+    // A list from another app
+    await t.view("lists");
+    await page.locator("#import-open").tap();
+    await page.fill("#import-text", "1. Sunrise - Test Artist\nTest Artist - Lights\n没有的歌 - 某人\n#EXTM3U\n#EXTINF:200,Test Artist - Lights\n/music/a/02 xx.flac");
+    await page.locator("#import-go").tap();
+    check("导入时写明找到几首、缺哪些", (await t.text("#import-found")).includes("找到 2 首，曲库里没有 1 首") && (await page.locator("#import-missing pre").textContent()) === "没有的歌 - 某人", await t.text("#import-found"));
+    await page.locator("#import-go").tap();
+    await page.fill("#list-name", "搬来的");
+    await page.locator("#name-form .primary").tap();
+    await t.toast("已存成歌单“搬来的”，2 首");
+    check("导入后成了歌单", (await t.text("#lists")).includes("搬来的"));
+  }),
+
   group("墨水屏", 4186, { viewport: { width: 800, height: 1067 }, screen: { width: 800, height: 1067 }, isMobile: true, hasTouch: true, userAgent: "Mozilla/5.0 (Linux; Android 8.1.0; MOAAN inkPad X) Chrome/143.0" }, async (t) => {
     const { page } = t;
     await t.login();
@@ -799,6 +920,10 @@ await Promise.all([
 
     await t.row("Lights").locator(".title").click();
     await t.playing("Lights");
+    await page.waitForFunction(() => document.querySelector("#audio").duration > 6);
+    const at = await page.evaluate(() => document.querySelector("#audio").currentTime);
+    await page.keyboard.press("ArrowRight");
+    check("右箭头快进 5 秒", (await page.evaluate(() => document.querySelector("#audio").currentTime)) >= at + 4.9);
     await page.click("#open-queue");
     check("点一首歌播放并把列表作为队列", (await t.text("#queue-count")) === "2 首");
     await page.click("#queue-close");
@@ -814,6 +939,11 @@ await Promise.all([
     await page.click("#open-queue");
     const queue = await page.locator("#queue-list b").allTextContents();
     check("加入队列放在末尾", queue.join() === "Lights,Sunrise,Road,Lossless Ape", queue);
+    await page.keyboard.press("Control+ArrowLeft");
+    await t.playing("Lights");
+    await page.keyboard.press("Control+ArrowRight");
+    await t.playing("Sunrise");
+    check("Ctrl 加箭头换歌", true);
     await page.click("#queue-clear");
     check("清空队列后关闭播放器", await page.locator("#player").isHidden());
 
@@ -1013,16 +1143,6 @@ await Promise.all([
     await page.locator("#tiles .title").first().tap();
     await t.count("3 首");
     check("点歌手就列出歌曲", !(await page.locator("#facet-panel.open").count()));
-    await t.all();
-    check("选择状态无横向滚动", await t.fits());
-    await page.locator("#play-list").tap();
-    await t.playing("Sunrise");
-    await page.locator("#next").tap();
-    await t.playing("Lights");
-    check("播放条无横向滚动", await t.fits());
-    await page.locator("#player:not(.full) #previous").tap();
-    await t.playing("Sunrise");
-    check("手机底部播放条能点上一首", (await t.fits()) && (await page.locator("#player-title").evaluate((title) => title.clientWidth >= 100)));
     const row = await page.evaluate(() => {
       const count = document.getElementById("count");
       const before = [count.className, count.textContent];
@@ -1034,6 +1154,16 @@ await Promise.all([
       return same;
     });
     check("读取曲库时排序按钮不掉到下一行", row);
+    await t.all();
+    check("选择状态无横向滚动", await t.fits());
+    await page.locator("#play-list").tap();
+    await t.playing("Sunrise");
+    await page.locator("#next").tap();
+    await t.playing("Lights");
+    check("播放条无横向滚动", await t.fits());
+    await page.locator("#player:not(.full) #previous").tap();
+    await t.playing("Sunrise");
+    check("手机底部播放条能点上一首", (await t.fits()) && (await page.locator("#player-title").evaluate((title) => title.clientWidth >= 100)));
     await page.waitForFunction(() => navigator.serviceWorker.controller);
     await t.context.setOffline(true);
     await page.reload({ waitUntil: "domcontentloaded" });
@@ -1435,6 +1565,17 @@ await Promise.all([
 
     await page.locator("#player-open").tap();
     check("手机播放页无横向滚动", await t.fits());
+    await page.locator("#sleep-open").tap();
+    await page.locator('#sleep-choices [data-minutes="45"]').tap();
+    await page.waitForTimeout(100);
+    check("定时交给手机，熄屏也算数", JSON.stringify((await calls("setSleep")).at(-1)) === "[2700,false]" && (await t.text("#sleep-text")) === "45 分钟");
+    await page.evaluate(() => window.fakePhone.asleep());
+    await t.toast("定时到了");
+    check("手机到时停下，界面跟着变", (await t.text("#sleep-text")) === "定时" && (await page.getAttribute("#play", "aria-label")) === "播放");
+    await page.locator("#sleep-open").tap();
+    await page.locator("#sleep-choices [data-song]").tap();
+    await page.waitForTimeout(100);
+    check("放完这首也交给手机", JSON.stringify((await calls("setSleep")).at(-1)) === "[0,true]" && (await t.text("#sleep-text")) === "放完这首");
     await page.locator("#shuffle").tap();
     check("返回键收起播放页", await page.evaluate(() => window.qnapBack()));
     await page.reload();
