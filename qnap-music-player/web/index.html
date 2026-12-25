@@ -42,6 +42,8 @@
       <symbol id="i-home" viewBox="0 0 24 24"><path class="line" d="M12 3.500l1.900 5.100 5.100 1.900-5.100 1.900L12 17.500l-1.900-5.100L5 10.500l5.100-1.900zM18.500 16v4M16.500 18h4" /></symbol>
       <symbol id="i-songs" viewBox="0 0 24 24"><path class="line" d="M9 18V6l10-2v12" /><circle class="line" cx="6.500" cy="18" r="2.500" /><circle class="line" cx="16.500" cy="16" r="2.500" /></symbol>
       <symbol id="i-lists" viewBox="0 0 24 24"><path class="line" d="M4 6h16M4 12h10M4 18h7M18 12v7M14.500 15.500h7" /></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle class="line" cx="12" cy="12" r="8.500" /><path class="line" d="M12 7v5l3.500 2" /></symbol>
+      <symbol id="i-grip" viewBox="0 0 24 24"><path class="line" d="M5 9h14M5 15h14" /></symbol>
       <symbol id="i-edit" viewBox="0 0 24 24"><path class="line" d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3" /></symbol>
       <symbol id="i-block" viewBox="0 0 24 24"><circle class="line" cx="12" cy="12" r="8" /><path class="line" d="M6.500 6.500l11 11" /></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path class="line" d="m7 12.5 3.4 3.4L17 9" /></symbol>
@@ -121,6 +123,7 @@
       <section id="lists-view" class="page" aria-label="歌单" hidden>
         <div class="page-head">
           <h1>歌单</h1>
+          <button id="import-open" class="button" type="button">导入歌单</button>
           <button id="new-list" class="button" type="button">新建歌单</button>
         </div>
         <div id="fixed-lists"></div>
@@ -219,6 +222,7 @@
           <button type="button" data-sort="year">年份</button>
           <button type="button" data-sort="duration">时长</button>
           <span></span>
+          <span></span>
         </div>
         <div id="song-list" class="scroll" tabindex="-1"></div>
         <nav id="pager" class="pager" aria-label="分页" hidden>
@@ -237,6 +241,7 @@
         <div class="panel-head">
           <h2>播放队列</h2>
           <span id="queue-count" class="count"></span>
+          <button id="queue-save" class="button" type="button">存成歌单</button>
           <button id="queue-clear" class="button" type="button">清空</button>
           <button id="queue-close" class="icon" type="button" aria-label="关闭队列"><svg><use href="#i-close" /></svg></button>
         </div>
@@ -274,10 +279,13 @@
         <div class="more">
           <button id="lyrics-open" class="button" type="button" aria-pressed="false"><svg><use href="#i-queue" /></svg>歌词</button>
           <button id="eq-open" class="button" type="button"><svg><use href="#i-menu" /></svg>音效</button>
+          <button id="sleep-open" class="button" type="button" aria-label="定时关闭" aria-pressed="false"><svg><use href="#i-clock" /></svg><span id="sleep-text">定时</span></button>
           <button id="player-add" class="button" type="button"><svg><use href="#i-lists" /></svg>加到歌单</button>
           <details class="drop">
             <summary class="button"><svg><use href="#i-more" /></svg>更多</summary>
             <div>
+              <button id="go-artist" type="button">这位歌手的歌</button>
+              <button id="go-album" type="button">这张专辑</button>
               <button id="similar" type="button">相似歌曲</button>
               <button id="dislike" type="button" aria-pressed="false">不想听这首</button>
             </div>
@@ -586,6 +594,44 @@
         <button id="pick-cancel" class="button" type="button">取消</button>
         <button id="pick-new" class="button primary" type="button">新建歌单</button>
       </div>
+    </dialog>
+
+    <dialog id="song-dialog" aria-labelledby="song-name">
+      <h2 id="song-name"></h2>
+      <p id="song-about" class="hint"></p>
+      <div id="song-actions" class="pick"></div>
+      <div class="dialog-actions"><button id="song-cancel" class="button" type="button">取消</button></div>
+    </dialog>
+
+    <dialog id="sleep-dialog" aria-labelledby="sleep-title">
+      <h2 id="sleep-title">定时关闭</h2>
+      <div id="sleep-choices" class="pick">
+        <button type="button" data-song="1"><b>放完这首</b></button>
+        <button type="button" data-minutes="15"><b>15 分钟</b></button>
+        <button type="button" data-minutes="30"><b>30 分钟</b></button>
+        <button type="button" data-minutes="45"><b>45 分钟</b></button>
+        <button type="button" data-minutes="60"><b>60 分钟</b></button>
+        <button type="button" data-minutes="90"><b>90 分钟</b></button>
+      </div>
+      <div class="dialog-actions">
+        <button id="sleep-off" class="button" type="button" hidden>不定时了</button>
+        <button id="sleep-cancel" class="button" type="button">取消</button>
+      </div>
+    </dialog>
+
+    <dialog id="import-dialog" aria-labelledby="import-title">
+      <h2 id="import-title">导入歌单</h2>
+      <form id="import-form" class="route-form">
+        <label>每行一首，如“后来 - 刘若英”，歌手在前在后都行<textarea id="import-text" rows="8" spellcheck="false"></textarea></label>
+        <p id="import-found" class="hint" role="status"></p>
+        <details id="import-missing" hidden><summary></summary><pre></pre></details>
+        <input id="import-input" type="file" accept=".m3u,.m3u8,.txt,.csv,audio/x-mpegurl,text/plain" hidden />
+        <div class="dialog-actions">
+          <button id="import-file" class="button" type="button">选文件</button>
+          <button id="import-cancel" class="button" type="button">取消</button>
+          <button id="import-go" class="button primary" type="submit">找歌</button>
+        </div>
+      </form>
     </dialog>
 
     <div id="toast" class="toast" role="status" hidden></div>

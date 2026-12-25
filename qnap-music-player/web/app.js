@@ -5,6 +5,7 @@ import { NativePlayer, SavedOnPhone, deviceFiles, pcApp, phoneApp } from "./nati
 import { CHOICES, Local, MixedClient, isLocal } from "./local.js";
 import { createHome } from "./home.js";
 import { createCenter } from "./center.js";
+import { bindQueueOrder, bindSleep, bindSwipes, createSongMenu } from "./more.js";
 import { createLyrics } from "./lyrics.js";
 import { BANDS, PRESETS, RANGE, WebEqualizer, keepEqualizer, readEqualizer } from "./eq.js";
 import { eink, wipe } from "./eink.js";
@@ -181,6 +182,7 @@ const songList = new VirtualList($("song-list"), (song, i, top) => {
     <span class="wide number">${song.year || ""}</span>
     <span class="number">${formatTime(song.duration)}</span>
     <button type="button" class="icon star" data-act="star" aria-pressed="${song.starred}" aria-label="收藏 ${escapeHtml(song.title)}">${icon("heart")}</button>
+    <button type="button" class="icon menu" data-act="menu" aria-label="${escapeHtml(song.title)}的更多操作">${icon("more")}</button>
   </div>`;
 });
 
@@ -189,6 +191,7 @@ const queueList = new VirtualList($("queue-list"), (song, i, top) => {
   return `<div class="row${current ? " current" : ""}" data-i="${i}" style="top:${top}px">
     <button type="button" class="title" data-act="jump"><b>${escapeHtml(song.title)}</b><small>${escapeHtml(song.artist)}</small></button>
     <span class="number">${formatTime(song.duration)}</span>
+    <button type="button" class="icon grip" data-act="drag" aria-label="调整 ${escapeHtml(song.title)} 的位置">${icon("grip")}</button>
     <button type="button" class="icon" data-act="remove" aria-label="从队列移除 ${escapeHtml(song.title)}">${icon("close")}</button>
   </div>`;
 });
@@ -766,6 +769,45 @@ const home = createHome({
   }
 });
 
+const takeFromList = (ids) =>
+  home.run(() => playlists.take(state.filters.list.playlist, ids), `已移出 ${number(ids.size)} 首`);
+
+// Everything of one singer or album, from wherever the listener is.
+function visit(kind, value) {
+  openPlayer(false);
+  $("queue-panel").hidden = true;
+  closeList();
+  $("search").value = state.filters.text = "";
+  showView("songs");
+  openOne(kind, [value]);
+}
+
+async function showAlike(song) {
+  if (state.picks) toast("正在挑相似的歌…");
+  const list = await home.alike(song);
+  openPlayer(false);
+  openList(list);
+}
+
+const openSongMenu = createSongMenu({ $, escapeHtml }, (song) => {
+  const mine = isLocal(song.id);
+  const { list } = state.filters;
+  const [artist] = song.artists;
+  return [
+    { name: "下一首播放", run: () => (player.add([song], { next: true }), toast(`接下来播放《${song.title}》`)) },
+    { name: "加入队列", run: () => (player.add([song]), toast("已加到队列最后")) },
+    { name: "加到歌单", run: () => home.addTo([song]) },
+    list?.playlist && !list.playlist.readonly && { name: "移出这个歌单", run: () => takeFromList(new Set([song.id])) },
+    { name: mine ? "从本机列表移除" : onDevice.has(song.id) ? "删除缓存" : "缓存", run: () => saveSelection([song]) },
+    phoneApp && !mine && { name: "发到手表", run: () => saved.addOnWatch([song]) },
+    artist && { name: "这位歌手的歌", detail: artist, run: () => visit("artist", artist) },
+    song.album && { name: "这张专辑", detail: song.album, run: () => visit("album", song.albumId) },
+    { name: "相似歌曲", run: () => showAlike(song) },
+    { name: song.rating === 1 ? "可以再推荐" : "不想听这首", run: () => dislike(song) },
+    (mine || (state.admin && state.tidy)) && { name: "改信息", run: () => openEdit([song]) }
+  ].filter(Boolean);
+});
+
 function bindPages() {
   document.querySelectorAll("[data-view]").forEach((button) => {
     if (button.tagName === "BUTTON") button.addEventListener("click", () => showView(button.dataset.view));
@@ -785,10 +827,10 @@ function bindPages() {
     const { list } = state.filters;
     home.saveAs(list.name, list.songs);
   });
-  $("take-from-list").addEventListener("click", async () => {
+  $("take-from-list").addEventListener("click", () => {
     const ids = new Set(state.selected);
     clearSelection();
-    await home.run(() => playlists.take(state.filters.list.playlist, ids), `已移出 ${number(ids.size)} 首`);
+    takeFromList(ids);
   });
   // An open playlist follows changes made here or on another device.
   playlists.addEventListener("change", () => {
@@ -817,14 +859,13 @@ async function syncPlaylists() {
 
 let bigSave = ""; // the large selection that was already warned about
 
-function saveSelection() {
-  const all = targetSongs();
+function saveSelection(all = targetSongs()) {
   const songs = all.filter((song) => !isLocal(song.id));
   if (!songs.length) {
     removeLocal(all);
     return;
   }
-  if (selectionSaved()) {
+  if (all.every((song) => onDevice.has(song.id))) {
     removeSaved(songs);
     return;
   }
@@ -881,7 +922,7 @@ function askClearing(on) {
 function bindSaved() {
   $("save-quality").value = localStorage.getItem(SAVE_QUALITY_KEY) || "320";
   $("save-quality").addEventListener("change", () => localStorage.setItem(SAVE_QUALITY_KEY, $("save-quality").value));
-  $("save-selection").addEventListener("click", saveSelection);
+  $("save-selection").addEventListener("click", () => saveSelection());
   $("save-on-watch").addEventListener("click", () => {
     saved.addOnWatch(targetSongs().filter((song) => !isLocal(song.id)));
     clearSelection();
@@ -1026,6 +1067,8 @@ function bindLocal() {
 
 // --- player bar and queue
 
+const playing = () => library.byId.get(player.current.id) || player.current;
+
 function renderPlayer() {
   const song = player.current;
   $("player").hidden = !song;
@@ -1035,6 +1078,8 @@ function renderPlayer() {
     return;
   }
   const known = library.byId.get(song.id) || song;
+  $("go-artist").hidden = !known.artists?.length;
+  $("go-album").hidden = !known.album || !known.albumId;
   $("player-title").textContent = song.title;
   $("player-artist").textContent = song.artist;
   $("player-star").setAttribute("aria-pressed", String(known.starred));
@@ -1063,6 +1108,17 @@ function openPlayer(open) {
   lyrics.render();
 }
 
+// Back to the player page, where the queue was opened from there.
+let queueFromPlayer = false;
+function showQueue(open) {
+  $("queue-panel").hidden = !open;
+  if (open) {
+    queueFromPlayer = playerOpen();
+    openPlayer(false);
+    renderQueue({ reveal: true });
+  } else if (queueFromPlayer && player.current) openPlayer(true);
+}
+
 // The cover comes from the NAS; without it the app's icon stands in.
 $("player-cover").addEventListener("error", () => {
   if (!$("player-cover").src.endsWith("icon.svg")) $("player-cover").src = "icon.svg";
@@ -1084,14 +1140,13 @@ function renderControls() {
 
 // A song marked "不想听" is skipped now and never suggested again; the NAS
 // remembers it as one star, for all devices.
-async function dislike() {
-  const song = library.byId.get(player.current.id);
+async function dislike(song = library.byId.get(player.current.id)) {
   if (!song) return;
   const before = song.rating;
   song.rating = before === 1 ? 0 : 1;
   marksChanged();
   toast(song.rating ? "以后不再推荐这首。" : "可以再推荐这首了。");
-  if (song.rating) player.next();
+  if (song.rating && player.current?.id === song.id) player.next();
   try {
     await state.client.setRating(song.id, song.rating);
     saveLibrary();
@@ -1214,12 +1269,11 @@ function bindPlayer() {
     const song = library.byId.get(player.current.id);
     if (!song || $("similar").disabled) return;
     $("similar").disabled = true;
-    if (state.picks) toast("正在挑相似的歌…");
-    const list = await home.alike(song);
+    await showAlike(song);
     $("similar").disabled = false;
-    openPlayer(false);
-    openList(list);
   });
+  $("go-artist").addEventListener("click", () => visit("artist", playing().artists[0]));
+  $("go-album").addEventListener("click", () => visit("album", playing().albumId));
   $("player-add").addEventListener("click", () => home.addTo([library.byId.get(player.current.id) || player.current]));
   $("dislike").addEventListener("click", () => dislike());
   followListening();
@@ -1246,13 +1300,13 @@ function bindPlayer() {
     localStorage.setItem(VOLUME_KEY, $("volume").value);
   });
 
-  const showQueue = (open) => {
-    $("queue-panel").hidden = !open;
-    if (open) openPlayer(false);
-    if (open) renderQueue({ reveal: true });
-  };
   $("open-queue").addEventListener("click", () => showQueue($("queue-panel").hidden));
   $("queue-close").addEventListener("click", () => showQueue(false));
+  $("queue-save").addEventListener("click", () => player.queue.length && home.saveAs("", player.queue));
+  bindQueueOrder(queueList, player);
+  bindSleep({ $, toast }, player);
+  // The words are scrolled and the bar is dragged, so only the song itself is swiped.
+  bindSwipes(document.querySelector(".now"), (step) => (step > 0 ? player.next() : player.previous()));
   $("queue-clear").addEventListener("click", () => {
     player.reset();
     showQueue(false);
@@ -1282,7 +1336,9 @@ function showSongs(nas = state.nas) {
 let tidying;
 
 // Files renamed on the NAS may have a new id; what this device has saved goes along.
+let savedOpen = null;
 async function followRenamed(client) {
+  await savedOpen; // too early, no song would seem to be saved here
   const gone = [...saved.sizes.keys()].filter((id) => !library.byId.has(id));
   for (let i = 0; i < gone.length; i += 200) {
     const now = await client.movedSongs(gone.slice(i, i + 200));
@@ -1331,7 +1387,9 @@ async function loadLibrary({ force = false } = {}) {
           showSongs(firstPage);
           refreshView();
         }
-        $("count").textContent = `正在读取曲库 ${number(loaded)} / ${number(total)}`;
+        $("count").textContent = phone.matches
+          ? `读取 ${Math.floor((loaded / Math.max(1, total)) * 100)}%`
+          : `正在读取曲库 ${number(loaded)} / ${number(total)}`;
       });
       if (client !== state.client) return;
       // Whole-album files whose songs are listed one by one.
@@ -1458,7 +1516,8 @@ function enter(client) {
   playlists.open(client).then(loadLibrary);
   if (phoneApp) player.resume({ autoplay: localStorage.getItem(AUTOPLAY_KEY) !== "off" });
   // Known first, so a restored song plays from this device.
-  Promise.all([client.alone || saved.open(client), local.open()]).then(() => phoneApp || client !== state.client || restoreQueue());
+  savedOpen = client.alone || saved.open(client);
+  Promise.all([savedOpen, local.open()]).then(() => phoneApp || client !== state.client || restoreQueue());
 }
 
 function showLogin(message = "") {
@@ -1528,8 +1587,8 @@ const editValues = () => ({
   language: $("edit-language").value,
   kind: $("edit-kind").value
 });
-function openEdit() {
-  editing = targetSongs();
+function openEdit(songs = targetSongs()) {
+  editing = songs;
   const [song] = editing;
   const one = editing.length === 1;
   const same = (value) => (editing.every((item) => value(item) === value(song)) ? value(song) : "");
@@ -1574,7 +1633,7 @@ async function saveEdit(values) {
 }
 
 function bindEdit() {
-  $("edit-selection").addEventListener("click", openEdit);
+  $("edit-selection").addEventListener("click", () => openEdit());
   $("edit-cancel").addEventListener("click", () => $("edit-dialog").close());
   $("edit-reset").addEventListener("click", () => saveEdit({ reset: true, ...($("edit-whole").checked && { whole: true }) }));
   $("edit-wrong").addEventListener("click", async () => {
@@ -1782,9 +1841,12 @@ function bindList() {
     const index = Number(event.target.closest("[data-i]")?.dataset.i);
     if (!control) return;
     const action = control.dataset.act;
-    if (action === "tick" || (state.picking && action !== "star")) tick(index, event.shiftKey);
+    if (action === "tick" || (state.picking && action !== "star" && action !== "menu")) tick(index, event.shiftKey);
     else if (action === "play") player.play(state.view, index);
-    else if (action === "star") star([state.view[index]], !state.view[index].starred);
+    else if (action === "menu") {
+      const song = state.view[index];
+      openSongMenu(song, [song.artist, qualityText(song), formatTime(song.duration)].filter(Boolean).join(" · "));
+    } else if (action === "star") star([state.view[index]], !state.view[index].starred);
     else {
       const { facet, value } = control.dataset;
       if (facet === "artist" || facet === "album") return openOne(facet, [value]);
@@ -2123,12 +2185,13 @@ function goBack() {
   else if ($("stopped-dialog").open) $("stopped-dialog").close();
   else if ($("name-dialog").open) $("name-dialog").close();
   else if ($("pick-dialog").open) $("pick-dialog").close();
+  else if (document.querySelector("dialog[open]")) document.querySelector("dialog[open]").close();
   else if (document.querySelector("details.drop[open]")) document.querySelector("details.drop[open]").open = false;
   else if (panelOpen()) openPanel(false);
   else if (state.openSort && $("queue-panel").hidden && !playerOpen()) {
     state.openSort = "";
     renderSortBar();
-  } else if (!$("queue-panel").hidden) $("queue-panel").hidden = true;
+  } else if (!$("queue-panel").hidden) showQueue(false);
   else if (playerOpen()) openPlayer(false);
   else if (state.picking) clearSelection();
   else if (state.page === "songs" && state.many) {
@@ -2225,6 +2288,12 @@ function bindKeys() {
     } else if (event.key === " " && !target.matches("button, input")) {
       event.preventDefault();
       player.toggle();
+    } else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && player.current && !document.querySelector("dialog[open]")) {
+      event.preventDefault();
+      const step = event.key === "ArrowRight" ? 1 : -1;
+      if (!event.ctrlKey && !event.metaKey) player.seek(player.position + 5 * step);
+      else if (step > 0) player.next();
+      else player.previous();
     } else if (event.key === "/") {
       event.preventDefault();
       $("search").focus();
