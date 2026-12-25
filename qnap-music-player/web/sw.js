@@ -1,4 +1,4 @@
-const CACHE_NAME = "qnap-music-shell-v19";
+const CACHE_NAME = "qnap-music-shell-v20";
 const SHELL = [
   "./",
   "./index.html",

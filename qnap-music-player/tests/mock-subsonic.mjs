@@ -82,6 +82,7 @@ function centre() {
     },
     ai: { url: "", model: "", hasKey: false, limit: 10000, retry: 2, pairs: 12, press: 3, auto: false, busy: false, problem: "", tokens: 0, requests: 0, artists: 61, songs: 4, batches: 3, estimate: 7500, done: 0 },
     update: { auto: true, next: "", notes: "", checked: "", problem: "", bad: "" },
+    failed: 2,
     system: { version: "0.6.0", free: 5e11, total: 2e12, started: "2026-01-02T03:04:05Z", messages: ["一条记录"] }
   };
   const copy = (id, suffix, rate, drop, fixed = "") => ({ id, title: "晴天", file: `/share/Music/${id}.${suffix}`, suffix, lossless: suffix === "flac", rate, size: rate * 35_000, duration: 269, drop, fixed });
@@ -131,6 +132,14 @@ function centre() {
     ],
     done: []
   };
+  const lost = (key, more) => ({ key: `/music/${key}`, file: `/share/Music/${key}`, title: "", artist: "", at: "2026-01-02T03:04:05Z", times: 0, device: "", said: "", instead: false, seconds: 0, duration: 0, type: key.split(".")[1], is: "", ...more });
+  const failed = {
+    swept: "2026-01-02T03:04:05Z", locked: "1",
+    list: [
+      lost("半首.flac", { title: "半首", artist: "某人", times: 2, device: "iPhone", said: "4 https://nas.example/secret broke", verdict: "cut", instead: true, seconds: 60, duration: 240, is: "flac" }),
+      lost("锁住.ncm", { verdict: "locked", is: "ncm" })
+    ]
+  };
   let naming = null; // what comes when the work is done
   const renaming = (form) => {
     const order = form.get("do");
@@ -165,6 +174,12 @@ function centre() {
     switch (form.get("do")) {
       case "browse":
         return { path, host: `/share/${path}`, top: !path, parent: "", folders: path ? [] : ["Books", "Download"], music: path ? 4 : 0 };
+      case "failed-forget":
+        failed.list = failed.list.filter((one) => one.key !== path);
+        return failed;
+      case "failed":
+      case "failed-check":
+        return failed;
       case "online-list":
         return { total: view.online.ask, list: view.online.ask ? [{ id: "x", name: "晚风", file: "晚风.mp3", title: "晚风", artist: "陈婧霏", album: "夜", source: "QQ 音乐" }] : [] };
       case "online-yes":
@@ -392,7 +407,7 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
       }
       if (method === "stream") {
         server.streamRequests.push(Object.fromEntries(url.searchParams));
-        const transcoded = url.searchParams.get("format") === "mp3";
+        const transcoded = ["mp3", "lossless"].includes(url.searchParams.get("format"));
         if (url.searchParams.get("id") === "song-dead") {
           res.writeHead(404);
           return res.end();

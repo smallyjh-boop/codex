@@ -222,6 +222,11 @@ export class SubsonicClient {
     return (await this.request("qnapLoudness", { ids: ids.join(",") })).qnapLoudness?.levels || {};
   }
 
+  // A song that had to be skipped; the NAS looks at the file, see server/failed.go.
+  tellFailed(id, said, device) {
+    return this.request("qnapFailed", { id, said, device }, true);
+  }
+
   // See web/place.js. Has to arrive even when the page is being closed.
   tellPlace(place) {
     return this.request("qnapPlace", place, true, { keepalive: true });
@@ -369,12 +374,13 @@ export class SubsonicClient {
     return this.request("startScan");
   }
 
-  streamUrl(songId, { format, maxBitRate, timeOffset } = {}) {
+  streamUrl(songId, { format, maxBitRate, timeOffset, whole } = {}) {
     return this.endpoint("stream", {
       id: songId,
       format,
       maxBitRate,
-      timeOffset: timeOffset || undefined
+      timeOffset: timeOffset || undefined,
+      whole: whole && format === "lossless" ? 1 : undefined
     }).toString();
   }
 

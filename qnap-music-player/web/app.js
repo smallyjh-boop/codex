@@ -1250,9 +1250,11 @@ function bindPlayer() {
     toast(detail.skip ? "连不上 NAS，先放已缓存的歌。" : "连不上 NAS，后面没有已缓存的歌。");
   });
   player.addEventListener("blocked", () => toast("浏览器阻止了自动播放，请点播放按钮。"));
-  player.addEventListener("failed", ({ detail }) =>
-    toast(`《${detail.song.title}》播放失败${detail.skip ? "，已跳到下一首" : ""}。`)
-  );
+  player.addEventListener("failed", ({ detail: { song, skip, said } }) => {
+    toast(`《${song.title}》播放失败${skip ? "，已跳到下一首" : ""}。`);
+    // The app of the phone tells the NAS itself, also with the screen off.
+    if (song.id && !isLocal(song.id)) state.client.tellFailed(song.id, said, places.name).catch(() => {});
+  });
 
   $("play").addEventListener("click", () => player.toggle());
   $("next").addEventListener("click", () => player.next());

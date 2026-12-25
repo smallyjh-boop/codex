@@ -38,7 +38,9 @@ export function createHome({ state, library, playlists, ui }) {
   };
 
   const reason = () => {
-    const names = currentTaste().topArtists(2);
+    // Those of today's list, so it is not always the same two.
+    const liked = new Set(currentTaste().topArtists(30));
+    const names = [...new Set(today.flatMap((song) => song.artists))].filter((name) => liked.has(name)).slice(0, 2);
     return names.length ? `因为你爱听${names.join("、")}` : "多听、多点收藏，推荐会越来越合口味";
   };
 

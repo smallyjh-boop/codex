@@ -1,5 +1,6 @@
 package dev.qnapmusic.app
 
+import android.os.Build
 import android.util.JsonReader
 import android.util.JsonWriter
 import java.io.Reader
@@ -20,6 +21,14 @@ data class Song(
     /** Formats Android plays itself; anything else (APE, DSD, WMA…) is converted by the server. */
     fun needsTranscode(cap: Int): Boolean =
         (type.isNotEmpty() && type !in PLAYABLE) || (cap > 0 && (bitRate == 0 || bitRate > cap))
+
+    /**
+     * How the server should convert. FLAC loses nothing and is for original quality;
+     * [plain] is MP3, for a device that could not play that either. Android decodes FLAC since 8.1.
+     */
+    fun conversion(cap: Int, plain: Boolean = false): List<Pair<String, String>> =
+        if (cap == 0 && !plain && Build.VERSION.SDK_INT >= 27) listOf("format" to "lossless")
+        else listOf("format" to "mp3", "maxBitRate" to (cap.takeIf { it > 0 } ?: 320).toString())
 
     fun toRow(): JSONArray =
         JSONArray().put(id).put(title).put(artist).put(album).put(cover).put(seconds).put(type).put(bitRate)

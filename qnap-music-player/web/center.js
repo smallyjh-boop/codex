@@ -3,6 +3,7 @@ import { createNames } from "./names.js";
 
 // The settings centre: everyday settings for all, and for the administrator the
 // folders, accounts, backups and the state of the server.
+const ISSUES = "https://github.com/smallyjh-boop/qnap-musicplay/issues/new";
 const PROGRAMS = { QnapMusicWeb: "播放器", QnapMusicAndroid: "手机或手表" };
 
 export function createCenter({ $, state, toast, number, escapeHtml, errorMessage, reload, newPassword, pausePlayer }) {
@@ -27,6 +28,7 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     if (name === "info") loadAsked();
     if (name === "clean") copies.open();
     if (name === "names") names.open();
+    if (name === "failed") loadFailed();
   }
   const say = (name, text) => ($(`now-${name}`).textContent = text || "");
 
@@ -50,6 +52,7 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     say("ai", !view.ai?.url ? "没接" : view.ai.busy ? "正在处理" : "已接上");
     say("people", `${view.users.length} 个`);
     say("upgrade", news?.next ? `有新版 ${news.next}` : view.system.version);
+    say("failed", view.failed ? `${number(view.failed)} 首` : "没有");
     say("backup", when(view.backups[0]?.name.replace(/_(\d\d)(\d\d).*/, "T$1:$2")));
 
     $("folder-list").innerHTML = view.folders
@@ -160,6 +163,69 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     if (update.apps) for (const kind of ["android", "watch"]) $(`link-${kind}`).href = state.client.appUrl(kind);
     $("update-check").textContent = update.next ? "现在升级" : "检查新版";
   }
+
+  // --- songs that would not play
+
+  const VERDICTS = {
+    "": "还没检查，几分钟内会查",
+    fine: "NAS 查过，文件是好的，多半是当时网络断了",
+    empty: "空文件，没下载完整",
+    locked: "加密的下载，只有原来的音乐软件能打开",
+    undecodable: "这种格式没有公开的解码办法",
+    unreadable: "文件坏了，读不出声音",
+    cut: "文件不完整，后面缺一截"
+  };
+  let failed = { list: [] };
+  const why = (one) =>
+    [
+      one.verdict === "cut" ? `文件不完整，只有 ${Math.round((one.seconds / one.duration) * 100)}%` : VERDICTS[one.verdict] || one.verdict,
+      one.instead && "已自动改放曲库里另一份好的"
+    ]
+      .filter(Boolean)
+      .join("，");
+  function showFailed() {
+    $("failed-list").innerHTML =
+      failed.list
+        .slice(0, 200)
+        .map((one) =>
+          row(
+            [one.title || one.file.split("/").pop(), one.artist].filter(Boolean).join(" — "),
+            `${why(one)} · ${one.times ? `${one.device || "播放时"}跳过 ${one.times} 次` : "定期检查发现"} · ${when(one.at)} · ${one.file}`,
+            button("failed-forget", one.key, "不再列出")
+          )
+        )
+        .join("") || '<p class="hint">没有。放不出来的歌会自动记到这里。</p>';
+    $("failed-state").textContent = `${failed.swept ? `${when(failed.swept)} 查过全部文件` : "还没查过全部文件，没人听歌时会自动查"}${Number(failed.locked) ? `，其中加密的下载 ${number(Number(failed.locked))} 个` : ""}。`;
+    $("failed-send").hidden = !failed.list.length;
+    $("failed-send").href = `${ISSUES}?${new URLSearchParams({ title: "放不出来的歌", body: technical() })}`;
+  }
+  // For the public page of the program: kinds and numbers, no names of songs, files or people.
+  function technical() {
+    const lines = new Map();
+    for (const one of failed.list) {
+      const text = [one.type, one.is && one.is !== one.type && `其实是 ${one.is}`, one.verdict || "没查", one.instead && "有替代", (one.said || "").replace(/\S*[/\\]\S*/g, "…").slice(0, 100)].filter(Boolean).join(" | ");
+      lines.set(text, (lines.get(text) || 0) + 1);
+    }
+    return [`版本 ${view.system.version}`, ...[...lines].slice(0, 30).map(([text, count]) => `- ${count} 首：${text}`)].join("\n");
+  }
+  async function loadFailed(order = "failed", params = {}) {
+    try {
+      failed = await state.client.admin(order, params);
+    } catch (error) {
+      return toast(errorMessage(error));
+    }
+    view.failed = failed.list.length;
+    render();
+    showFailed();
+  }
+  $("failed-list").addEventListener("click", (event) => {
+    const pressed = event.target.closest("[data-act]");
+    if (pressed) loadFailed("failed-forget", { path: pressed.dataset.value });
+  });
+  $("failed-check").addEventListener("click", async () => {
+    await loadFailed("failed-check");
+    toast("开始检查。全部文件要没人听歌时才查，几万首大约半小时。");
+  });
 
   let asked = [];
   async function loadAsked() {

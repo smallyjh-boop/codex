@@ -128,7 +128,7 @@ func (s *server) overview(asker string, admin bool) (map[string]any, error) {
 		free, total := freeSpace(s.nav.data)
 		view["folders"], view["users"], view["backups"] = list, people, backups(s.nav.data)
 		view["online"], view["ai"], view["update"] = s.online.summary(), s.ai.summary(), s.updates.summary(!settings.UpdateManual)
-		view["bin"] = s.copies.binView()
+		view["bin"], view["failed"] = s.copies.binView(), len(s.failed.all())
 		view["share"], view["scanHours"] = hostName(), settings.ScanHours
 		view["system"] = map[string]any{"version": version, "free": free, "total": total, "started": started.UTC().Format(time.RFC3339), "messages": recent.all()}
 	}
@@ -253,6 +253,10 @@ func (s *server) admin(w http.ResponseWriter, r *http.Request) {
 				accept(s.copies.namesView(form))
 				return
 			}
+		case order == "failed", strings.HasPrefix(order, "failed-"):
+			s.failedOrder(order, form)
+			accept(s.failedView())
+			return
 		case isUpdate(order):
 			err = s.updates.order(r.Context(), order, s.nav)
 		case strings.HasPrefix(order, "ai-"):
