@@ -2270,7 +2270,7 @@ if (phoneApp) {
 // A page may stay open for days while the NAS brings itself up to date.
 if (!installed) {
   let first = "";
-  let touched = Date.now();
+  let touched = 0; // just opened: the newer page may come at once
   let looking = false;
   const newPage = () => {
     const idle = Date.now() - touched > 5 * 60_000 && !player.playing && !state.picking && !document.querySelector("dialog[open]");

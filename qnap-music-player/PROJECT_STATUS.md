@@ -259,3 +259,8 @@ sound. Not tested on the NAS.
   Tried on an Android 8.1 emulator: 0.9.17 to 0.9.18 through the installer, permission asked there; the browser gets the file's address. `Upgrade.report` shows on the settings page what the device has for installing.
 - Android asks before a self-upgrade until the app is allowed to install apps (`Installer.alone`). Tried on an Android 13 emulator (no watch): once
   allowed, `UpgradeJob` went from 0.9.17 to 0.9.18 with nobody there; without it the session waits for a yes.
+
+## 0.9.18
+
+- Tried with real releases: 0.9.10 run outside a container, `update-now`, came up as 0.9.17 with the new page. With `WEB_DIR` set for the first program
+  the page stayed old, because Go takes the first of two equal variables; a downloaded version now uses the `web` folder beside itself (`webFolder`).
