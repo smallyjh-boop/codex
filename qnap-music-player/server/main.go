@@ -40,6 +40,20 @@ func env(name, fallback string) string {
 	return fallback
 }
 
+// webFolder is where the player's files are. A downloaded version brings its own;
+// WEB_DIR may still name the old ones, if it was set for the container.
+func webFolder() string {
+	if os.Getenv("QNAP_STARTED") != "" {
+		if program, err := os.Executable(); err == nil {
+			own := filepath.Join(filepath.Dir(program), "web")
+			if _, err := os.Stat(filepath.Join(own, "index.html")); err == nil {
+				return own
+			}
+		}
+	}
+	return env("WEB_DIR", "/web")
+}
+
 func main() {
 	log.SetFlags(log.LstdFlags)
 	data := env("DATA_DIR", "/data")
@@ -52,7 +66,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	web, err := loadWeb(env("WEB_DIR", "/web"))
+	web, err := loadWeb(webFolder())
 	if err != nil {
 		log.Fatal(err)
 	}
