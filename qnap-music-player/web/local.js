@@ -490,9 +490,9 @@ export class MixedClient extends SubsonicClient {
     return isLocal(id) ? this.local.link(id) : super.streamUrl(id, options);
   }
 
-  coverUrl(id, size) {
+  coverUrl(id, size, none) {
     if (isLocal(id)) return this.local.coverLink(id);
-    return this.alone ? "" : super.coverUrl(id, size);
+    return this.alone ? "" : super.coverUrl(id, size, none);
   }
 
   // --- playlists

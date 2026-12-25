@@ -544,21 +544,14 @@ func (o *online) summary() map[string]any {
 
 // --- covers
 
-const coverMark = "qc-"
-
-func (s *server) cover(w http.ResponseWriter, r *http.Request) bool {
-	query := credentials(r)
-	id, ours := strings.CutPrefix(r.Form.Get("id"), coverMark)
-	if !ours {
-		return false
-	}
+// webCover answers with the cover found on the internet, if there is one.
+func (s *server) webCover(w http.ResponseWriter, r *http.Request, id string) bool {
 	o := s.online
 	o.mu.Lock()
 	one := o.list[id]
 	o.mu.Unlock()
-	if !s.nav.allowed(query) || one.Cover == "" {
-		http.NotFound(w, r)
-		return true
+	if one.Cover == "" {
+		return false
 	}
 	size := "300"
 	if wanted, _ := strconv.Atoi(r.Form.Get("size")); wanted == 0 || wanted > 320 {
@@ -568,8 +561,7 @@ func (s *server) cover(w http.ResponseWriter, r *http.Request) bool {
 	}
 	path, err := o.picture(r.Context(), strings.ReplaceAll(one.Cover, "{size}", size))
 	if err != nil {
-		http.NotFound(w, r)
-		return true
+		return false
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Cache-Control", "public, max-age=2592000")

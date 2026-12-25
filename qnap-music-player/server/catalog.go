@@ -346,10 +346,14 @@ func (c *catalog) serve(w http.ResponseWriter, r *http.Request, next http.Handle
 			}
 		}
 	}
-	head := w.Header()
 	for key, values := range got.head {
-		head[key] = values
+		w.Header()[key] = values
 	}
+	send(w, got.code, body, zipped)
+}
+
+func send(w http.ResponseWriter, code int, body []byte, zipped bool) {
+	head := w.Header()
 	if zipped && len(body) > 1400 && head.Get("Content-Encoding") == "" {
 		var small bytes.Buffer
 		writer, _ := gzip.NewWriterLevel(&small, gzip.BestSpeed)
@@ -360,7 +364,7 @@ func (c *catalog) serve(w http.ResponseWriter, r *http.Request, next http.Handle
 		head.Add("Vary", "Accept-Encoding")
 	}
 	head.Set("Content-Length", strconv.Itoa(len(body)))
-	w.WriteHeader(got.code)
+	w.WriteHeader(code)
 	w.Write(body)
 }
 
@@ -452,10 +456,9 @@ func put(song map[string]any, fact facts) {
 		extra["album"] = keyOf(fact.Album + strings.Join(fact.Artists[:min(1, len(fact.Artists))], ""))
 	}
 	song["qnap"] = extra
-	if art, _ := song["coverArt"].(string); art == "" && fact.Cover {
-		if id, ok := song["id"].(string); ok {
-			song["coverArt"] = coverMark + id
-		}
+	if id, ok := song["id"].(string); ok {
+		art, _ := song["coverArt"].(string)
+		song["coverArt"] = artOf(id, art, fact, unknown.MatchString(old))
 	}
 }
 

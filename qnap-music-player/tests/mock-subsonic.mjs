@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { groupOf } from "../web/library.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), process.env.WEB_ROOT || "../web");
 const song = (id, title, artist, album, extra = {}) => ({
@@ -338,7 +339,7 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
       if (method === "scrobble") return subsonic(res, {});
       if (method === "getScanStatus") return subsonic(res, { scanStatus });
       if (method === "startScan") {
-        songs.push(song("song-new", "Fresh Upload", "New Artist", "New Album", { created: "2026-12-20T00:00:00Z" }));
+        songs.push(song(`song-new${songs.some((entry) => entry.id === "song-new") ? songs.length : ""}`, "Fresh Upload", "New Artist", "New Album", { created: "2026-12-20T00:00:00Z" }));
         scanStatus.count += 1;
         scanStatus.lastScan = "2026-12-20T00:00:00Z";
         return subsonic(res, { scanStatus });
@@ -354,6 +355,26 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
             song: page.map((entry) => (starred.has(entry.id) ? { ...entry, starred: "2026-01-01" } : entry))
           }
         });
+      }
+      if (method === "qnapSongs" && !server.old) {
+        const folder = one("musicFolderId");
+        const inside = (folder ? songs.filter((_, i) => (i % folders) + 1 === Number(folder)) : songs).map((entry) => (starred.has(entry.id) ? { ...entry, starred: "2026-01-01" } : entry));
+        const byGroup = Array.from({ length: 2048 }, () => []);
+        for (const entry of inside) byGroup[groupOf(entry.id)].push(entry);
+        const mark = (list) => crypto.createHash("md5").update(JSON.stringify(list)).digest("hex").slice(0, 8);
+        const known = (one("marks") || "").match(/.{8}/g) || Array(2048).fill("--------");
+        const changed = [];
+        const sent = [];
+        let left = 0;
+        byGroup.forEach((list, i) => {
+          if (known[i] === mark(list)) return;
+          if (sent.length >= 2000) return (left += list.length + 1);
+          known[i] = mark(list);
+          changed.push(i);
+          sent.push(...list);
+        });
+        server.songsSent.push(sent.length);
+        return subsonic(res, { qnapSongs: { marks: known.join(""), groups: changed, songs: sent, left, token: left ? "t" : "" } });
       }
       if (method === "stream") {
         server.streamRequests.push(Object.fromEntries(url.searchParams));
@@ -383,6 +404,7 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
         return res.end(part);
       }
       if (method === "getCoverArt") {
+        if (one("none") && !/good/.test(one("id"))) return res.writeHead(404).end();
         res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "no-store" });
         return res.end(fs.readFileSync(path.join(root, "icon.svg")));
       }
@@ -408,6 +430,8 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
     });
   });
   server.streamRequests = [];
+  server.songsSent = [];
+  server.songs = songs;
   server.requests = [];
   server.version = "1.0.0";
   server.mixes = true;

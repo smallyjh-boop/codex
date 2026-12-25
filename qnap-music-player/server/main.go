@@ -20,17 +20,19 @@ import (
 )
 
 type server struct {
-	nav      *navidrome
-	tracks   *tracks
-	catalog  *catalog
-	copies   *copies
-	online   *online
-	ai       *ai
-	updates  *updater
-	identity *identity
-	web      http.Handler
-	stop     func()
-	ctx      context.Context
+	nav       *navidrome
+	tracks    *tracks
+	catalog   *catalog
+	copies    *copies
+	online    *online
+	ai        *ai
+	updates   *updater
+	identity  *identity
+	snapshots snapshots
+	artwork   artwork
+	web       http.Handler
+	stop      func()
+	ctx       context.Context
 }
 
 func env(name, fallback string) string {
@@ -249,9 +251,11 @@ func (s *server) rest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "getCoverArt":
-		if s.cover(w, r) {
-			return
-		}
+		s.cover(w, r)
+		return
+	case "qnapSongs":
+		s.songs(w, r)
+		return
 	case "qnapAdmin":
 		s.admin(w, r)
 		return
@@ -290,19 +294,15 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.nav.learnAdmin(query)
-	found, hidden := s.tracks.summary()
+	found, _ := s.tracks.summary()
 	name, admin := s.nav.isAdmin(query)
 	s.nav.mu.Lock()
-	_, limited := s.nav.choices.Limits[name]
 	mixes := !slices.Contains(s.nav.choices.NoMixes, name)
 	s.nav.mu.Unlock()
-	if limited && !admin {
-		hidden = []string{} // this account cannot hear the parts, so it keeps the whole
-	}
 	// Phone and PC programs from before 0.6 want a list of folders.
 	reply(map[string]any{"status": "ok", "version": apiVersion, "qnapStatus": map[string]any{
 		"admin":   admin,
-		"folders": []string{}, "tracks": found, "hidden": hidden, "tidy": s.catalog.summary(), "ai": s.ai.ready(), "picks": s.ai.picks(), "mixes": mixes, "newer": s.updates.appVersion(),
+		"folders": []string{}, "tracks": found, "hidden": s.hiddenFor(query), "tidy": s.catalog.summary(), "ai": s.ai.ready(), "picks": s.ai.picks(), "mixes": mixes, "newer": s.updates.appVersion(),
 	}})
 }
 
