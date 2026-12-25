@@ -217,6 +217,11 @@ export class SubsonicClient {
     }
   }
 
+  // LUFS by id, of those that can be measured. The first time takes a few seconds.
+  async loudness(ids) {
+    return (await this.request("qnapLoudness", { ids: ids.join(",") })).qnapLoudness?.levels || {};
+  }
+
   // See web/place.js. Has to arrive even when the page is being closed.
   tellPlace(place) {
     return this.request("qnapPlace", place, true, { keepalive: true });

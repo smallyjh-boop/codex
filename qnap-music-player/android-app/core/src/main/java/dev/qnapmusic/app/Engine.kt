@@ -41,7 +41,8 @@ class Engine(
     private val account: Account,
     private val saved: SavedSongs,
     private val crashes: Crashes,
-    private val places: Places
+    private val places: Places,
+    private val even: Loudness
 ) : Player.Listener {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -65,7 +66,54 @@ class Engine(
         output = device
         loudness = volume
         exo.setPreferredAudioDevice(device)
-        exo.volume = volume
+        exo.volume = volume * level
+    }
+
+    // --- every song as loud as the others
+
+    private var level = 1f
+    private var moving: Runnable? = null
+
+    var evenly: Boolean
+        get() = prefs.getBoolean("even", true)
+        set(value) {
+            prefs.edit().putBoolean("even", value).apply()
+            adjust()
+        }
+
+    private fun wanted(song: Song) = if (evenly) even.level(song.id) else 1f
+
+    /** The volume for the current song; the next ones are measured meanwhile. */
+    private fun adjust() {
+        val song = current ?: return
+        go(wanted(song), false)
+        if (!evenly) return
+        val at = index
+        even.learn(listOf(song)) {
+            main.post {
+                if (current === song) {
+                    go(wanted(song), true)
+                    even.learn(queue.subList(minOf(at + 1, queue.size), minOf(at + 4, queue.size)))
+                }
+            }
+        }
+    }
+
+    // A song that plays already changes slowly.
+    private fun go(to: Float, slowly: Boolean) {
+        moving?.let(main::removeCallbacks)
+        val from = level
+        var step = if (slowly && exo.isPlaying && from != to) 0 else 19
+        val move = object : Runnable {
+            override fun run() {
+                step += 1
+                level = from + (to - from) * step / 20
+                exo.volume = loudness * level
+                if (step < 20) main.postDelayed(this, 50)
+            }
+        }
+        moving = move
+        move.run()
     }
 
     /** Called with a new player: the notification has to follow it. */
@@ -251,7 +299,8 @@ class Engine(
     fun clear() {
         setQueue(emptyList(), -1, serial)
         val sound = prefs.getString("equalizer", "")
-        prefs.edit().clear().putString("equalizer", sound).apply() // the sound belongs to the phone
+        val same = evenly
+        prefs.edit().clear().putString("equalizer", sound).putBoolean("even", same).apply() // the sound belongs to the phone
     }
 
     // --- loading
@@ -300,6 +349,7 @@ class Engine(
         if (autoplay) starting()
         exo.setMediaItem(item(song, file, transcoding, offset), if (transcoding) 0 else startMs)
         prepareNext()
+        if (!sameSong) adjust()
         exo.playWhenReady = autoplay
         exo.prepare()
         savePosition(startMs)
@@ -332,6 +382,7 @@ class Engine(
         failures = 0
         reportedStart = false
         reportedPlay = false
+        adjust()
         exo.removeMediaItem(0)
         prepareNext()
         savePosition(0)

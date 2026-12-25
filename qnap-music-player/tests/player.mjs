@@ -790,6 +790,39 @@ await Promise.all([
     check("可以关掉提示", !(await page.locator("#follow").isVisible()));
   }),
 
+  group("每首歌一样响", 4197, { mock: { seconds: 60, extraSongs: 0 } }, async (t) => {
+    const { page, server } = t;
+    const volume = () => page.evaluate(() => Number(document.querySelector("#audio").volume.toFixed(2)));
+    const settles = (value) => page.waitForFunction((v) => Math.abs(document.querySelector("#audio").volume - v) < 0.01, value);
+    await t.login();
+    await t.count("7 首");
+    server.measuring = 600;
+    await t.search("test artist", "3 首");
+    await t.row("Lights").locator(".title").click();
+    await t.playing("Lights");
+    check("量好之前先照原样放", (await volume()) === 0.8, await volume());
+    await settles(0.8 * 10 ** (-8 / 20));
+    check("响的歌调小", true);
+    await page.waitForTimeout(800);
+    check("提前量好后面几首", server.measured.length === 2 && server.measured[1].includes("song-2"), server.measured);
+    await page.click("#next");
+    await t.playing("Road");
+    check("轻的歌不动，换歌时立刻到位", (await volume()) === 0.8, await volume());
+    await page.locator("#volume").evaluate((input) => { input.value = "0.5"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.click("#previous");
+    await t.playing("Lights");
+    check("音量条照常管用", (await volume()) === Number((0.5 * 10 ** (-8 / 20)).toFixed(2)), await volume());
+    await page.waitForTimeout(200);
+    check("量过的不再问", server.measured.length === 2, server.measured);
+    await t.menu("sound");
+    check("设置页无横向滚动", await t.fits());
+    await page.locator("#even").uncheck();
+    check("关掉就恢复原样", (await volume()) === 0.5);
+    await page.reload();
+    await t.count("7 首");
+    check("记得已关掉", !(await page.locator("#even").isChecked()));
+  }),
+
   group("歌名清单", 4194, {}, async () => {
     const song = (title, artist, suffix = "mp3") => ({ title, artist, artists: [artist], suffix, rate: 320 });
     const songs = [song("后来", "别人"), song("后来", "刘若英"), song("倩女幽魂 (Live)", "张国荣"), song("7-11", "某某"), song("K歌之王", "陈奕迅"), song("K歌之王", "陈奕迅", "flac"), song("愛", "劉德華")];

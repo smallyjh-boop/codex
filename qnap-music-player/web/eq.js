@@ -38,6 +38,12 @@ export class WebEqualizer {
   constructor(audio) {
     this.audio = audio;
     this.chain = null;
+    this.level = 1; // see loudness.js, where the volume of the player itself is fixed
+  }
+
+  setLevel(level) {
+    this.level = level;
+    if (this.chain) this.set(this.wanted);
   }
 
   set({ on, gains }) {
@@ -63,7 +69,7 @@ export class WebEqualizer {
       this.audio.addEventListener("play", () => context.resume());
     }
     const { context, volume, filters } = this.chain;
-    volume.gain.value = on ? 10 ** (headroom(gains) / 20) : 1;
+    volume.gain.value = (on ? 10 ** (headroom(gains) / 20) : 1) * this.level;
     filters.forEach((filter, i) => (filter.gain.value = on ? gains[i] : 0));
     context.resume();
     return true;

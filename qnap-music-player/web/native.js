@@ -31,7 +31,8 @@ const app = (host) => ({
   upgradeInBrowser: host.upgradeInBrowser && (() => host.upgradeInBrowser()),
   allowUpgrade: () => host.allowUpgrade(),
   upgradeReport: () => host.upgradeReport?.() || "",
-  setEqualizer: (gains) => host.setEqualizer?.(JSON.stringify(gains))
+  setEqualizer: (gains) => host.setEqualizer?.(JSON.stringify(gains)),
+  setEven: host.setEven && ((on) => host.setEven(on))
 });
 
 export const phoneApp = bridge && app(bridge);

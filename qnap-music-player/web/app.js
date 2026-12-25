@@ -13,6 +13,7 @@ import { eink, wipe } from "./eink.js";
 import { Playlists } from "./playlists.js";
 import { history } from "./recommend.js";
 import { SavedInBrowser, estimateBytes } from "./saved.js";
+import { EVEN_KEY, Loudness, volumeWorks } from "./loudness.js";
 import { FOLLOW_KEY, Places } from "./place.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1293,10 +1294,10 @@ function bindPlayer() {
 
   const volume = Number(localStorage.getItem(VOLUME_KEY) ?? 0.8);
   $("volume").value = String(volume);
-  $("audio").volume = volume;
+  setVolume();
   $("volume").addEventListener("input", () => {
-    $("audio").volume = Number($("volume").value);
     localStorage.setItem(VOLUME_KEY, $("volume").value);
+    setVolume();
   });
 
   $("open-queue").addEventListener("click", () => showQueue($("queue-panel").hidden));
@@ -2098,6 +2099,27 @@ const center = createCenter({
 // --- equalizer
 
 const webEqualizer = phoneApp ? null : new WebEqualizer($("audio"));
+const loudness = phoneApp ? null : new Loudness(player, () => setVolume());
+const canSetVolume = Boolean(phoneApp) || volumeWorks();
+function setVolume() {
+  if (phoneApp) return;
+  const level = loudness.level;
+  $("audio").volume = Number($("volume").value) * (canSetVolume ? level : 1);
+  if (!canSetVolume) webEqualizer.setLevel(level);
+}
+
+function bindEven() {
+  const tell = (on) => (phoneApp ? phoneApp.setEven?.(on) : loudness.set(on));
+  $("even").checked = localStorage.getItem(EVEN_KEY) !== "off";
+  $("even-setting").hidden = Boolean(phoneApp) && !phoneApp.setEven; // an app from before 0.9.22
+  if (!canSetVolume) $("even-hint").textContent = "iPhone 上要同时打开下面的“音效”才有用";
+  $("even").addEventListener("change", () => {
+    localStorage.setItem(EVEN_KEY, $("even").checked ? "on" : "off");
+    tell($("even").checked);
+  });
+  if (phoneApp) tell($("even").checked);
+}
+
 function bindEqualizer() {
   let now = readEqualizer();
   const signed = (gain) => (gain > 0 ? `+${gain}` : String(gain));
@@ -2371,6 +2393,7 @@ bindSaved();
 bindLocal();
 bindInstalled();
 bindFollow();
+bindEven();
 bindKeys();
 $("offline-retry").addEventListener("click", () => loadLibrary());
 

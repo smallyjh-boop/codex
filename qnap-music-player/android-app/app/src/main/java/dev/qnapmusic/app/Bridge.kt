@@ -176,6 +176,10 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
     @JavascriptInterface
     fun setQuality(value: String) = onMain { engine.setQuality(value) }
 
+    /** Every song as loud as the others. */
+    @JavascriptInterface
+    fun setEven(on: Boolean) = onMain { if (engine.evenly != on) engine.evenly = on }
+
     /** Ten gains in dB, or [] for off. */
     @JavascriptInterface
     fun setEqualizer(gains: String) {

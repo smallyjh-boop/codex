@@ -23,6 +23,7 @@
     return result;
   };
   window.QnapNative = {
+    setEven: command("setEven", () => {}),
     deviceId: () => "fake-phone",
     network: () => JSON.stringify(net),
     setAddresses: command("setAddresses", (home, away) => {
