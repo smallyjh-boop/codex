@@ -83,6 +83,7 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
             runCatching { app.network.base() } // says which way it is, see route()
             loadLikes()
             runOnUiThread(::refresh)
+            lookElsewhere()
             runCatching { app.newest = app.installer.look() }
             runOnUiThread(::refresh)
         }
@@ -116,6 +117,24 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
         if (leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > 60_000 && playing() && screens.lastOrNull() !is PlayerScreen) {
             while (screens.size > 1) root.removeView(screens.removeLast())
             openPlayer()
+        }
+        if (leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > 60_000 && signedIn) worker.execute(::lookElsewhere)
+    }
+
+    // Runs aside.
+    private fun lookElsewhere() {
+        runCatching { nas.elsewhere(app.places.device) }.onSuccess { app.elsewhere = it }
+        runOnUiThread(::refresh)
+    }
+
+    private fun goOn() = whenLoaded({ nas.elsewhere(app.places.device, all = true) }) { place ->
+        if (place == null || place.songs.isEmpty()) {
+            app.elsewhere = null
+            songList("接着听") { emptyList() }
+        } else {
+            app.play(place.songs, place.index)
+            app.engine.seek(place.position * 1000L)
+            PlayerScreen(this)
         }
     }
 
@@ -205,6 +224,11 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
         buildList {
             add(Row("", if (saved.total > 0) "正在缓存 ${saved.done} / ${saved.total}" else route(), heading = true))
             if (song != null) add(Row(song.title, song.artist, R.drawable.ic_quality, active = true) { openPlayer() })
+            val other = app.elsewhere
+            if (other != null && !offline && !playing()) {
+                val at = "%d:%02d".format(other.position / 60, other.position % 60)
+                add(Row("接着听《${other.title}》", "${other.name} · $at", R.drawable.ic_play, primary = true) { goOn() })
+            }
             // Away from the NAS only the songs on the watch play.
             if (offline) add(Row("手表里的歌", "${saved.count} 首", R.drawable.ic_watch, primary = true) { openSaved() })
             add(Row("", tiles = listOf(today, likes)))

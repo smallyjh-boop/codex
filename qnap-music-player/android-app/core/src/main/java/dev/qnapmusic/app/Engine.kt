@@ -40,7 +40,8 @@ class Engine(
     private val network: Network,
     private val account: Account,
     private val saved: SavedSongs,
-    private val crashes: Crashes
+    private val crashes: Crashes,
+    private val places: Places
 ) : Player.Listener {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -343,6 +344,7 @@ class Engine(
             failures = 0
         } else {
             savePosition()
+            if (!exo.playWhenReady) places.stopped(queue, index, positionMs)
         }
         sendState()
     }
@@ -444,6 +446,7 @@ class Engine(
                     scrobble(song, true)
                 }
             }
+            places.playing(queue, index, positionMs)
             // The page counts the seconds itself; slow storage and e-ink like it calm.
             if (ticks++ % 10 == 0) {
                 savePosition()

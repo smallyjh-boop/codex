@@ -739,6 +739,57 @@ await Promise.all([
     check("画出来的图浏览器能显示", await page.evaluate(() => document.querySelector("#player-cover").naturalWidth > 0));
   }),
 
+  group("换设备接着听", 4196, { mock: { seconds: 60, extraSongs: 0 } }, async (t) => {
+    const { page, server } = t;
+    const place = (extra) => ({
+      device: "phone-1", name: "小米 14", song: { id: "song-2", title: "Road" }, ids: ["song-3", "gone", "song-2", "song-1"],
+      index: 2, position: 20, playing: false, ago: 60, at: 1000000, ...extra
+    });
+    await t.login();
+    await t.count("7 首");
+    await page.waitForTimeout(200);
+    check("别处没放过就不打扰", !(await page.locator("#follow").isVisible()));
+    server.other = place();
+    await page.reload();
+    await page.waitForSelector("#follow:not([hidden])");
+    check("提示写明设备、歌名、位置", (await t.text("#follow-text")) === "小米 14 听到《Road》 0:20" && await t.fits(), await t.text("#follow-text"));
+    await page.click("#follow-go");
+    await t.playing("Road");
+    await page.waitForFunction(() => document.querySelector("#audio").currentTime > 20);
+    check("从同一处接着放，删掉的歌跳过", !(await page.locator("#follow").isVisible()) && /^0:2\d/.test(await t.text("#time")), await t.text("#time"));
+    check("刚接过来先不报", server.places.length === 0);
+    await page.waitForFunction(() => document.querySelector("#audio").currentTime > 30.5, null, { timeout: 15000 });
+    await page.waitForTimeout(300);
+    const [told] = server.places;
+    check("放了十秒后告诉 NAS 听到哪", server.places.length === 1 && told.songs === "song-3,song-2,song-1" && told.index === "1" && told.playing === "true" && Number(told.position) >= 29 && told.name === "电脑网页", told);
+    await page.click("#play");
+    await page.waitForTimeout(300);
+    const paused = server.places.at(-1);
+    check("暂停也说一声，不重发整个队列", server.places.length === 2 && paused.playing === "false" && !("songs" in paused) && paused.device === told.device, paused);
+
+    await page.reload();
+    await page.waitForSelector("#follow:not([hidden])");
+    await page.click("#follow-no");
+    await page.reload();
+    await t.count("7 首");
+    await page.waitForTimeout(400);
+    check("说了不用就不再提示", !(await page.locator("#follow").isVisible()));
+    server.other = place({ at: 1000000 + 4 * 3600, playing: true });
+    await page.reload();
+    await page.waitForSelector("#follow:not([hidden])");
+    check("那边又听了别的，再提示", (await t.text("#follow-text")).startsWith("小米 14 正在放《Road》"));
+    await t.search("sunrise", "1 首");
+    await page.locator("#song-list .title").first().click();
+    await t.playing("Sunrise");
+    check("自己点了别的歌，提示收起", !(await page.locator("#follow").isVisible()));
+    await t.menu("play");
+    await page.locator("#follow-on").uncheck();
+    await page.reload();
+    await t.count("7 首");
+    await page.waitForTimeout(400);
+    check("可以关掉提示", !(await page.locator("#follow").isVisible()));
+  }),
+
   group("歌名清单", 4194, {}, async () => {
     const song = (title, artist, suffix = "mp3") => ({ title, artist, artists: [artist], suffix, rate: 320 });
     const songs = [song("后来", "别人"), song("后来", "刘若英"), song("倩女幽魂 (Live)", "张国荣"), song("7-11", "某某"), song("K歌之王", "陈奕迅"), song("K歌之王", "陈奕迅", "flac"), song("愛", "劉德華")];
@@ -1564,7 +1615,7 @@ await Promise.all([
   }),
 
   group("安卓 App", 4180, { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }, async (t) => {
-    const { page } = t;
+    const { page, server } = t;
     await t.context.addInitScript({ path: new URL("./fake-phone.js", import.meta.url).pathname });
     await page.reload();
     const calls = (name) =>
@@ -1653,6 +1704,15 @@ await Promise.all([
     await page.evaluate(() => window.qnapBack());
     check("返回键先回到设置首页", await page.locator('[data-panel="start"]').isVisible());
     check("再按才关闭设置", (await page.evaluate(() => window.qnapBack())) && !(await page.evaluate(() => window.qnapBack())));
+    server.other = { device: "pc", name: "电脑", song: { id: "song-1", title: "Lights" }, ids: ["song-1", "song-2"], index: 0, position: 42, playing: false, at: 5 };
+    await page.reload();
+    await page.waitForSelector("#follow:not([hidden])");
+    await page.locator("#follow-go").tap();
+    await shows("Lights", "暂停");
+    check("手机上接着电脑听", JSON.stringify((await calls("seek")).at(-1)) === "[42]" && JSON.parse((await calls("setQueue")).at(-1)[0]).length === 2 && !server.places.length);
+    await page.evaluate(() => window.fakePhone.advance());
+    await shows("Road", "暂停");
+    server.other = undefined;
     await page.reload();
     await shows("Road", "播放");
     await page.waitForTimeout(200);

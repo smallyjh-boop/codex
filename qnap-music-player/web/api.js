@@ -149,12 +149,13 @@ export class SubsonicClient {
     return url;
   }
 
-  async request(method, params = {}, inBody = false) {
+  async request(method, params = {}, inBody = false, more = {}) {
     const address = this.endpoint(method, params);
     const body = inBody ? new URLSearchParams(address.search) : undefined;
     if (inBody) address.search = "";
     const response = await fetch(address, {
       ...(inBody && { method: "POST", body }),
+      ...more,
       credentials: "omit",
       headers: { Accept: "application/json" }
     });
@@ -214,6 +215,15 @@ export class SubsonicClient {
       if (error instanceof SubsonicError) return null;
       throw error;
     }
+  }
+
+  // See web/place.js. Has to arrive even when the page is being closed.
+  tellPlace(place) {
+    return this.request("qnapPlace", place, true, { keepalive: true });
+  }
+
+  async otherPlace(device) {
+    return (await this.request("qnapPlace", { device }, true)).qnapPlace?.other || null;
   }
 
   async starredSongIds() {

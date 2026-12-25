@@ -23,6 +23,7 @@
     return result;
   };
   window.QnapNative = {
+    deviceId: () => "fake-phone",
     network: () => JSON.stringify(net),
     setAddresses: command("setAddresses", (home, away) => {
       if (home.includes("坏")) return '{"error":"home"}';

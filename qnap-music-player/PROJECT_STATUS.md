@@ -281,3 +281,11 @@ sound. Not tested on the NAS.
 - `server/art.go`, `web/covers.js`: Navidrome 0.65 names a cover for every song until its own background check is done, and answers with its blue record.
   `artOf` gives such songs an id "qc-<song>~<its id>"; with `none=1` the NAS says 404 and the page draws one, without it a PNG comes.
 - Tried with the real Navidrome 0.65.0 and 30,005 made-up songs: 1.3 s and 17 KB when nothing changed, 113 KB after 40 songs were played. Not tried on a NAS.
+
+## 0.9.21
+
+- `server/place.go` (`qnapPlace`), `web/place.js`, `Places.kt`: a device tells the NAS its queue (200 songs around the current one) ten seconds into a song,
+  and its place when it stops, is wound, or every 60 s (watch 180 s); in between the NAS reckons from the clock. Kept in `qnap/places.json` by account.
+- Only the device used last is offered, and only if it is not the one that asks. The Android app tells it from `Engine.kt`, because its page sleeps.
+- People who share one account see each other's place; that is what "不用了" and the setting are for.
+- Tried with the real Navidrome between two browsers, the watch with a made-up NAS. Not tried on real devices.

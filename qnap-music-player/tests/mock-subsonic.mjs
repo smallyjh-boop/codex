@@ -356,6 +356,13 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
           }
         });
       }
+      if (method === "qnapPlace" && !server.old) {
+        if (url.searchParams.has("index")) {
+          server.places.push(Object.fromEntries(url.searchParams));
+          return subsonic(res, { qnapPlace: {} });
+        }
+        return subsonic(res, { qnapPlace: { other: server.other } });
+      }
       if (method === "qnapSongs" && !server.old) {
         const folder = one("musicFolderId");
         const inside = (folder ? songs.filter((_, i) => (i % folders) + 1 === Number(folder)) : songs).map((entry) => (starred.has(entry.id) ? { ...entry, starred: "2026-01-01" } : entry));
@@ -431,6 +438,8 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
   });
   server.streamRequests = [];
   server.songsSent = [];
+  server.places = []; // what devices told
+  server.other = undefined; // what another device was playing
   server.songs = songs;
   server.requests = [];
   server.version = "1.0.0";
