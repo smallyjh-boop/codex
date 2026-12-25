@@ -40,6 +40,10 @@ class WatchApp : MusicApp("watch") {
     @Volatile
     var newest: Installer.Release? = null
 
+    /** What another device played last, to go on with here. */
+    @Volatile
+    var elsewhere: Nas.Place? = null
+
     /** Ids of favourite songs, as far as known. */
     @Volatile
     var likes: Set<String> = emptySet()
@@ -73,10 +77,12 @@ class WatchApp : MusicApp("watch") {
         saved.clear()
         engine.clear()
         account.clear()
+        elsewhere = null
     }
 
     fun play(songs: List<Song>, start: Int = 0) {
         if (songs.isEmpty()) return
+        elsewhere = null
         engine.setQueue(songs, start, 0)
         engine.playAt(start, true, 0)
     }

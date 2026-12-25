@@ -192,6 +192,10 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
         listOf(Build.MANUFACTURER, Build.BRAND, Build.MODEL, Build.DEVICE, Build.PRODUCT, Build.HARDWARE, Build.DISPLAY, Build.FINGERPRINT)
             .joinToString(" ")
 
+    /** This device in the NAS's list of who plays what, see [Places]. */
+    @JavascriptInterface
+    fun deviceId(): String = app.places.device
+
     @JavascriptInterface
     fun version(): String = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName.orEmpty()
 

@@ -185,6 +185,19 @@ export class Player extends EventTarget {
     this.emit("state");
   }
 
+  // Goes on with a queue from another device.
+  take(songs, index, position) {
+    this.original = [...songs];
+    this.queue = [...songs];
+    this.index = index;
+    this.shuffle = false;
+    this.failures = 0;
+    this.load();
+    this.seek(position);
+    this.emit("queue");
+    this.emit("state");
+  }
+
   jump(position) {
     if (!this.queue[position]) return;
     this.index = position;

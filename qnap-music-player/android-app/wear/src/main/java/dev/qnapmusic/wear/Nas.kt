@@ -78,6 +78,18 @@ class Nas(private val network: Network, private val account: Account) {
     /** The phone or PC picks these once a day; before the first time there is nothing to show but chance. */
     fun today(): List<Song> = allPlaylists().find { it.name == TODAY }?.let { playlistSongs(it.id) } ?: random()
 
+    /** What another device played last, if that was after this one. */
+    class Place(val name: String, val title: String, val position: Int, val playing: Boolean, val index: Int, val songs: List<Song>)
+
+    fun elsewhere(device: String, all: Boolean = false): Place? {
+        val asked = if (all) arrayOf("device" to device, "songs" to "all") else arrayOf("device" to device)
+        val other = ask("qnapPlace", *asked).optJSONObject("qnapPlace")?.optJSONObject("other") ?: return null
+        return Place(
+            other.optString("name"), other.optJSONObject("song")?.optString("title").orEmpty(), other.optDouble("position", 0.0).toInt(),
+            other.optBoolean("playing"), other.optInt("index"), songs(other, "songs")
+        )
+    }
+
     private fun songs(from: JSONObject?, key: String = "song"): List<Song> = from?.optJSONArray(key).objects().map {
         Song(
             it.getString("id"), it.optString("title"), it.optString("displayArtist").ifEmpty { it.optString("artist") },

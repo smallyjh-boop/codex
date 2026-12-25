@@ -102,6 +102,11 @@
         <button id="upgrade-browse" class="button" type="button" hidden>用浏览器下载</button>
         <button id="upgrade-later" class="button" type="button">以后再说</button>
       </div>
+      <div id="follow" class="offline" role="status" hidden>
+        <span id="follow-text"></span>
+        <button id="follow-go" class="button primary" type="button">接着听</button>
+        <button id="follow-no" class="button" type="button">不用了</button>
+      </div>
       <div id="offline" class="offline" role="alert" hidden>
         <span id="offline-text"></span>
         <button id="offline-tailscale" class="button" type="button" hidden>打开 Tailscale</button>
@@ -338,6 +343,7 @@
           </select>
         </label>
         <div class="setting"><label for="endless">放完后自动接着推荐</label><input id="endless" type="checkbox" /></div>
+        <div id="follow-setting" class="setting"><label for="follow-on">提示接着听别的设备</label><input id="follow-on" type="checkbox" /></div>
         <div id="autoplay-setting" class="setting" hidden><label for="autoplay">打开 App 自动接着播放</label><input id="autoplay" type="checkbox" /></div>
       </section>
       <section id="eq" data-panel="sound" hidden>

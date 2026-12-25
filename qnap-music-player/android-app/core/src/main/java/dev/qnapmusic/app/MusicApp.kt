@@ -14,6 +14,8 @@ open class MusicApp(private val kind: String = "android") : Application() {
         private set
     lateinit var local: LocalMusic
         private set
+    lateinit var places: Places
+        private set
     lateinit var engine: Engine
         private set
     lateinit var installer: Installer
@@ -31,7 +33,8 @@ open class MusicApp(private val kind: String = "android") : Application() {
         finder = Finder(this, network, account)
         saved = SavedSongs(this, network, account)
         local = LocalMusic(this)
-        engine = Engine(this, network, account, saved, crashes)
+        places = Places(this, network, account, watch = kind == "watch")
+        engine = Engine(this, network, account, saved, crashes, places)
         installer = Installer(this, kind)
     }
 }

@@ -13,6 +13,7 @@ import { eink, wipe } from "./eink.js";
 import { Playlists } from "./playlists.js";
 import { history } from "./recommend.js";
 import { SavedInBrowser, estimateBytes } from "./saved.js";
+import { FOLLOW_KEY, Places } from "./place.js";
 
 const $ = (id) => document.getElementById(id);
 const SESSION_KEY = "qmp.session";
@@ -30,6 +31,7 @@ const library = new Library();
 const player = phoneApp ? new NativePlayer() : new Player($("audio"));
 const saved = (player.saved = phoneApp ? new SavedOnPhone() : new SavedInBrowser(player));
 const playlists = new Playlists();
+const places = new Places(player, { phoneApp, pcApp });
 // Android plays what its decoders know; most phones know all of these.
 const local = new Local(deviceFiles, (type) => Boolean(phoneApp) || $("audio").canPlayType(type) !== "");
 const onDevice = { has: (id) => isLocal(id) || saved.has(id) }; // plays without the NAS
@@ -1520,11 +1522,54 @@ function enter(client) {
   $("password").value = "";
   $("route").hidden = Boolean(client.alone) || !$("route").textContent;
   showView(localStorage.getItem(VIEW_KEY) || "home");
-  playlists.open(client).then(loadLibrary);
+  lookElsewhere(playlists.open(client).then(loadLibrary));
   if (phoneApp) player.resume({ autoplay: localStorage.getItem(AUTOPLAY_KEY) !== "off" });
   // Known first, so a restored song plays from this device.
   savedOpen = client.alone || saved.open(client);
   Promise.all([savedOpen, local.open()]).then(() => phoneApp || client !== state.client || restoreQueue());
+}
+
+// --- another device was playing something
+
+function showFollow(other) {
+  state.follow = other;
+  $("follow").hidden = !other;
+  if (!other) return;
+  const song = library.byId.get(other.song.id) || other.song;
+  $("follow-text").textContent = `${other.name || "另一台设备"} ${other.playing ? "正在放" : "听到"}《${song.title}》 ${formatTime(other.position)}`;
+}
+
+async function lookElsewhere(ready) {
+  const { client } = state;
+  lookElsewhere.asked = Date.now();
+  const other = await places.ask(client);
+  await ready;
+  if (client === state.client) showFollow(other && library.byId.has(other.song.id) ? other : null);
+}
+
+function follow() {
+  const { ids, index, position, playing: on, asked } = state.follow;
+  const songs = ids.map((id) => library.byId.get(id));
+  const known = songs.filter(Boolean);
+  showFollow(null);
+  if (songs[index]) player.take(known, known.indexOf(songs[index]), Math.floor(position + (on ? Math.min(60, (Date.now() - asked) / 1000) : 0)));
+}
+
+function bindFollow() {
+  $("follow-go").addEventListener("click", follow);
+  $("follow-no").addEventListener("click", () => {
+    places.decline(state.follow);
+    showFollow(null);
+  });
+  $("follow-on").checked = localStorage.getItem(FOLLOW_KEY) !== "off";
+  $("follow-on").addEventListener("change", () => {
+    localStorage.setItem(FOLLOW_KEY, $("follow-on").checked ? "on" : "off");
+    showFollow(null);
+  });
+  player.addEventListener("track", () => player.playing && state.follow && showFollow(null)); // something else was chosen
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && state.client && !player.playing && Date.now() - lookElsewhere.asked > 60_000) lookElsewhere();
+  });
 }
 
 function showLogin(message = "") {
@@ -1822,6 +1867,7 @@ function leave() {
   $("search").value = "";
   state.nas = [];
   state.marks = null;
+  showFollow(null);
   library.setSongs([]);
   library.stamp = "";
   playlists.close();
@@ -2324,6 +2370,7 @@ bindEqualizer();
 bindSaved();
 bindLocal();
 bindInstalled();
+bindFollow();
 bindKeys();
 $("offline-retry").addEventListener("click", () => loadLibrary());
 
