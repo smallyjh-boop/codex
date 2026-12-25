@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import android.media.AudioDeviceInfo
 import androidx.media3.common.AudioAttributes
@@ -115,6 +116,7 @@ class Engine(
         old.release()
         exo = build(context)
         setOutput(output, loudness)
+        exo.pauseAtEndOfMediaItems = sleepAfterSong
         exo.addListener(this)
         onPlayer?.invoke()
         if (loaded) load(playing, at, force = transcoding, sameSong = true, fromNas = false)
@@ -139,6 +141,8 @@ class Engine(
     private var reportedStart = false
     private var reportedPlay = false
     private var ticks = 0
+    private var sleepAt = 0L // elapsedRealtime when the music stops, 0 for never
+    private var sleepAfterSong = false
     private var steady = 0 // seconds the music has played since it was started
     var ready = false
         private set
@@ -189,6 +193,15 @@ class Engine(
         prepareNext()
     }
 
+    fun setSleep(seconds: Int, afterSong: Boolean) {
+        sleepAt = if (seconds > 0) SystemClock.elapsedRealtime() + seconds * 1000L else 0
+        sleepAfterSong = afterSong
+        exo.pauseAtEndOfMediaItems = afterSong
+        sendState()
+    }
+
+    private fun sleepIsOver() = sleepAt > 0 && SystemClock.elapsedRealtime() >= sleepAt
+
     fun setQuality(value: String) {
         quality = value
         prepareNext()
@@ -209,6 +222,7 @@ class Engine(
     }
 
     private fun starting() {
+        if (sleepIsOver()) sleepAt = 0 // it ran out while paused
         steady = 0
         crashes.starting()
     }
@@ -333,9 +347,18 @@ class Engine(
         sendState()
     }
 
-    override fun onPlaybackStateChanged(state: Int) = sendState()
+    override fun onPlaybackStateChanged(state: Int) {
+        if (state == Player.STATE_ENDED && sleepAfterSong) setSleep(0, false)
+        sendState()
+    }
 
-    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = sendState()
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleepAfterSong) {
+            crashes.fine()
+            setSleep(0, false)
+        }
+        sendState()
+    }
 
     override fun onPlayerError(error: PlaybackException) {
         crashes.fine() // stopped properly
@@ -403,6 +426,11 @@ class Engine(
     // --- progress, play counts, memory
 
     private fun tick() {
+        if (sleepIsOver()) {
+            sleepAt = 0
+            pause()
+            sendState()
+        }
         if (exo.isPlaying) {
             if (++steady == 20) crashes.fine()
             val song = current
@@ -471,6 +499,7 @@ class Engine(
         put("position", positionMs / 1000.0)
         put("duration", durationMs / 1000.0)
         put("repeat", repeat)
+        put("sleep", if (sleepAfterSong) -1 else if (sleepAt > 0) maxOf(1, (sleepAt - SystemClock.elapsedRealtime()) / 1000) else 0)
         put("ready", ready)
     }
 

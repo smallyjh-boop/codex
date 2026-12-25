@@ -174,6 +174,14 @@ export class NativePlayer extends Player {
     bridge.setRepeat(this.repeat);
   }
 
+  // The phone counts: this page sleeps while the screen is off.
+  setSleep({ minutes = 0, song = false } = {}) {
+    if (!bridge.setSleep) return this.emit("sleep", { old: true });
+    this.sleep = song ? { song } : minutes ? { at: Date.now() + minutes * 60_000 } : null;
+    bridge.setSleep(minutes * 60, song);
+    this.emit("sleep");
+  }
+
   reset() {
     super.reset();
     if (this.connected) this.phone = { playing: false, position: 0, duration: 0 };
@@ -243,6 +251,12 @@ export class NativePlayer extends Player {
   update(state) {
     this.phone = state;
     this.receivedAt = Date.now();
+    // Seconds left, -1 for the end of the song, 0 for none.
+    const { sleep = 0 } = state;
+    if (Boolean(sleep) !== Boolean(this.sleep) || sleep < 0 !== Boolean(this.sleep?.song)) {
+      this.sleep = sleep < 0 ? { song: true } : sleep ? { at: Date.now() + sleep * 1000 } : null;
+      this.emit("sleep");
+    }
     this.emit("state");
     this.emit("time");
   }
@@ -250,6 +264,7 @@ export class NativePlayer extends Player {
   // The phone does these itself.
   recover() {}
   report() {}
+  checkSleep() {}
   describe() {}
   bindMediaKeys() {}
 }

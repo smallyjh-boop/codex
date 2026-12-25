@@ -169,6 +169,10 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
     @JavascriptInterface
     fun setRepeat(mode: String) = onMain { engine.setRepeat(mode) }
 
+    /** Stops the music in so many seconds or after this song; 0 and false for never. */
+    @JavascriptInterface
+    fun setSleep(seconds: Int, afterSong: Boolean) = onMain { engine.setSleep(seconds, afterSong) }
+
     @JavascriptInterface
     fun setQuality(value: String) = onMain { engine.setQuality(value) }
 

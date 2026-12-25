@@ -1331,7 +1331,9 @@ async function loadLibrary({ force = false } = {}) {
           showSongs(firstPage);
           refreshView();
         }
-        $("count").textContent = `正在读取曲库 ${number(loaded)} / ${number(total)}`;
+        $("count").textContent = phone.matches
+          ? `读取 ${Math.floor((loaded / Math.max(1, total)) * 100)}%`
+          : `正在读取曲库 ${number(loaded)} / ${number(total)}`;
       });
       if (client !== state.client) return;
       // Whole-album files whose songs are listed one by one.

@@ -10,7 +10,7 @@
   const send = (event) => setTimeout(() => window.qnapEvent?.(event));
   const state = () => ({
     serial: s.serial, index: s.index, playing: s.playing, moving: s.playing,
-    position: s.position, duration: 100, repeat: s.repeat, ready: true
+    position: s.position, duration: 100, repeat: s.repeat, sleep: s.sleep || 0, ready: true
   });
   const changed = () => {
     localStorage.setItem("fake.phone", JSON.stringify({ ...s, net, files }));
@@ -46,6 +46,7 @@
     pause: command("pause", () => (s.playing = false)),
     seek: command("seek", (position) => (s.position = position)),
     setRepeat: command("setRepeat", (repeat) => (s.repeat = repeat)),
+    setSleep: command("setSleep", (seconds, song) => (s.sleep = song ? -1 : seconds)),
     setQuality: command("setQuality", () => {}),
     saved: () => JSON.stringify({ songs: files, done: 0, total: 0 }),
     save: command("save", (songs) => {
@@ -70,6 +71,7 @@
   window.fakePhone = {
     calls,
     advance: () => { s.index += 1; changed(); }, // next song started in the background
+    asleep: () => { s.sleep = 0; s.playing = false; changed(); }, // the time was up
     network: (change) => { Object.assign(net, change); changed(); send({ type: "network", network: net }); },
     stale: () => send({ type: "state", state: { ...state(), serial: s.serial - 1, index: 0 } })
   };

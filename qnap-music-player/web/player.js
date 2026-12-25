@@ -1,5 +1,5 @@
 // Play queue and audio element. Emits: "track", "queue", "state", "time",
-// "blocked" and "failed".
+// "blocked", "failed" and "sleep".
 
 import { isLocal } from "./local.js";
 
@@ -31,6 +31,7 @@ export class Player extends EventTarget {
     this.repeat = "off";
     this.shuffle = false;
     this.saved = null; // songs on this device, see saved.js
+    this.sleep = null; // when to stop: { at: ms } or { song: true }, after this one
     this.away = null; // the PC app says whether the NAS is reached from outside
     this.reset();
 
@@ -38,7 +39,9 @@ export class Player extends EventTarget {
     audio.addEventListener("pause", () => this.emit("state"));
     audio.addEventListener("ended", () => this.next({ automatic: true }));
     audio.addEventListener("timeupdate", () => {
+      this.checkSleep();
       if (!audio.paused) this.report();
+      if (!audio.paused) this.tellPosition();
       if (!audio.paused && this.duration - this.position < 60) this.fetchAhead();
       this.emit("time");
     });
@@ -59,6 +62,7 @@ export class Player extends EventTarget {
     this.transcoding = false;
     this.local = false; // playing the copy on this device
     this.failures = 0;
+    this.sleep = null;
     this.audio.pause();
     this.audio.removeAttribute("src");
     this.emit("queue");
@@ -134,6 +138,41 @@ export class Player extends EventTarget {
     this.emit("queue");
   }
 
+  // Another place in the queue; the music goes on.
+  move(from, to) {
+    if (from === to || !this.queue[from] || !this.queue[to]) return;
+    const song = this.current;
+    const place = (list, a, b) => {
+      const next = [...list];
+      next.splice(b, 0, ...next.splice(a, 1));
+      return next;
+    };
+    this.queue = place(this.queue, from, to);
+    if (!this.shuffle) this.original = [...this.queue];
+    // The same song may be in the queue twice, so the place is counted.
+    if (from === this.index) this.index = to;
+    else if (from < this.index && to >= this.index) this.index -= 1;
+    else if (from > this.index && to <= this.index) this.index += 1;
+    if (this.current !== song) this.index = this.queue.indexOf(song);
+    this.emit("queue");
+  }
+
+  // --- sleep timer
+
+  setSleep({ minutes = 0, song = false } = {}) {
+    this.sleep = song ? { song } : minutes ? { at: Date.now() + minutes * 60_000 } : null;
+    clearTimeout(this.sleepTimer);
+    if (minutes) this.sleepTimer = setTimeout(() => this.checkSleep(), minutes * 60_000 + 50);
+    this.emit("sleep");
+  }
+
+  checkSleep() {
+    if (!this.sleep?.at || Date.now() < this.sleep.at) return;
+    this.sleep = null;
+    this.audio.pause();
+    this.emit("sleep");
+  }
+
   // Brings back the queue of an earlier visit, paused.
   restore({ queue, original, index, shuffle, position }) {
     this.queue = queue;
@@ -176,7 +215,12 @@ export class Player extends EventTarget {
 
   next({ automatic = false } = {}) {
     if (!this.current) return;
-    if (automatic && this.repeat === "one") return this.load();
+    const autoplay = !(automatic && this.sleep?.song);
+    if (!autoplay) {
+      this.sleep = null;
+      this.emit("sleep");
+    }
+    if (automatic && this.repeat === "one") return this.load({ autoplay });
     if (this.index + 1 < this.queue.length) this.index += 1;
     else if (this.repeat === "all") this.index = 0;
     else {
@@ -184,7 +228,7 @@ export class Player extends EventTarget {
       this.load({ autoplay: false });
       return;
     }
-    this.load();
+    this.load({ autoplay });
     this.emit("queue");
   }
 
@@ -291,6 +335,7 @@ export class Player extends EventTarget {
   }
 
   start() {
+    if (this.sleep?.at < Date.now()) this.setSleep(); // it ran out while paused
     this.audio.play().catch((error) => {
       // Decoding problems arrive through the "error" event instead.
       if (error?.name === "NotAllowedError") this.emit("blocked");
@@ -371,6 +416,17 @@ export class Player extends EventTarget {
       album: song.album,
       artwork: cover ? [{ src: cover, sizes: "512x512" }] : []
     });
+  }
+
+  // iPhones show the bar on the lock screen only when told where the song is.
+  tellPosition() {
+    const { duration, position } = this;
+    if (!navigator.mediaSession?.setPositionState || !(duration > 0)) return;
+    try {
+      navigator.mediaSession.setPositionState({ duration, position: Math.min(position, duration), playbackRate: 1 });
+    } catch {
+      // not while the length is still unknown
+    }
   }
 
   bindMediaKeys() {

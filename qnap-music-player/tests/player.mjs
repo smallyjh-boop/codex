@@ -1020,6 +1020,20 @@ await Promise.all([
     await page.locator("#next").tap();
     await t.playing("Lights");
     check("播放条无横向滚动", await t.fits());
+    await page.locator("#player:not(.full) #previous").tap();
+    await t.playing("Sunrise");
+    check("手机底部播放条能点上一首", (await t.fits()) && (await page.locator("#player-title").evaluate((title) => title.clientWidth >= 100)));
+    const row = await page.evaluate(() => {
+      const count = document.getElementById("count");
+      const before = [count.className, count.textContent];
+      count.classList.remove("said");
+      count.textContent = "正在扫描 31,754 首…";
+      const top = (id) => document.getElementById(id).getBoundingClientRect();
+      const same = Math.abs(top("sort").top + top("sort").height / 2 - top("select-mode").top - top("select-mode").height / 2) < 4;
+      [count.className, count.textContent] = before;
+      return same;
+    });
+    check("读取曲库时排序按钮不掉到下一行", row);
     await page.waitForFunction(() => navigator.serviceWorker.controller);
     await t.context.setOffline(true);
     await page.reload({ waitUntil: "domcontentloaded" });

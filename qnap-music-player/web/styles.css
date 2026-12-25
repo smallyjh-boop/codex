@@ -446,7 +446,7 @@ dialog form { display: grid; margin-top: 18px; }
   .scrim { position: fixed; z-index: 5; top: 0; right: 0; bottom: 0; left: 0; }
 
   .toolbar { gap: 8px; padding: 6px 12px 8px 13px; }
-  .toolbar .count { min-width: 0; }
+  .toolbar .count { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one row, also while reading */
   .toolbar .said { display: none; } /* the play button says it */
   .songs.picking #sort { display: none; }
   .toolbar .select-all { min-height: 36px; }
@@ -472,7 +472,7 @@ dialog form { display: grid; margin-top: 18px; }
   .player:not(.full) { grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px; padding: 6px 8px 0 10px; }
   .now { gap: 10px; }
   .now img { width: 44px; height: 44px; }
-  .player:not(.full) #shuffle, .player:not(.full) #repeat, .player:not(.full) #previous { display: none; } /* on the open player page */
+  .player:not(.full) #shuffle, .player:not(.full) #repeat { display: none; } /* on the open player page */
   .controls { gap: 0; }
   .extras .count, #volume, #player-star { display: none; } /* phones use the volume keys */
   .queue { top: 0; bottom: 0; z-index: 7; padding-bottom: env(safe-area-inset-bottom); width: 100%; border: 0; }
