@@ -33,7 +33,7 @@ export function createHome({ state, library, playlists, ui }) {
       if (song.coverArt && !found.has(song.albumId)) found.set(song.albumId, song);
       if (found.size === count) break;
     }
-    const images = [...found.values()].map((song) => `<img src="${escapeHtml(ui.cover(song, 300))}" alt="" loading="lazy" />`);
+    const images = [...found.values()].map((song) => ui.cover(song, 300));
     return images.length < count ? images.slice(0, 1).join("") : images.join("");
   };
 

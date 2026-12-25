@@ -1,4 +1,4 @@
-const CACHE_NAME = "qnap-music-shell-v16";
+const CACHE_NAME = "qnap-music-shell-v17";
 const SHELL = [
   "./",
   "./index.html",
@@ -16,6 +16,7 @@ const SHELL = [
   "./home.js",
   "./more.js",
   "./import.js",
+  "./covers.js",
   "./center.js",
   "./copies.js",
   "./names.js",

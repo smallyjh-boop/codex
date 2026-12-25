@@ -696,6 +696,49 @@ await Promise.all([
     check("本机的歌不会发给 NAS", !asked.length, JSON.stringify(asked.slice(0, 2)));
   }),
 
+  group("只读有变化的歌、画出来的封面", 4195, { mock: { extraSongs: 5000, folders: 2, seconds: 60 } }, async (t) => {
+    const { page, server } = t;
+    await t.login();
+    await t.count("5,007 首");
+    await page.waitForTimeout(300);
+    const refresh = async (expected) => {
+      const from = server.songsSent.length;
+      await page.click("#open-menu");
+      await page.click("#refresh");
+      await t.count(expected);
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector("#refresh").disabled);
+      return server.songsSent.slice(from);
+    };
+    const first = await refresh("5,008 首");
+    check("头一次分几份全部读来", first.length >= 3 && Math.max(...first) < 2100 && first.reduce((a, b) => a + b, 0) === 5008, first);
+    Object.assign(server.songs.find((song) => song.id === "song-1"), { title: "Lights Again", playCount: 5 });
+    server.songs.find((song) => song.id === "song-2").title = "Road Again";
+    const searches = server.requests.filter((r) => r.method === "search3").length;
+    const next = await refresh("5,009 首"); // the mock adds a song at each scan
+    check("之后只送有变化的歌", next.reduce((a, b) => a + b, 0) < 60 && server.requests.filter((r) => r.method === "search3").length === searches, next);
+    await t.search("again", "2 首");
+    check("改了的歌换成新的", (await t.titles()).sort().join() === "Lights Again,Road Again", await t.titles());
+    await page.reload();
+    await t.count("5,009 首");
+    await page.waitForTimeout(300);
+    server.old = true;
+    await refresh("5,010 首");
+    check("NAS 还是旧版时照旧全部读", server.requests.filter((r) => r.method === "search3").length > searches);
+
+    // Covers
+    await t.search("lights", "1 首");
+    const thumb = page.locator("#song-list .thumb img").first();
+    await page.waitForFunction(() => document.querySelector("#song-list .thumb img")?.src.startsWith("data:image/svg+xml"));
+    check("没封面的歌画一张带歌名的", decodeURIComponent(await thumb.getAttribute("src")).includes(">L</text>"));
+    await page.locator("#song-list .title").first().click();
+    await t.playing("Lights Again");
+    await page.click("#player-open");
+    await page.waitForFunction(() => decodeURIComponent(document.querySelector("#player-cover").src).includes("Again</text>"));
+    check("播放页的封面写着歌名和歌手", decodeURIComponent(await page.getAttribute("#player-cover", "src")).includes("Test Artist"));
+    check("画出来的图浏览器能显示", await page.evaluate(() => document.querySelector("#player-cover").naturalWidth > 0));
+  }),
+
   group("歌名清单", 4194, {}, async () => {
     const song = (title, artist, suffix = "mp3") => ({ title, artist, artists: [artist], suffix, rate: 320 });
     const songs = [song("后来", "别人"), song("后来", "刘若英"), song("倩女幽魂 (Live)", "张国荣"), song("7-11", "某某"), song("K歌之王", "陈奕迅"), song("K歌之王", "陈奕迅", "flac"), song("愛", "劉德華")];

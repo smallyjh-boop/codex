@@ -205,6 +205,17 @@ export class SubsonicClient {
     return result.searchResult3?.song || [];
   }
 
+  // Songs that changed since the marks of last time, or null when the server is
+  // too old for that. { marks, groups, songs, left, token }, see server/changes.go.
+  async changedSongs(folder, marks, token) {
+    try {
+      return (await this.request("qnapSongs", { musicFolderId: folder, marks, token }, true)).qnapSongs || null;
+    } catch (error) {
+      if (error instanceof SubsonicError) return null;
+      throw error;
+    }
+  }
+
   async starredSongIds() {
     const result = await this.request("getStarred2");
     return new Set((result.starred2?.song || []).map((song) => song.id));
@@ -352,8 +363,9 @@ export class SubsonicClient {
     }).toString();
   }
 
-  coverUrl(coverId, size = 600) {
+  // none: 404 for a song without a cover instead of some picture.
+  coverUrl(coverId, size = 600, none = false) {
     if (!coverId) return "";
-    return this.endpoint("getCoverArt", { id: coverId, size }).toString();
+    return this.endpoint("getCoverArt", { id: coverId, size, none: none ? 1 : undefined }).toString();
   }
 }

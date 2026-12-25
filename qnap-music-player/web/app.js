@@ -1,10 +1,11 @@
 import { SubsonicClient, SubsonicError, md5 } from "./api.js";
-import { FACETS, Library, cache, downloadSongs, hires, lossless, qualityText } from "./library.js";
+import { FACETS, Library, cache, downloadSongs, updateSongs, hires, lossless, qualityText } from "./library.js";
 import { Player } from "./player.js";
 import { NativePlayer, SavedOnPhone, deviceFiles, pcApp, phoneApp } from "./native.js";
 import { CHOICES, Local, MixedClient, isLocal } from "./local.js";
 import { createHome } from "./home.js";
 import { createCenter } from "./center.js";
+import { coverNames, drawMissing, drawnCover } from "./covers.js";
 import { bindQueueOrder, bindSleep, bindSwipes, createSongMenu } from "./more.js";
 import { createLyrics } from "./lyrics.js";
 import { BANDS, PRESETS, RANGE, WebEqualizer, keepEqualizer, readEqualizer } from "./eq.js";
@@ -44,6 +45,7 @@ const emptyFilters = () => ({
 const state = {
   client: null,
   nas: [], // songs of the NAS; the library also holds those of this device
+  marks: null, // what of them is known, see updateSongs
   filters: emptyFilters(),
   sort: "created",
   descending: false,
@@ -157,10 +159,9 @@ class VirtualList {
 
 // --- song list
 
-const coverImage = (song) => {
-  const url = state.client?.coverUrl(song.coverArt, 96);
-  return `<span class="thumb"><img src="${escapeHtml(url || "icon.svg")}" alt="" /></span>`;
-};
+const picture = (art, size, title, singer, lazy = true) =>
+  `<img src="${escapeHtml(state.client?.coverUrl(art, size, true) || drawnCover(title, singer, size < 128))}" ${coverNames(title, singer, escapeHtml)} alt=""${lazy ? ' loading="lazy"' : ""} />`;
+const coverImage = (song) => `<span class="thumb">${picture(song.coverArt, 96, song.title, song.artist, false)}</span>`;
 const savedMark = '<svg class="saved" role="img" aria-label="在本机"><use href="#i-saved" /></svg>';
 
 const tickMark = (on, label) =>
@@ -529,7 +530,7 @@ function tile(one, i) {
   const detail = artist
     ? [songs, one.albums.size && `${number(one.albums.size)} 张专辑`]
     : [state.inside ? "" : one.singer, one.year || "", songs];
-  const cover = one.cover ? `<img src="${escapeHtml(state.client.coverUrl(one.cover, 300))}" alt="" loading="lazy" />` : "";
+  const cover = one.cover ? picture(one.cover, 300, one.label, artist ? "" : one.singer) : "";
   const on = Boolean(state.many?.has(one.value));
   return `<article class="tile${artist ? " round-tile" : ""}" data-i="${i}" aria-current="${on}">
     ${state.many ? `<span class="tick" style="display:grid" aria-checked="${on}">${icon("check")}</span>` : ""}
@@ -562,7 +563,7 @@ function renderOpened() {
       : [];
   const part = (act, text, on) => `<button type="button" class="button" data-act="${act}" aria-pressed="${on}">${text}</button>`;
   $("opened").innerHTML = `<button type="button" class="icon" data-act="back" aria-label="返回">${icon("back")}</button>
-    <span class="cover${head.kind === "artist" ? " round" : ""}">${one?.cover ? `<img src="${escapeHtml(state.client.coverUrl(one.cover, 300))}" alt="" />` : ""}</span>
+    <span class="cover${head.kind === "artist" ? " round" : ""}">${one?.cover ? picture(one.cover, 300, label, head.kind === "artist" ? "" : one.singer, false) : ""}</span>
     <div class="what"><h2>${escapeHtml(label)}</h2>${
       head.kind === "album"
         ? `<p>${about.filter(Boolean).join(" · ")}</p>`
@@ -759,7 +760,7 @@ const home = createHome({
     number,
     toast,
     errorMessage,
-    cover: (song, size) => state.client.coverUrl(song.coverArt, size) || "icon.svg",
+    cover: (song, size) => picture(song.coverArt, size, song.title, song.artist),
     open: openList,
     play: ({ songs }) => {
       player.shuffle = false;
@@ -812,8 +813,6 @@ function bindPages() {
   document.querySelectorAll("[data-view]").forEach((button) => {
     if (button.tagName === "BUTTON") button.addEventListener("click", () => showView(button.dataset.view));
   });
-  // Covers need the NAS; without it the plain square stays.
-  document.addEventListener("error", (event) => event.target.closest?.(".thumb, .cover, .mosaic") && event.target.remove(), true);
   $("add-to-list").addEventListener("click", () => {
     home.addTo(targetSongs());
     clearSelection();
@@ -1085,9 +1084,10 @@ function renderPlayer() {
   $("player-star").setAttribute("aria-pressed", String(known.starred));
   $("dislike").setAttribute("aria-pressed", String(known.rating === 1));
   const size = $("player").classList.contains("full") ? 600 : 128;
-  const cover = state.client.coverUrl(known.coverArt, size) || "icon.svg";
+  const cover = state.client.coverUrl(known.coverArt, size, true) || drawnCover(song.title, song.artist, size === 128);
   if ($("player-cover").dataset.for !== `${song.id}|${size}`) {
     $("player-cover").dataset.for = `${song.id}|${size}`;
+    Object.assign($("player-cover").dataset, { title: song.title, singer: song.artist });
     $("player-cover").src = cover;
   }
   $("player-quality").hidden = !known.suffix;
@@ -1119,10 +1119,7 @@ function showQueue(open) {
   } else if (queueFromPlayer && player.current) openPlayer(true);
 }
 
-// The cover comes from the NAS; without it the app's icon stands in.
-$("player-cover").addEventListener("error", () => {
-  if (!$("player-cover").src.endsWith("icon.svg")) $("player-cover").src = "icon.svg";
-});
+drawMissing(document);
 
 let controls = "";
 function renderControls() {
@@ -1324,7 +1321,7 @@ function bindPlayer() {
 const cacheKey = () => `${state.client.baseUrl.origin}|${state.client.username}`;
 
 async function saveLibrary() {
-  if (state.client) await cache.write(cacheKey(), { songs: state.nas, stamp: library.stamp });
+  if (state.client) await cache.write(cacheKey(), { songs: state.nas, stamp: library.stamp, marks: state.marks });
 }
 
 function showSongs(nas = state.nas) {
@@ -1359,6 +1356,7 @@ async function loadLibrary({ force = false } = {}) {
       if (client !== state.client) return;
       if (known?.songs?.length) {
         library.stamp = known.stamp;
+        state.marks = known.marks || null;
         showSongs(known.songs);
         state.loading = false;
         refreshView();
@@ -1378,9 +1376,18 @@ async function loadLibrary({ force = false } = {}) {
     state.mixes = server?.mixes;
     showUpgrade(server?.newer);
     showTidy(server?.tidy);
-    const stamp = `5|${server?.tidy?.version || ""}|${status.count}|${status.lastScan}|${server?.tracks || 0}|${server?.hidden.length || 0}|${new Date().toDateString()}`;
+    const stamp = `6|${server?.tidy?.version || ""}|${status.count}|${status.lastScan}|${server?.tracks || 0}|${server?.hidden.length || 0}|${new Date().toDateString()}`;
     if (force || !state.nas.length || stamp !== library.stamp) {
-      const songs = await downloadSongs(client, status.count, (loaded, total, firstPage) => {
+      // With a list to show already, only what changed is fetched.
+      const total = Math.max(1, status.count);
+      const news =
+        state.nas.length > 0 &&
+        (await updateSongs(client, state.nas, library.stamp.startsWith("6|") || !library.stamp ? state.marks : null, (left) => {
+          if (client === state.client && left) $("count").textContent = phone.matches ? `更新 ${Math.max(0, Math.floor((1 - left / total) * 100))}%` : `正在更新曲库，还有 ${number(left)} 首`;
+        }));
+      if (client !== state.client) return;
+      state.marks = news ? news.marks : null;
+      const songs = news ? news.songs : await downloadSongs(client, status.count, (loaded, total, firstPage) => {
         if (client !== state.client) return;
         // Something to look at while a first load is still running.
         if (firstPage && !state.nas.length) {
@@ -1814,6 +1821,7 @@ function leave() {
   state.picking = false;
   $("search").value = "";
   state.nas = [];
+  state.marks = null;
   library.setSongs([]);
   library.stamp = "";
   playlists.close();

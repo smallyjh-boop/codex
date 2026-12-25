@@ -229,7 +229,8 @@ export class Library {
           found.set(value, one);
         }
         one.songs.push(song);
-        one.cover = one.cover || song.coverArt;
+        // One of the library itself before one the NAS has to look for ("qc-").
+        if (!one.cover || (one.cover.startsWith("qc-") && song.coverArt && !song.coverArt.startsWith("qc-"))) one.cover = song.coverArt;
         one.year = Math.max(one.year, song.year);
         if (song.created > one.created) one.created = song.created;
         if (name === "album") one.singers.set(song.artist, (one.singers.get(song.artist) || 0) + 1);
@@ -278,6 +279,41 @@ export class Library {
     }
     return this.labels.get(key);
   }
+}
+
+const GROUPS = 2048; // the same number as in server/changes.go
+export function groupOf(id) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < id.length; i += 1) hash = Math.imul(hash ^ id.charCodeAt(i), 0x01000193);
+  return (hash >>> 0) % GROUPS;
+}
+
+// Brings a list up to date with only the songs that changed. marks: { folder:
+// text } from last time. Returns { songs, marks }, or null if the server cannot.
+export async function updateSongs(client, songs, marks, onProgress) {
+  const folders = await client.folders();
+  const names = new Set(folders.map((folder) => folder.name));
+  const list = folders.length < 2 ? [null] : folders;
+  const all = new Map();
+  const now = {};
+  for (const folder of list) {
+    const key = folder ? `${folder.id}|${folder.name}` : "";
+    // Two folders of one name cannot be told apart in the list.
+    let known = (names.size === folders.length && marks?.[key]) || "";
+    let mine = known ? songs.filter((song) => song.folder === (folder?.name || "")) : [];
+    let token = "";
+    for (let left = 1; left; ) {
+      const answer = await client.changedSongs(folder?.id, known, token);
+      if (!answer) return null;
+      const gone = new Set(answer.groups);
+      mine = mine.filter((song) => !gone.has(groupOf(song.id))).concat(answer.songs.map((song) => compact(song, folder?.name)));
+      ({ marks: known, token, left } = answer);
+      onProgress?.(left);
+    }
+    now[key] = known;
+    for (const song of mine) all.set(song.id, song);
+  }
+  return { songs: [...all.values()], marks: now };
 }
 
 // Songs of folders that are switched off stay out.

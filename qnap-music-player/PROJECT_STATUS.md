@@ -273,3 +273,11 @@ sound. Not tested on the NAS.
 - Left out on purpose: loudness levelling (31,000 songs would have to be measured), casting, Android Auto, crossfade.
 - Sleep timer tried on an Android 8.1 emulator (Chrome 69): stops after its minute with the screen off, stops at the end of the song, and “play” then goes on
   with the next one. Swiping, dragging and the lock screen of an iPhone were only tried in a browser on the computer.
+
+## 0.9.20
+
+- `server/changes.go`, `updateSongs` in `web/library.js`: songs are in 2048 groups by a hash of their id; the page sends one mark per group and gets the groups
+  that differ. The NAS keeps nothing per page. The first load of a new device still goes page by page (`downloadSongs`), as with an older NAS.
+- `server/art.go`, `web/covers.js`: Navidrome 0.65 names a cover for every song until its own background check is done, and answers with its blue record.
+  `artOf` gives such songs an id "qc-<song>~<its id>"; with `none=1` the NAS says 404 and the page draws one, without it a PNG comes.
+- Tried with the real Navidrome 0.65.0 and 30,005 made-up songs: 1.3 s and 17 KB when nothing changed, 113 KB after 40 songs were played. Not tried on a NAS.
