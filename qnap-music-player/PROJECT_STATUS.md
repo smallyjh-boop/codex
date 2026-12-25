@@ -271,3 +271,5 @@ sound. Not tested on the NAS.
 - Sleep timer: the page counts in a browser (`Player.setSleep`), `Engine.setSleep` in the Android app, because the page sleeps with the screen off. The end of a
   song is ExoPlayer's `pauseAtEndOfMediaItems`. In `state()`, `sleep` is seconds left, -1 for the end of the song, 0 for none. The watch has no button for it yet.
 - Left out on purpose: loudness levelling (31,000 songs would have to be measured), casting, Android Auto, crossfade.
+- Sleep timer tried on an Android 8.1 emulator (Chrome 69): stops after its minute with the screen off, stops at the end of the song, and “play” then goes on
+  with the next one. Swiping, dragging and the lock screen of an iPhone were only tried in a browser on the computer.
