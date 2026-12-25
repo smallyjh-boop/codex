@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -130,10 +132,45 @@ func TestFlacKeepsWhatIsThere(t *testing.T) {
 	}{{sound{"ape", 44100, 16}, "s16"}, {sound{"alac", 192000, 24}, "s32"}, {sound{"dsd_lsbf_planar", 352800, 8}, "88200"}, {sound{"pcm_f32le", 384000, 32}, "192000"}} {
 		found := false
 		for _, arg := range flacFor(one.from) {
-			found = found || arg == one.want
+			found = found || arg == one.want || strings.HasPrefix(arg, "aresample="+one.want+":")
 		}
 		if !found {
 			t.Error(one, flacFor(one.from))
+		}
+	}
+}
+
+// Every sample that comes out is the one that is in the file.
+func TestLosslessIsLossless(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("no ffmpeg")
+	}
+	run := func(args ...string) []byte {
+		out, err := exec.Command("ffmpeg", append([]string{"-v", "error", "-nostdin", "-y"}, args...)...).Output()
+		if err != nil {
+			t.Fatal(args, err)
+		}
+		return out
+	}
+	for name, how := range map[string][]string{
+		"a.wv": {"-c:a", "wavpack", "-sample_fmt", "s16p"}, "b.wv": {"-c:a", "wavpack", "-sample_fmt", "s32p", "-ar", "96000"},
+		"a.tta": {"-c:a", "tta", "-sample_fmt", "s16"}, "a.m4a": {"-c:a", "alac", "-sample_fmt", "s32p", "-ar", "192000"},
+		"a.aiff": {"-c:a", "pcm_s24be"}, "a.wav": {"-c:a", "pcm_s24le", "-ar", "48000"},
+	} {
+		file := filepath.Join(t.TempDir(), name)
+		run(append([]string{"-f", "lavfi", "-i", "anoisesrc=r=44100:a=0.9:d=2:s=1", "-ac", "2"}, append(how, file)...)...)
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "/?format=lossless", nil)
+		r.ParseForm()
+		convert(w, r, cut{audio: file})
+		if w.Body.Len() == 0 {
+			t.Fatal(name, w.Code)
+		}
+		out := filepath.Join(t.TempDir(), "out.flac")
+		os.WriteFile(out, w.Body.Bytes(), 0o600)
+		before, after := run("-i", file, "-f", "s24le", "-"), run("-i", out, "-f", "s24le", "-")
+		if len(before) < 400_000 || !bytes.Equal(before, after) {
+			t.Error(name, "is not the same afterwards:", len(before), len(after))
 		}
 	}
 }

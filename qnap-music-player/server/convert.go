@@ -24,6 +24,8 @@ import (
 	"time"
 )
 
+const twoChannels = "aformat=channel_layouts=stereo"
+
 type sound struct {
 	codec string
 	rate  int
@@ -75,7 +77,8 @@ func flacFor(from sound) []string {
 	}
 	args := []string{"-c:a", "flac", "-compression_level", "2"}
 	if rate > 0 && rate != from.rate {
-		args = append(args, "-ar", strconv.Itoa(rate))
+		// The usual filter lets some of the noise above hearing through, of which DSD has a lot.
+		args = append(args, "-af", "aresample="+strconv.Itoa(rate)+":filter_size=128:cutoff=0.95,"+twoChannels)
 	}
 	if dsd || from.bits > 16 {
 		return append(args, "-sample_fmt", "s32", "-bits_per_raw_sample", "24", "-f", "flac")
@@ -94,7 +97,7 @@ func convert(w http.ResponseWriter, r *http.Request, piece cut) {
 	if piece.end > 0 {
 		args = append(args, "-t", strconv.FormatFloat(math.Max(0.1, piece.end-start), 'f', 3, 64))
 	}
-	args = append(args, "-i", "file:"+piece.audio, "-map", "0:a:0", "-map_metadata", "-1", "-af", "aresample,aformat=channel_layouts=stereo")
+	args = append(args, "-i", "file:"+piece.audio, "-map", "0:a:0", "-map_metadata", "-1", "-af", "aresample,"+twoChannels) // a later -af takes its place
 	kind := "audio/mpeg"
 	if r.Form.Get("format") == "lossless" {
 		from, err := listen(r.Context(), piece.audio)
