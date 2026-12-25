@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"log"
 	"math"
-	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -27,7 +26,7 @@ import (
 
 const (
 	standIn   = ".qmt"
-	rareTypes = " .tak .dts .ac3 .eac3 .ra .rm .au .snd .caf .amr .awb .3gp .oma .aa3 .at3 .mlp .thd .voc .w64 "
+	rareTypes = " .tak .dts .ac3 .eac3 .ra .rm .au .snd .caf .amr .awb .3gp .oma .aa3 .at3 .mlp .thd .voc .w64 .asf .shn "
 	wholeType = " .ape .flac .wav .wv .tta .tak .m4a .alac .aiff .aif .dsf .dff .mp3 .shn "
 )
 
@@ -490,61 +489,4 @@ func (t *tracks) find(id string) (cut, bool) {
 	t.songs[id] = file
 	found, ok := t.cuts[file]
 	return found, ok
-}
-
-// serve plays a stand-in; it returns false for every other song.
-func (t *tracks) serve(w http.ResponseWriter, r *http.Request) bool {
-	query := credentials(r)
-	piece, ok := t.find(r.Form.Get("id"))
-	if !ok || !t.nav.allowed(query) { // Navidrome words the refusal
-		return false
-	}
-	offset, _ := strconv.ParseFloat(r.Form.Get("timeOffset"), 64)
-	rate, _ := strconv.Atoi(r.Form.Get("maxBitRate"))
-	if rate < 32 || rate > 320 {
-		rate = 320
-	}
-	start := piece.start + math.Max(0, offset)
-	args := []string{"-v", "error", "-ss", strconv.FormatFloat(start, 'f', 3, 64)}
-	if piece.end > 0 {
-		args = append(args, "-t", strconv.FormatFloat(math.Max(0.1, piece.end-start), 'f', 3, 64))
-	}
-	args = append(args, "-i", "file:"+piece.audio, "-map", "0:a:0", "-map_metadata", "-1", "-ac", "2",
-		"-c:a", "libmp3lame", "-b:a", strconv.Itoa(rate)+"k", "-f", "mp3", "-")
-	command := exec.CommandContext(r.Context(), "ffmpeg", args...)
-	output, err := command.StdoutPipe()
-	if err == nil {
-		err = command.Start()
-	}
-	if err != nil {
-		log.Print(err)
-		w.WriteHeader(http.StatusInternalServerError)
-		return true
-	}
-	defer command.Wait()
-	buffer := make([]byte, 32<<10)
-	begun := false
-	for {
-		n, err := output.Read(buffer)
-		if n > 0 {
-			if !begun {
-				w.Header().Set("Content-Type", "audio/mpeg")
-				w.Header().Set("Cache-Control", "no-store")
-				begun = true
-			}
-			if _, failed := w.Write(buffer[:n]); failed != nil {
-				command.Process.Kill()
-				return true
-			}
-			http.NewResponseController(w).Flush()
-		}
-		if err != nil {
-			break
-		}
-	}
-	if !begun {
-		log.Print("放不了：", piece.audio)
-		w.WriteHeader(http.StatusUnsupportedMediaType)
-	}
-	return true
 }

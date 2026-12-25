@@ -184,6 +184,7 @@ class Engine(
     private var quality = "auto"
     private var offset = 0 // seconds skipped at the start of a converted stream
     private var transcoding = false
+    private var plain = false // converted to MP3, because FLAC did not work
     private var failures = 0
     private var retries = 0
     private var waitingForNetwork = false
@@ -310,11 +311,10 @@ class Engine(
         return if (wanted == 0 && crashes.bare) 320 else wanted
     }
 
-    private fun item(song: Song, file: Uri?, transcode: Boolean, startSeconds: Int = 0): MediaItem {
+    private fun item(song: Song, file: Uri?, transcode: Boolean, startSeconds: Int = 0, plain: Boolean = false): MediaItem {
         val query = mutableListOf("id" to song.id)
         if (transcode) {
-            query += "format" to "mp3"
-            query += "maxBitRate" to (cap().takeIf { it > 0 } ?: 320).toString()
+            query += song.conversion(cap(), plain)
             query += "timeOffset" to startSeconds.toString()
         }
         val cover = if (song.cover.isEmpty() || crashes.gentle) null else account.media("getCoverArt", "id" to song.cover, "size" to "512")
@@ -335,11 +335,13 @@ class Engine(
 
     /** [fromNas] ignores the saved copy; [force] also has the server convert the song. */
     private fun load(
-        autoplay: Boolean, startMs: Long = 0, force: Boolean = false, sameSong: Boolean = false, fromNas: Boolean = force
+        autoplay: Boolean, startMs: Long = 0, force: Boolean = false, sameSong: Boolean = false, fromNas: Boolean = force,
+        plain: Boolean = sameSong && this.plain
     ) {
         val song = current ?: return
         val file = fileOf(song, fromNas)
         transcoding = file == null && (force || song.needsTranscode(cap()))
+        this.plain = plain
         offset = if (transcoding) (startMs / 1000).toInt() else 0
         if (!sameSong) {
             reportedStart = false
@@ -347,7 +349,7 @@ class Engine(
         }
         waitingForNetwork = false
         if (autoplay) starting()
-        exo.setMediaItem(item(song, file, transcoding, offset), if (transcoding) 0 else startMs)
+        exo.setMediaItem(item(song, file, transcoding, offset, plain), if (transcoding) 0 else startMs)
         prepareNext()
         if (!sameSong) adjust()
         exo.playWhenReady = autoplay
@@ -378,6 +380,7 @@ class Engine(
         if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
         if (repeat != "one") index = if (index + 1 < queue.size) index + 1 else 0
         transcoding = item?.localConfiguration?.tag == true
+        plain = false
         offset = 0
         failures = 0
         reportedStart = false
@@ -436,7 +439,12 @@ class Engine(
                 sendState()
             }
             !transcoding -> load(exo.playWhenReady, positionMs, force = true, sameSong = true)
-            else -> skipBroken(song)
+            !plain && song.conversion(cap()) != song.conversion(cap(), plain = true) ->
+                load(exo.playWhenReady, positionMs, force = true, sameSong = true, plain = true)
+            else -> {
+                places.tellFailed(song.id, listOfNotNull(error.errorCodeName, error.cause?.javaClass?.simpleName).joinToString(" "))
+                skipBroken(song)
+            }
         }
     }
 

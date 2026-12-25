@@ -31,6 +31,7 @@ type server struct {
 	snapshots snapshots
 	places    places
 	loudness  loudness
+	failed    failures
 	artwork   artwork
 	web       http.Handler
 	stop      func()
@@ -76,7 +77,8 @@ func main() {
 	}
 	s := &server{nav: nav, web: web, identity: &identity{file: filepath.Join(data, "qnap", "who.key")}, tracks: newTracks(data, nav), catalog: newCatalog(data, nav),
 		places:   places{file: filepath.Join(data, "qnap", "places.json")},
-		loudness: loudness{file: filepath.Join(data, "qnap", "loud.json"), measure: measureLoudness}}
+		loudness: loudness{file: filepath.Join(data, "qnap", "loud.json"), measure: measureLoudness},
+		failed:   failures{file: filepath.Join(data, "qnap", "failed.json"), wake: make(chan struct{}, 1)}}
 	s.online = newOnline(data, nav, s.catalog)
 	s.ai = newAI(data, s.catalog, s.online)
 	s.updates = updates
@@ -107,6 +109,7 @@ func main() {
 	go s.copies.finish(ctx)
 	go s.copies.followNames(ctx, updates.quiet)
 	go s.copies.follow(ctx, updates.quiet)
+	go s.followFailed(ctx, updates.quiet)
 	go daily(ctx, data, func() bool { return nav.adminName() != "" })
 
 	listener := &http.Server{Addr: ":" + env("PORT", "8080"), Handler: s.routes(), ReadHeaderTimeout: 20 * time.Second}
@@ -263,6 +266,9 @@ func (s *server) rest(w http.ResponseWriter, r *http.Request) {
 	case "qnapLoudness":
 		s.loudnessOf(w, r)
 		return
+	case "qnapFailed":
+		s.reportFailed(w, r)
+		return
 	case "qnapPlace":
 		s.place(w, r)
 		return
@@ -274,7 +280,8 @@ func (s *server) rest(w http.ResponseWriter, r *http.Request) {
 		return
 	case "stream", "download":
 		s.updates.lastPlay.Store(time.Now().Unix())
-		if s.tracks.serve(w, r) {
+		s.instead(r)
+		if s.stream(w, r) {
 			return
 		}
 	case "getGenres":

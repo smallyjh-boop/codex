@@ -76,6 +76,12 @@ class Places(context: Context, private val network: Network, private val account
         }
     }
 
+    /** A song that had to be skipped: the NAS looks at the file, see server/failed.go. */
+    fun tellFailed(id: String, said: String) {
+        val path = account.path("qnapFailed", "id" to id, "said" to said, "device" to name, "f" to "json")
+        worker.execute { runCatching { network.get(path).disconnect() } }
+    }
+
     private companion object {
         const val SONGS = 200 // of a queue, as many as the NAS keeps
         const val BEFORE = 20

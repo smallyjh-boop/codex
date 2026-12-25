@@ -1,0 +1,139 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestSongsThatDoNotPlay(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("no ffmpeg")
+	}
+	root := t.TempDir()
+	at := func(name string) string { return filepath.Join(root, name) }
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=440:d=20", "-ar", "96000", "-sample_fmt", "s32", at("good.flac")).CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	good, _ := os.ReadFile(at("good.flac"))
+	put := func(name string, raw []byte) {
+		if err := os.WriteFile(at(name), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-2 * time.Hour)
+		os.Chtimes(at(name), old, old)
+	}
+	put("half.flac", good[:len(good)/2])
+	put("lies.mp3", good)
+	put("empty.mp3", nil)
+	put("shop.ncm", []byte("CTENFDAM and more than that"))
+	put("junk.flac", make([]byte, 5000))
+
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		status := "ok"
+		if r.URL.Query().Get("p") != "right" || id == "hidden" {
+			status = "failed"
+		}
+		json.NewEncoder(w).Encode(map[string]any{"subsonic-response": map[string]any{"status": status, "song": map[string]any{"id": id}}})
+	}))
+	defer fake.Close()
+	nav := &navidrome{base: fake.URL, client: fake.Client(), known: map[string]time.Time{}, fixed: []folder{{Name: "Music", Host: "/share/Music", Path: root, Fixed: true}}}
+	songs := []rawSong{
+		{ID: "half", Title: "歌", Artist: "人", Path: "half.flac", Duration: 20},
+		{ID: "live", Title: "歌", Artist: "人", Path: "good.flac", Duration: 60},
+		{ID: "good", Title: "歌", Artist: "人", Path: "good.flac", Duration: 20},
+		{ID: "lies", Title: "谎", Artist: "人", Path: "lies.mp3"},
+		{ID: "empty", Title: "空", Artist: "人", Path: "empty.mp3"},
+		{ID: "hidden", Title: "别人的", Artist: "人", Path: "good.flac"},
+	}
+	for i := range songs {
+		songs[i].LibraryPath = root
+	}
+	s := &server{nav: nav, tracks: &tracks{}, catalog: &catalog{raw: songs}, copies: &copies{}, updates: &updater{},
+		failed: failures{file: at("failed.json"), wake: make(chan struct{}, 1)}}
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		s.rest(w, httptest.NewRequest("GET", "/rest/"+path+"&u=me&f=json", nil))
+		return w
+	}
+	get("qnapFailed?id=half&p=wrong")
+	get("qnapFailed?id=hidden&p=right")
+	if len(s.failed.all()) != 0 {
+		t.Fatal("anybody can report anything")
+	}
+	get("qnapFailed?id=half&p=right&device=iPhone&said=4")
+	get("qnapFailed?id=half&p=right&device=iPhone&said=4")
+	get("qnapFailed?id=good&p=right")
+	ctx := context.Background()
+	for _, one := range s.failed.all() {
+		s.check(ctx, one)
+	}
+	if !s.sweep(ctx, func() bool { return true }) {
+		t.Fatal("sweep")
+	}
+	entries := func() map[string]failure {
+		got := map[string]failure{}
+		for _, one := range s.failed.all() {
+			got[filepath.Base(one.Path)] = one
+		}
+		return got
+	}
+	got := entries()
+	for name, want := range map[string]string{"half.flac": "cut", "good.flac": "fine", "empty.mp3": "empty", "shop.ncm": "locked", "junk.flac": "unreadable"} {
+		if got[name].Verdict != want {
+			t.Errorf("%s: %q, not %q", name, got[name].Verdict, want)
+		}
+	}
+	if one := got["half.flac"]; len(got) != 5 || one.Times != 2 || one.Instead != "good" || one.Device != "iPhone" {
+		t.Errorf("%+v", got)
+	}
+
+	// The broken one is played from the good file, in full depth and length.
+	raw := get("stream?id=half&format=lossless&whole=1&p=right")
+	put("out.flac", raw.Body.Bytes())
+	sound, err := listen(ctx, at("out.flac"))
+	seconds, _ := playFile(ctx, at("out.flac"))
+	if err != nil || raw.Header().Get("Content-Type") != "audio/flac" || sound.rate != 96000 || sound.bits != 24 || seconds < 19.9 {
+		t.Error(raw.Code, sound, seconds, err)
+	}
+	if w := get("stream?id=lies&format=mp3&p=right"); w.Header().Get("Content-Type") != "audio/mpeg" || w.Body.Len() < 1000 {
+		t.Error("a FLAC that is called mp3 is not converted")
+	}
+	if w := get("stream?id=hidden&format=lossless&p=right"); w.Code != http.StatusNotFound {
+		t.Error("songs of others can be heard:", w.Code)
+	}
+
+	// A new file takes it off the list.
+	put("half.flac", good)
+	os.Chtimes(at("half.flac"), time.Now(), time.Now())
+	os.Remove(at("shop.ncm"))
+	for _, one := range s.failed.all() {
+		s.check(ctx, one)
+	}
+	got = entries()
+	if _, still := got["half.flac"]; still || got["shop.ncm"].Path != "" || s.failed.instead("half") != "" {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestFlacKeepsWhatIsThere(t *testing.T) {
+	for _, one := range []struct {
+		from sound
+		want string
+	}{{sound{"ape", 44100, 16}, "s16"}, {sound{"alac", 192000, 24}, "s32"}, {sound{"dsd_lsbf_planar", 352800, 8}, "88200"}, {sound{"pcm_f32le", 384000, 32}, "192000"}} {
+		found := false
+		for _, arg := range flacFor(one.from) {
+			found = found || arg == one.want
+		}
+		if !found {
+			t.Error(one, flacFor(one.from))
+		}
+	}
+}

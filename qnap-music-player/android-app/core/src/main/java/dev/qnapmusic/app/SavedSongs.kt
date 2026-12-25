@@ -189,8 +189,8 @@ class SavedSongs(private val context: Context, private val network: Network, pri
         if (dir.usableSpace < SPARE_BYTES) throw IOException("disk is full")
         val query = mutableListOf("id" to song.id)
         if (song.needsTranscode(rate)) {
-            query += "format" to "mp3"
-            query += "maxBitRate" to (rate.takeIf { it > 0 } ?: 320).toString()
+            query += song.conversion(rate)
+            query += "whole" to "1" // with its length, to seek in it
         }
         val answer = network.get(account.path("stream", *query.toTypedArray()))
         val part = File(dir, Uri.encode(song.id) + ".part")

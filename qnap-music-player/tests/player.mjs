@@ -443,6 +443,16 @@ await Promise.all([
     await t.toast("已改好");
     check("可以改天数或关掉", t.server.requests.some((r) => r.do === "bin-days" && r.days === "0"));
 
+    // 放不出来的歌
+    await t.menu("failed");
+    await page.locator("#failed-list .setting").first().waitFor();
+    const lost = await t.text("#failed-list");
+    check("放不出来的歌写明原因、设备和处理办法", /只有 25%，已自动改放/.test(lost) && /iPhone跳过 2 次/.test(lost) && /加密的下载/.test(lost) && (await t.fits()), lost);
+    const issue = decodeURIComponent((await page.getAttribute("#failed-send", "href")).replace(/\+/g, " "));
+    check("发给开发者的内容不带歌名、文件名和地址", /1 首：flac \| cut/.test(issue) && !/半首|锁住|某人|Music\/|nas\.example/.test(issue), issue);
+    await page.locator('#failed-list [data-act="failed-forget"]').first().click();
+    await page.waitForFunction(() => document.querySelectorAll("#failed-list .setting").length === 1);
+
     // 自动改文件名
     await t.menu("names");
     await page.locator("#names-now").waitFor();
@@ -1216,7 +1226,14 @@ await Promise.all([
     await t.search("lossless", "1 首");
     await page.click("#play-list");
     await t.playing("Lossless Ape");
-    check("浏览器不支持的格式直接请求转码", streams("song-ape").every((r) => r.format === "mp3"));
+    const cards = await page.evaluate(async () => {
+      const { turns } = await import("./recommend.js");
+      const names = Array.from({ length: 12 }, (_, i) => `歌手${i}`);
+      const days = [0, 1, 2].map((day) => turns(names, 4, 30 + day, "me"));
+      return { all: new Set(days.flat()).size, same: turns([...names].reverse(), 4, 30, "me").join() === days[0].join(), few: turns(["甲"], 4, 7, "me").length };
+    });
+    check("推荐页的歌手每天换，轮完一遍才重来", cards.all === 12 && cards.same && cards.few === 1, JSON.stringify(cards));
+    check("浏览器不支持的格式直接请求无损转换", streams("song-ape").every((r) => r.format === "lossless"));
     await page.locator("#seek").evaluate((el) => {
       el.value = "500";
       el.dispatchEvent(new Event("input"));
@@ -1243,7 +1260,7 @@ await Promise.all([
     await t.playing("Broken Original");
     check(
       "原文件解码失败时改用转码",
-      !streams("song-broken")[0].format && streams("song-broken").some((r) => r.format === "mp3")
+      !streams("song-broken")[0].format && streams("song-broken")[1].format === "lossless"
     );
     await t.search("dead", "1 首");
     await t.pick(0);
@@ -1255,6 +1272,8 @@ await Promise.all([
     await page.click("#play-list");
     await t.playing("Sunrise");
     check("坏文件提示并跳到下一首", (await t.text("#toast")).includes("Dead File"));
+    check("先试原文件，再试无损转换，最后试 mp3", streams("song-dead").map((r) => r.format || "raw").join() === "raw,lossless,mp3", streams("song-dead").map((r) => r.format));
+    check("放不出来的歌告诉 NAS", t.server.requests.some((r) => r.method === "qnapFailed" && r.id === "song-dead" && r.device));
   }),
 
   group("手机", 4179, { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }, async (t) => {
@@ -1331,8 +1350,8 @@ await Promise.all([
     await page.locator("#save-selection").tap();
     await toast("已缓存 2 首。1 首没有成功。");
     check(
-      "浏览器放不了的格式缓存成 mp3",
-      server.streamRequests.filter((r) => r.id === "song-ape").every((r) => r.format === "mp3" && r.maxBitRate === "320")
+      "缓存音质是 320 时，放不了的格式缓存成 mp3",
+      server.streamRequests.filter((r) => r.id === "song-ape").every((r) => r.format === "mp3" && r.maxBitRate === "320" && !r.whole)
     );
     await t.search("night", "2 首");
     await t.all();
@@ -1455,7 +1474,7 @@ await Promise.all([
     await page.locator("#today").waitFor();
     check("登录后先看到今日推荐，并说明理由", (await t.text("#today p")).includes("歌手1"), await t.text("#today p"));
     const shelves = await page.locator("#shelves .title b").allTextContents();
-    check("有“你可能喜欢”等推荐", shelves.includes("你可能喜欢") && shelves.includes("歌手1"), shelves);
+    check("有“你可能喜欢”等推荐，和四位歌手", shelves.includes("你可能喜欢") && shelves.filter((name) => name.startsWith("歌手")).length === 4, shelves);
     await page.waitForTimeout(500);
     const shared = [...server.playlists.values()].find((list) => list.name === "今日推荐");
     check("今日推荐存到 NAS，各设备一致", shared?.ids.length >= 40 && /^qnap-music \d{4}-\d\d-\d\d$/.test(shared.comment), JSON.stringify(shared));

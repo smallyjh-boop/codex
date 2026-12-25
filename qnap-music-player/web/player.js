@@ -22,6 +22,8 @@ export function isLanHost(hostname) {
   );
 }
 
+const SAFARI = /AppleWebKit\//.test(navigator.userAgent) && !/Chrome\/|Chromium\//.test(navigator.userAgent);
+
 export class Player extends EventTarget {
   constructor(audio) {
     super();
@@ -305,16 +307,24 @@ export class Player extends EventTarget {
     this.ahead = null;
   }
 
+  // How the server should convert: FLAC loses nothing and is for original quality.
+  // Safari does not play FLAC that is still being made.
+  conversion(cap, plain = false) {
+    const lossless = !plain && !cap && !SAFARI && this.audio.canPlayType("audio/flac") !== "";
+    return lossless ? { format: "lossless" } : { format: "mp3", maxBitRate: cap || 320 };
+  }
+
   source(timeOffset = 0) {
-    const options = this.transcoding ? { format: "mp3", maxBitRate: this.cap() || 320, timeOffset } : {};
+    const options = this.transcoding ? { ...this.conversion(this.cap(), this.plain), timeOffset } : {};
     return this.client.streamUrl(this.current.id, options);
   }
 
-  load({ autoplay = true, forceTranscode = false, fromNas = forceTranscode } = {}) {
+  load({ autoplay = true, forceTranscode = false, plain = false, fromNas = forceTranscode } = {}) {
     const song = this.current;
     if (!song) return;
     this.local = !fromNas && Boolean(this.saved?.has(song.id));
     this.transcoding = !this.local && (forceTranscode || this.needsTranscode(song));
+    this.plain = plain; // MP3, which everything plays
     this.offset = 0;
     this.reported = { started: false, counted: false };
     const link = this.local && this.saved.link(song.id);
@@ -361,6 +371,7 @@ export class Player extends EventTarget {
     if (isLocal(song.id)) return this.giveUp(song);
     if (this.local) return this.load({ fromNas: true });
     if (!this.transcoding) return this.load({ forceTranscode: true });
+    if (this.conversion(this.cap(), this.plain).format !== "mp3") return this.load({ forceTranscode: true, plain: true });
     if (this.saved?.size || this.queue.some((item) => isLocal(item.id))) return this.skipToSaved(song);
     this.giveUp(song);
   }
@@ -383,7 +394,8 @@ export class Player extends EventTarget {
   giveUp(song) {
     this.failures += 1;
     const skip = this.failures < 3 && this.index + 1 < this.queue.length;
-    this.emit("failed", { song, skip });
+    const { code, message } = this.audio.error || {};
+    this.emit("failed", { song, skip, said: `${code || ""} ${message || ""}`.trim() });
     if (skip) this.next();
     else this.emit("state");
   }

@@ -197,6 +197,35 @@ export function portrait(taste, now = new Date()) {
   return parts.filter(Boolean).join("；");
 }
 
+// Some of the names for this day. Everything has its turn before anything comes
+// again, so the page does not show the same few favourites every day.
+export function turns(names, count, day, seed) {
+  const rounds = Math.max(1, Math.floor(names.length / count));
+  const left = [...names].sort(); // the order of the ranking changes with every song heard
+  const random = seeded(`${seed}|${Math.floor(day / rounds)}`);
+  for (let i = left.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [left[i], left[j]] = [left[j], left[i]];
+  }
+  return left.slice((day % rounds) * count).slice(0, count);
+}
+
+export const dayNumber = (now) => Math.floor((now - new Date(now).getTimezoneOffset() * 60_000) / DAY);
+
+// Singers for the start page: those heard often, and as many whose songs would fit.
+function singers(taste, pool) {
+  const names = taste.topArtists(24);
+  const fits = new Map();
+  for (const song of pool) {
+    const [name] = song.artists;
+    if (!name || names.includes(name)) continue;
+    const one = fits.get(name) || { songs: 0, fit: 0 };
+    fits.set(name, { songs: one.songs + 1, fit: Math.max(one.fit, taste.fit(song)) });
+  }
+  const others = [...fits].filter(([, one]) => one.songs >= 5 && one.fit > 0).sort((a, b) => b[1].fit - a[1].fit || b[1].songs - a[1].songs);
+  return names.concat(others.slice(0, Math.max(8, 24 - names.length)).map(([name]) => name));
+}
+
 // The cards on the start page; empty ones are left out.
 export function shelves(taste, seed) {
   const random = seeded(`${seed}|shelves`);
@@ -232,16 +261,13 @@ export function shelves(taste, seed) {
     "often",
     "最近常听",
     "一个月里放得最多的",
-    pool
-      .filter((song) => song.plays && daysSince(song.played, now) < 30)
-      .sort((a, b) => b.plays - a.plays)
-      .slice(0, PER_LIST)
+    spread(draw(pool.filter((song) => song.plays && daysSince(song.played, now) < 30), (song) => song.plays, PER_LIST, random, 5))
   );
   add(
     "hour",
     "这个时段常听",
     `你在 ${hour} 点前后爱听的`,
-    pool.filter((song) => taste.hours.get(song.id)?.some(close)).slice(0, PER_LIST)
+    spread(draw(pool.filter((song) => taste.hours.get(song.id)?.some(close)), () => 1, PER_LIST, random, 5))
   );
   add("lossless", "无损专区", "原汁原味，每天换一批", spread(draw(pool.filter(lossless), (song) => 0.3 + taste.fit(song), PER_LIST, random)));
   const recent = pool.filter((song) => daysSince(song.created, now) < 60);
@@ -249,11 +275,20 @@ export function shelves(taste, seed) {
   if (recent.length < taste.songs.length * 0.5) {
     add("new", "新加的歌", "两个月内加进曲库的", spread(draw(recent, (song) => 0.2 + taste.fit(song), PER_LIST, random)));
   }
-  for (const name of taste.topArtists(4)) {
+  const day = dayNumber(now);
+  const [who] = seed.split("|").slice(-1);
+  const best = (kind, count) => [...taste.weights[kind]].filter(([key, w]) => w > 0 && key && key !== "未分类").sort((a, b) => b[1] - a[1]).slice(0, count).map(([key]) => key);
+  for (const name of turns(best("genre", 8), 1, day, who)) {
+    add(`genre:${name}`, `今天听${name}`, "你爱听的风格，每天换一种", spread(draw(pool.filter((song) => song.genres.includes(name)), (song) => 0.2 + taste.fit(song), PER_LIST, random)));
+  }
+  for (const years of turns(best("decade", 5), 1, day, who)) {
+    add(`decade:${years}`, `${years} 年代`, "每天换一个年代", spread(draw(pool.filter((song) => decade(song) === years), (song) => 0.2 + taste.fit(song), PER_LIST, random)));
+  }
+  for (const name of taste.signals ? turns(singers(taste, pool), 4, day, who) : []) {
     const own = pool.filter((song) => song.artists.includes(name));
     if (!own.length) continue;
     const songs = around(taste, own, PER_LIST, seeded(`${seed}|${name}`));
-    add(`artist:${name}`, name, "和相近的歌手", songs);
+    add(`artist:${name}`, name, "和相近的歌手，每天换几位", songs);
   }
   return list;
 }

@@ -322,6 +322,7 @@
         <button type="button" class="go" data-tab="ai" data-admin hidden><span>AI</span><small id="now-ai"></small><svg><use href="#i-on" /></svg></button>
         <button type="button" class="go" data-tab="clean" data-admin hidden><span>清理重复</span><small id="now-clean"></small><svg><use href="#i-on" /></svg></button>
         <button type="button" class="go" data-tab="names" data-admin hidden><span>自动改文件名</span><small id="now-names">歌手 - 歌名</small><svg><use href="#i-on" /></svg></button>
+        <button type="button" class="go" data-tab="failed" data-admin hidden><span>放不出来的歌</span><small id="now-failed"></small><svg><use href="#i-on" /></svg></button>
         <div class="setting"><span id="library-status"></span><button id="refresh" class="button" type="button">更新曲库</button></div>
         <h3 data-admin hidden>管理</h3>
         <button type="button" class="go" data-tab="people" data-admin hidden><span>家人账号</span><small id="now-people"></small><svg><use href="#i-on" /></svg></button>
@@ -520,6 +521,13 @@
             <p id="names-sum" class="hint"></p>
           </details>
         </section>
+      </section>
+      <section data-panel="failed" hidden>
+        <p class="hint">哪台设备放不出来、跳过了，都会记在这里。NAS 会从头到尾试放一遍找原因，每星期再把全部文件查一次。原文件不会动；曲库里有另一份好的就自动改放那份，换了好文件会自动从这里消失。</p>
+        <div class="setting"><span id="failed-state"></span><button id="failed-check" class="button" type="button">现在检查</button></div>
+        <div id="failed-list"></div>
+        <a id="failed-send" class="button" target="_blank" rel="noopener" hidden>把问题发给开发者</a>
+        <p class="hint">会打开 GitHub 页面，由你按提交。只有格式、原因和数量，不带歌名、文件名和账号；那个页面是公开的。</p>
       </section>
       <section data-panel="people" hidden>
         <div id="account-list"></div>

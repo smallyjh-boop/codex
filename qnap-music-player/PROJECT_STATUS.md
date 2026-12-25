@@ -290,6 +290,17 @@ sound. Not tested on the NAS.
 - People who share one account see each other's place; that is what "不用了" and the setting are for.
 - Tried with the real Navidrome between two browsers, the watch with a made-up NAS. Not tried on real devices.
 
+## 0.9.23
+
+`server/convert.go` sends what a device cannot decode as FLAC (`format=lossless`, with
+`whole=1` as a finished file for saving) when the quality is "original"; players fall
+back to MP3. Compared sample by sample with the originals: 11 files (APE, WavPack, TTA,
+ALAC, AIFF, WAV, W64, CAF, MKA; up to 24/192) came out identical. Chromium played all
+intact samples of about 60 kinds from the real server. Not playable: OptimFROG, files
+locked by shops (ncm, qmc, kgm, mflac, mgg, kwm), SACD images, and one tiny DST sample.
+`server/failed.go` keeps the songs that players skipped, decodes them to find out why,
+and plays another good copy. iPhone and real phones were not tried.
+
 ## 0.9.22
 
 - `server/loud.go` (`qnapLoudness`): measures songs with ffmpeg's ebur128 when a player asks, one at a time, at most the first ten minutes; kept in `qnap/loud.json`
