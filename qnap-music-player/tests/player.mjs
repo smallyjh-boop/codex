@@ -1474,7 +1474,7 @@ await Promise.all([
     await page.locator("#today").waitFor();
     check("登录后先看到今日推荐，并说明理由", (await t.text("#today p")).includes("歌手1"), await t.text("#today p"));
     const shelves = await page.locator("#shelves .title b").allTextContents();
-    check("有“你可能喜欢”等推荐", shelves.includes("你可能喜欢") && shelves.includes("歌手1"), shelves);
+    check("有“你可能喜欢”等推荐，和四位歌手", shelves.includes("你可能喜欢") && shelves.filter((name) => name.startsWith("歌手")).length === 4, shelves);
     await page.waitForTimeout(500);
     const shared = [...server.playlists.values()].find((list) => list.name === "今日推荐");
     check("今日推荐存到 NAS，各设备一致", shared?.ids.length >= 40 && /^qnap-music \d{4}-\d\d-\d\d$/.test(shared.comment), JSON.stringify(shared));
