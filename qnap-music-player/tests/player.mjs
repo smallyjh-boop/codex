@@ -707,7 +707,7 @@ await Promise.all([
     check("各种写法的歌名清单都能配上", !wrong.length, wrong);
   }),
 
-  group("单曲菜单、队列、定时", 4193, { mock: { extraSongs: 0, seconds: 8 }, viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }, async (t) => {
+  group("单曲菜单、队列、定时", 4193, { mock: { extraSongs: 0, seconds: 60 }, viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true }, async (t) => {
     const { page } = t;
     await t.login();
     await page.locator("#song-list .row").first().waitFor();
@@ -736,7 +736,11 @@ await Promise.all([
     // Drag the first song below the third.
     const drag = async (from, to) => {
       const grip = async (i) => {
-        const box = await page.locator("#queue-list .grip").nth(i).boundingBox();
+        // Rows are drawn anew at times, and one just replaced has no place.
+        const box = await page.waitForFunction((n) => {
+          const { x, y, width, height } = document.querySelectorAll("#queue-list .grip")[n].getBoundingClientRect();
+          return width && { x, y, width, height };
+        }, i).then((found) => found.jsonValue());
         return [box.x + box.width / 2, box.y + box.height / 2];
       };
       const [a, b] = [await grip(from), await grip(to)];
