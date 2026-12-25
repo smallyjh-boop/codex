@@ -726,6 +726,7 @@ await Promise.all([
     await t.toast("接下来播放");
     await page.locator("#player:not(.full) #player-star").tap();
     check("小播放条上的爱心收藏当前歌曲", (await page.getAttribute("#player-star", "aria-pressed")) === "true" && (await t.row("Lights").locator(".star").getAttribute("aria-pressed")) === "true" && (await t.fits()));
+    check("五个按钮都在，歌名还看得见", (await page.locator("#player:not(.full) #open-queue").isVisible()) && (await page.locator("#player-title").evaluate((title) => title.parentElement.clientWidth >= 70)), await page.locator("#player-title").evaluate((title) => title.parentElement.clientWidth));
     await page.locator("#player-star").tap();
     check("再点一下取消收藏", (await page.getAttribute("#player-star", "aria-pressed")) === "false");
     await page.locator("#player-title").tap();
@@ -1170,7 +1171,7 @@ await Promise.all([
     check("播放条无横向滚动", await t.fits());
     await page.locator("#player:not(.full) #previous").tap();
     await t.playing("Sunrise");
-    check("手机底部播放条能点上一首", (await t.fits()) && (await page.locator("#player-title").evaluate((title) => title.clientWidth >= 100)));
+    check("手机底部播放条能点上一首", (await t.fits()) && (await page.locator("#player-title").evaluate((title) => title.clientWidth >= 70)));
     await page.waitForFunction(() => navigator.serviceWorker.controller);
     await t.context.setOffline(true);
     await page.reload({ waitUntil: "domcontentloaded" });

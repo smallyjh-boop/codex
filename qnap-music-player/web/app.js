@@ -1336,7 +1336,9 @@ function showSongs(nas = state.nas) {
 let tidying;
 
 // Files renamed on the NAS may have a new id; what this device has saved goes along.
+let savedOpen = null;
 async function followRenamed(client) {
+  await savedOpen; // too early, no song would seem to be saved here
   const gone = [...saved.sizes.keys()].filter((id) => !library.byId.has(id));
   for (let i = 0; i < gone.length; i += 200) {
     const now = await client.movedSongs(gone.slice(i, i + 200));
@@ -1514,7 +1516,8 @@ function enter(client) {
   playlists.open(client).then(loadLibrary);
   if (phoneApp) player.resume({ autoplay: localStorage.getItem(AUTOPLAY_KEY) !== "off" });
   // Known first, so a restored song plays from this device.
-  Promise.all([client.alone || saved.open(client), local.open()]).then(() => phoneApp || client !== state.client || restoreQueue());
+  savedOpen = client.alone || saved.open(client);
+  Promise.all([savedOpen, local.open()]).then(() => phoneApp || client !== state.client || restoreQueue());
 }
 
 function showLogin(message = "") {

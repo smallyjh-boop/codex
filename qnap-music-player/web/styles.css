@@ -484,10 +484,10 @@ dialog form { display: grid; margin-top: 18px; }
   .player:not(.full) #shuffle, .player:not(.full) #repeat { display: none; } /* on the open player page */
   .controls { gap: 0; }
   .extras .count, #volume { display: none; } /* phones use the volume keys */
-  .player:not(.full) .extras { display: none; } /* the queue is on the open player page */
-  .player:not(.full) { padding-right: 10px; }
   .player:not(.full) .now > div { flex: 1; }
-  .player:not(.full) #player-star { flex: none; width: 40px; height: 44px; }
+  .player:not(.full) #player-star { flex: none; width: 34px; height: 44px; }
+  .player:not(.full) { gap: 0; padding-right: 4px; }
+  .player:not(.full) .now { gap: 8px; }
   .queue { top: 0; bottom: 0; z-index: 7; padding-bottom: env(safe-area-inset-bottom); width: 100%; border: 0; }
   .queue .scroll { --row: 56px; }
   .controls .icon:not(.play), .extras .icon { width: 36px; height: 44px; }
