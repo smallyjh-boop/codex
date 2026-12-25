@@ -74,6 +74,14 @@ class Engine(
     private var level = 1f
     private var moving: Runnable? = null
 
+    var stereo: Boolean
+        get() = account.stereo
+        set(on) {
+            prefs.edit().putBoolean("stereo", on).apply()
+            account.stereo = on
+            prepareNext() // from the next song on
+        }
+
     var evenly: Boolean
         get() = prefs.getBoolean("even", true)
         set(value) {
@@ -206,6 +214,7 @@ class Engine(
         }
 
     init {
+        account.stereo = prefs.getBoolean("stereo", false)
         exo.addListener(this)
         network.listeners.add { main.post(::networkChanged) }
         worker.execute(::restore)
@@ -301,7 +310,8 @@ class Engine(
         setQueue(emptyList(), -1, serial)
         val sound = prefs.getString("equalizer", "")
         val same = evenly
-        prefs.edit().clear().putString("equalizer", sound).putBoolean("even", same).apply() // the sound belongs to the phone
+        val two = stereo
+        prefs.edit().clear().putString("equalizer", sound).putBoolean("even", same).putBoolean("stereo", two).apply() // the sound belongs to the phone
     }
 
     // --- loading
@@ -313,6 +323,7 @@ class Engine(
 
     private fun item(song: Song, file: Uri?, transcode: Boolean, startSeconds: Int = 0, plain: Boolean = false): MediaItem {
         val query = mutableListOf("id" to song.id)
+        if (account.stereo) query += "stereo" to "1"
         if (transcode) {
             query += song.conversion(cap(), plain)
             query += "timeOffset" to startSeconds.toString()

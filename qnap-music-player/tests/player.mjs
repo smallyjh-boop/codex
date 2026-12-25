@@ -1111,6 +1111,7 @@ await Promise.all([
     check("批量收藏并按收藏筛选", t.server.starred.size === 2);
     await t.row("Road").locator('[data-act="star"]').click();
     await t.count("1 首");
+    for (let i = 0; i < 30 && t.server.starred.has("song-2"); i += 1) await page.waitForTimeout(100); // shown before the NAS knows
     check("取消单首收藏", !t.server.starred.has("song-2"));
     await page.click("#show-all");
     await t.count("3,007 首");
@@ -1255,9 +1256,16 @@ await Promise.all([
       await t.text("#time")
     );
 
+    check("平时不要求双声道", server.streamRequests.every((r) => !r.stereo));
+    await t.menu("play");
+    await page.check("#stereo");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    server.streamRequests.length = 0;
     await t.search("broken", "1 首");
     await page.click("#play-list");
     await t.playing("Broken Original");
+    check("打开开关后，向 NAS 要双声道", server.streamRequests.length > 0 && server.streamRequests.every((r) => r.stereo === "1"));
     check(
       "原文件解码失败时改用转码",
       !streams("song-broken")[0].format && streams("song-broken")[1].format === "lossless"

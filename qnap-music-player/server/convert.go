@@ -21,39 +21,60 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 const twoChannels = "aformat=channel_layouts=stereo"
 
+// surround is what FLAC can hold; devices with two loudspeakers mix it themselves.
+func surround(from sound) string {
+	if from.channels <= 2 {
+		return twoChannels
+	}
+	layout := from.layout
+	if !slices.Contains([]string{"3.0", "quad", "5.0", "5.0(side)", "5.1", "5.1(side)", "6.1", "7.1"}, layout) {
+		layout = map[int]string{3: "3.0", 4: "quad", 5: "5.0", 6: "5.1", 7: "6.1"}[from.channels]
+		if layout == "" {
+			layout = "7.1"
+		}
+	}
+	return "aformat=channel_layouts=" + layout
+}
+
 type sound struct {
 	codec string
 	rate  int
 	bits  int
+
+	channels int
+	layout   string
 }
 
 func listen(ctx context.Context, path string) (sound, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	raw, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "a:0",
-		"-show_entries", "stream=codec_name,sample_rate,bits_per_raw_sample,bits_per_sample,sample_fmt", "-of", "json", "file:"+path).Output()
+		"-show_entries", "stream=codec_name,sample_rate,channels,channel_layout,bits_per_raw_sample,bits_per_sample,sample_fmt", "-of", "json", "file:"+path).Output()
 	if err != nil {
 		return sound{}, err
 	}
 	var answer struct {
 		Streams []struct {
-			Codec  string `json:"codec_name"`
-			Rate   string `json:"sample_rate"`
-			Raw    string `json:"bits_per_raw_sample"`
-			Bits   int    `json:"bits_per_sample"`
-			Format string `json:"sample_fmt"`
+			Codec    string `json:"codec_name"`
+			Rate     string `json:"sample_rate"`
+			Raw      string `json:"bits_per_raw_sample"`
+			Bits     int    `json:"bits_per_sample"`
+			Format   string `json:"sample_fmt"`
+			Channels int    `json:"channels"`
+			Layout   string `json:"channel_layout"`
 		}
 	}
 	if err := json.Unmarshal(raw, &answer); err != nil || len(answer.Streams) == 0 {
 		return sound{}, errors.New("no sound in it")
 	}
 	one := answer.Streams[0]
-	got := sound{codec: one.Codec, bits: one.Bits}
+	got := sound{codec: one.Codec, bits: one.Bits, channels: one.Channels, layout: one.Layout}
 	got.rate, _ = strconv.Atoi(one.Rate)
 	if bits, _ := strconv.Atoi(one.Raw); bits > 0 {
 		got.bits = bits
@@ -76,10 +97,12 @@ func flacFor(from sound) []string {
 		rate = 192_000
 	}
 	args := []string{"-c:a", "flac", "-compression_level", "2"}
+	filter := "aresample," // a later -af takes the place of an earlier one
 	if rate > 0 && rate != from.rate {
 		// The usual filter lets some of the noise above hearing through, of which DSD has a lot.
-		args = append(args, "-af", "aresample="+strconv.Itoa(rate)+":filter_size=128:cutoff=0.95,"+twoChannels)
+		filter = "aresample=" + strconv.Itoa(rate) + ":filter_size=128:cutoff=0.95,"
 	}
+	args = append(args, "-af", filter+surround(from))
 	if dsd || from.bits > 16 {
 		return append(args, "-sample_fmt", "s32", "-bits_per_raw_sample", "24", "-f", "flac")
 	}
@@ -97,7 +120,7 @@ func convert(w http.ResponseWriter, r *http.Request, piece cut) {
 	if piece.end > 0 {
 		args = append(args, "-t", strconv.FormatFloat(math.Max(0.1, piece.end-start), 'f', 3, 64))
 	}
-	args = append(args, "-i", "file:"+piece.audio, "-map", "0:a:0", "-map_metadata", "-1", "-af", "aresample,"+twoChannels) // a later -af takes its place
+	args = append(args, "-i", "file:"+piece.audio, "-map", "0:a:0", "-map_metadata", "-1", "-af", "aresample,"+twoChannels)
 	kind := "audio/mpeg"
 	if r.Form.Get("format") == "lossless" {
 		from, err := listen(r.Context(), piece.audio)
@@ -107,6 +130,9 @@ func convert(w http.ResponseWriter, r *http.Request, piece cut) {
 			return
 		}
 		kind = "audio/flac"
+		if r.Form.Get("stereo") == "1" {
+			from.channels = 2
+		}
 		args = append(args, flacFor(from)...)
 	} else {
 		rate, _ := strconv.Atoi(r.Form.Get("maxBitRate"))
@@ -186,6 +212,74 @@ func lastLine(text string) string {
 	return short(lines[len(lines)-1], 200)
 }
 
+// mixdown keeps the last surround songs that were made into two channels: a
+// player asks for the same file again and again, piece by piece.
+type mixdown struct {
+	mu    sync.Mutex
+	files []mixedFile
+}
+
+type mixedFile struct{ of, path string }
+
+const (
+	mixedKept = 3
+	mixedWait = 15 * time.Second // players wait 20; a longer one is streamed instead
+)
+
+func (m *mixdown) get(ctx context.Context, audio string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	of := audio + " " + stampOf(audio)
+	if at := slices.IndexFunc(m.files, func(one mixedFile) bool { return one.of == of }); at >= 0 {
+		return m.files[at].path, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, mixedWait)
+	defer cancel()
+	from, err := listen(ctx, audio)
+	if err != nil {
+		return "", err
+	}
+	from.channels = 2
+	file, err := os.CreateTemp("", "qnap-two-*.flac")
+	if err != nil {
+		return "", err
+	}
+	file.Close()
+	args := append([]string{"-v", "error", "-nostdin", "-i", "file:" + audio, "-map", "0:a:0", "-map_metadata", "-1"}, flacFor(from)...)
+	if err := exec.CommandContext(ctx, "ffmpeg", append(args, "-y", file.Name())...).Run(); err != nil {
+		os.Remove(file.Name())
+		return "", err
+	}
+	m.files = append(m.files, mixedFile{of, file.Name()})
+	if len(m.files) > mixedKept {
+		os.Remove(m.files[0].path)
+		m.files = m.files[1:]
+	}
+	return file.Name(), nil
+}
+
+// inStereo answers for a surround song that is asked for as it is.
+func (s *server) inStereo(w http.ResponseWriter, r *http.Request, query url.Values, id string) bool {
+	song, ok := s.fileOf(query, id)
+	if !ok || song.Channels <= 2 {
+		return false
+	}
+	path, err := s.mixed.get(r.Context(), song.full())
+	var file *os.File
+	if err == nil {
+		file, err = os.Open(path)
+	}
+	if err != nil {
+		w.WriteHeader(http.StatusUnsupportedMediaType) // the player asks for a stream then
+		return true
+	}
+	defer file.Close()
+	w.Header().Set("Content-Type", "audio/flac")
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeContent(w, r, "", time.Time{}, file)
+	return true
+}
+
 // reallyIs looks at the first bytes: downloads often carry the wrong ending.
 func reallyIs(path string) string {
 	file, err := os.Open(path)
@@ -245,7 +339,7 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if format != "lossless" && format != "mp3" {
-		return false
+		return r.Form.Get("stereo") == "1" && (format == "" || format == "raw") && s.inStereo(w, r, query, id)
 	}
 	song, ok := s.fileOf(query, id)
 	if !ok {

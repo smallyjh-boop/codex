@@ -182,7 +182,7 @@ export class SavedInBrowser extends Saved {
 
   async fetchSong(song, run) {
     const convert = this.player.needsTranscode(song, this.rate);
-    const url = this.client.streamUrl(song.id, convert ? { ...this.player.conversion(this.rate), whole: true } : {});
+    const url = this.client.streamUrl(song.id, convert ? { ...this.player.conversion(this.rate), whole: true, stereo: this.player.stereo } : { stereo: this.player.stereo });
     const response = await fetch(url, { credentials: "omit" });
     // Subsonic reports errors as JSON with status 200.
     if (!response.ok || /json|xml/.test(response.headers.get("Content-Type") || "")) {

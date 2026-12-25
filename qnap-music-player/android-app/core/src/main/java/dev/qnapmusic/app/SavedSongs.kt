@@ -188,6 +188,7 @@ class SavedSongs(private val context: Context, private val network: Network, pri
     private fun download(song: Song, current: Int): Long {
         if (dir.usableSpace < SPARE_BYTES) throw IOException("disk is full")
         val query = mutableListOf("id" to song.id)
+        if (account.stereo) query += "stereo" to "1"
         if (song.needsTranscode(rate)) {
             query += song.conversion(rate)
             query += "whole" to "1" // with its length, to seek in it

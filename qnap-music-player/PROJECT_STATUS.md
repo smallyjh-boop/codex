@@ -290,6 +290,11 @@ sound. Not tested on the NAS.
 - People who share one account see each other's place; that is what "不用了" and the setting are for.
 - Tried with the real Navidrome between two browsers, the watch with a made-up NAS. Not tried on real devices.
 
+## 0.9.25
+
+Lossless conversion keeps up to 8 channels; 5.1 WavPack, 5.1(side) DTS and 7.1 WAV with
+different noise in each channel came out identical. Not tried on a real 5.1 system.
+
 ## 0.9.24
 
 72 lossless files of white noise (9 containers, 16 and 24 bit, 44.1 to 192 kHz) came out

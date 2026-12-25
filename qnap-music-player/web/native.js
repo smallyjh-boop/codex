@@ -32,6 +32,7 @@ const app = (host) => ({
   allowUpgrade: () => host.allowUpgrade(),
   upgradeReport: () => host.upgradeReport?.() || "",
   setEqualizer: (gains) => host.setEqualizer?.(JSON.stringify(gains)),
+  setStereo: host.setStereo && ((on) => host.setStereo(on)),
   setEven: host.setEven && ((on) => host.setEven(on))
 });
 

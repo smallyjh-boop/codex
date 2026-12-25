@@ -32,6 +32,7 @@ type server struct {
 	places    places
 	loudness  loudness
 	failed    failures
+	mixed     mixdown
 	artwork   artwork
 	web       http.Handler
 	stop      func()

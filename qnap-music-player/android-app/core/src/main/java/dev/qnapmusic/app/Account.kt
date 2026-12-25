@@ -7,6 +7,9 @@ import android.net.Uri
 class Account(context: Context) {
     private val prefs = context.getSharedPreferences("auth", Context.MODE_PRIVATE)
 
+    /** Surround sound comes as two channels, see server/convert.go. */
+    @Volatile var stereo = false
+
     val signedIn: Boolean get() = !prefs.getString("t", "").isNullOrEmpty()
     val user: String get() = prefs.getString("u", "").orEmpty()
     val token: String get() = prefs.getString("t", "").orEmpty()
