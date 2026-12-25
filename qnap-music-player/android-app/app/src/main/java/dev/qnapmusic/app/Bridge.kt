@@ -178,6 +178,9 @@ class Bridge(private val activity: MainActivity, private val app: MusicApp) {
 
     /** Every song as loud as the others. */
     @JavascriptInterface
+    fun setStereo(on: Boolean) = onMain { if (engine.stereo != on) engine.stereo = on }
+
+    @JavascriptInterface
     fun setEven(on: Boolean) = onMain { if (engine.evenly != on) engine.evenly = on }
 
     /** Ten gains in dB, or [] for off. */

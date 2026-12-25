@@ -29,6 +29,7 @@ type rawSong struct {
 	Year        int     `json:"year"`
 	Duration    float64 `json:"duration"`
 	BitRate     int     `json:"bitRate"`
+	Channels    int     `json:"channels"`
 	Size        int64   `json:"size"`
 	Missing     bool    `json:"missing"` // the file is gone; Navidrome remembers it
 	off         bool    // its folder is switched off

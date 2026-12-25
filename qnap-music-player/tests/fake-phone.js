@@ -23,6 +23,7 @@
     return result;
   };
   window.QnapNative = {
+    setStereo: command("setStereo", () => {}),
     setEven: command("setEven", () => {}),
     deviceId: () => "fake-phone",
     network: () => JSON.stringify(net),

@@ -30,6 +30,7 @@ export class Player extends EventTarget {
     this.audio = audio;
     this.client = null;
     this.quality = "auto";
+    this.stereo = false; // surround sound as two channels
     this.repeat = "off";
     this.shuffle = false;
     this.saved = null; // songs on this device, see saved.js
@@ -292,7 +293,7 @@ export class Player extends EventTarget {
     if (next.bitRate < 500 || bytes > 200e6 || this.needsTranscode(next) || this.here(next.id)) return;
     const ahead = (this.ahead = { id: next.id, stop: new AbortController(), link: "" });
     try {
-      const response = await fetch(this.client.streamUrl(next.id, {}), { signal: ahead.stop.signal });
+      const response = await fetch(this.client.streamUrl(next.id, { stereo: this.stereo }), { signal: ahead.stop.signal });
       if (!response.ok) return;
       const file = await response.blob();
       if (this.ahead === ahead) ahead.link = URL.createObjectURL(file);
@@ -316,7 +317,7 @@ export class Player extends EventTarget {
 
   source(timeOffset = 0) {
     const options = this.transcoding ? { ...this.conversion(this.cap(), this.plain), timeOffset } : {};
-    return this.client.streamUrl(this.current.id, options);
+    return this.client.streamUrl(this.current.id, { ...options, stereo: this.stereo });
   }
 
   load({ autoplay = true, forceTranscode = false, plain = false, fromNas = forceTranscode } = {}) {

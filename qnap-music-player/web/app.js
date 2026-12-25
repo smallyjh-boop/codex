@@ -18,6 +18,7 @@ import { FOLLOW_KEY, Places } from "./place.js";
 
 const $ = (id) => document.getElementById(id);
 const SESSION_KEY = "qmp.session";
+const STEREO_KEY = "qmp.stereo";
 const QUALITY_KEY = "qmp.quality";
 const VOLUME_KEY = "qmp.volume";
 const AUTOPLAY_KEY = "qmp.autoplay";
@@ -2122,6 +2123,22 @@ function bindEven() {
   if (phoneApp) tell($("even").checked);
 }
 
+// Surround sound as two channels: the NAS mixes it.
+function bindStereo() {
+  const tell = (on) => {
+    player.stereo = on;
+    phoneApp?.setStereo?.(on);
+  };
+  $("stereo").checked = localStorage.getItem(STEREO_KEY) === "on";
+  $("stereo-setting").hidden = Boolean(phoneApp) && !phoneApp.setStereo; // an app from before 0.9.25
+  $("stereo").addEventListener("change", () => {
+    localStorage.setItem(STEREO_KEY, $("stereo").checked ? "on" : "off");
+    player.dropAhead?.();
+    tell($("stereo").checked);
+  });
+  tell($("stereo").checked);
+}
+
 function bindEqualizer() {
   let now = readEqualizer();
   const signed = (gain) => (gain > 0 ? `+${gain}` : String(gain));
@@ -2396,6 +2413,7 @@ bindLocal();
 bindInstalled();
 bindFollow();
 bindEven();
+bindStereo();
 bindKeys();
 $("offline-retry").addEventListener("click", () => loadLibrary());
 

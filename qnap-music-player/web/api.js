@@ -374,12 +374,13 @@ export class SubsonicClient {
     return this.request("startScan");
   }
 
-  streamUrl(songId, { format, maxBitRate, timeOffset, whole } = {}) {
+  streamUrl(songId, { format, maxBitRate, timeOffset, whole, stereo } = {}) {
     return this.endpoint("stream", {
       id: songId,
       format,
       maxBitRate,
       timeOffset: timeOffset || undefined,
+      stereo: stereo ? 1 : undefined,
       whole: whole && format === "lossless" ? 1 : undefined
     }).toString();
   }

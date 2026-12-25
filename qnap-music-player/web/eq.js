@@ -57,6 +57,8 @@ export class WebEqualizer {
       if (!Context) return false;
       const context = new Context({ latencyHint: "playback" });
       const volume = context.createGain();
+      const { destination } = context;
+      destination.channelCount = Math.max(2, Math.min(8, destination.maxChannelCount)); // surround sound stays that
       const filters = BANDS.map((frequency) => {
         const filter = context.createBiquadFilter();
         filter.type = "peaking";
@@ -64,7 +66,7 @@ export class WebEqualizer {
         filter.Q.value = WIDTH;
         return filter;
       });
-      [context.createMediaElementSource(this.audio), volume, ...filters, context.destination].reduce((from, to) => (from.connect(to), to));
+      [context.createMediaElementSource(this.audio), volume, ...filters, destination].reduce((from, to) => (from.connect(to), to));
       this.chain = { context, volume, filters };
       this.audio.addEventListener("play", () => context.resume());
     }

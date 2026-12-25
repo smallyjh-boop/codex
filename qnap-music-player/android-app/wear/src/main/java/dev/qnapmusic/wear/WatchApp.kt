@@ -28,6 +28,7 @@ class WatchApp : MusicApp("watch") {
         super.onCreate()
         phone = Phone(this)
         engine.setQuality(rate.toString())
+        account.stereo = true // nobody listens to 5.1 on a watch
         saved.listeners.add(WifiForSaving(this))
         UpgradeJob.plan(this)
     }
