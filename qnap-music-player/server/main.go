@@ -30,6 +30,7 @@ type server struct {
 	identity  *identity
 	snapshots snapshots
 	places    places
+	loudness  loudness
 	artwork   artwork
 	web       http.Handler
 	stop      func()
@@ -74,7 +75,8 @@ func main() {
 		log.Fatal(err)
 	}
 	s := &server{nav: nav, web: web, identity: &identity{file: filepath.Join(data, "qnap", "who.key")}, tracks: newTracks(data, nav), catalog: newCatalog(data, nav),
-		places: places{file: filepath.Join(data, "qnap", "places.json")}}
+		places:   places{file: filepath.Join(data, "qnap", "places.json")},
+		loudness: loudness{file: filepath.Join(data, "qnap", "loud.json"), measure: measureLoudness}}
 	s.online = newOnline(data, nav, s.catalog)
 	s.ai = newAI(data, s.catalog, s.online)
 	s.updates = updates
@@ -257,6 +259,9 @@ func (s *server) rest(w http.ResponseWriter, r *http.Request) {
 		return
 	case "qnapSongs":
 		s.songs(w, r)
+		return
+	case "qnapLoudness":
+		s.loudnessOf(w, r)
 		return
 	case "qnapPlace":
 		s.place(w, r)

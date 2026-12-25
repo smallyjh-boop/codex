@@ -16,6 +16,8 @@ open class MusicApp(private val kind: String = "android") : Application() {
         private set
     lateinit var places: Places
         private set
+    lateinit var loudness: Loudness
+        private set
     lateinit var engine: Engine
         private set
     lateinit var installer: Installer
@@ -34,7 +36,15 @@ open class MusicApp(private val kind: String = "android") : Application() {
         saved = SavedSongs(this, network, account)
         local = LocalMusic(this)
         places = Places(this, network, account, watch = kind == "watch")
-        engine = Engine(this, network, account, saved, crashes, places)
+        loudness = Loudness(this, network, account)
+        engine = Engine(this, network, account, saved, crashes, places, loudness)
+        saved.listeners.add(object : SavedSongs.Listener {
+            override fun onSaved(id: String?) {
+                if (id != null && engine.evenly) loudness.learnSaved(id)
+            }
+
+            override fun onFinished(result: SavedSongs.Result) {}
+        })
         installer = Installer(this, kind)
     }
 }

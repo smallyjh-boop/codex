@@ -356,6 +356,13 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
           }
         });
       }
+      if (method === "qnapLoudness" && !server.old) {
+        const ids = url.searchParams.get("ids").split(",");
+        server.measured.push(ids);
+        await new Promise((resolve) => setTimeout(resolve, server.measuring || 0));
+        const levels = { "song-1": -8, "song-2": -22, "song-3": -10 };
+        return subsonic(res, { qnapLoudness: { levels: Object.fromEntries(ids.filter((id) => levels[id]).map((id) => [id, levels[id]])) } });
+      }
       if (method === "qnapPlace" && !server.old) {
         if (url.searchParams.has("index")) {
           server.places.push(Object.fromEntries(url.searchParams));
@@ -438,6 +445,7 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
   });
   server.streamRequests = [];
   server.songsSent = [];
+  server.measured = []; // ids asked together
   server.places = []; // what devices told
   server.other = undefined; // what another device was playing
   server.songs = songs;

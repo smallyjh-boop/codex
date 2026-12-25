@@ -473,6 +473,10 @@ class WatchActivity : ComponentActivity(), SavedSongs.Listener {
                 app.rate = when (app.rate) { 128 -> 192; 192 -> 320; else -> 128 }
                 refresh()
             },
+            Row("每首歌一样响：${if (app.engine.evenly) "开" else "关"}", "点一下切换", R.drawable.ic_volume, R.color.teal) {
+                app.engine.evenly = !app.engine.evenly
+                refresh()
+            },
             Row("删除手表里的歌", "${app.saved.count} 首 · ${app.saved.bytes / 1_000_000} MB", R.drawable.ic_delete, R.color.pink) {
                 confirm("删除手表里的 ${app.saved.count} 首歌？\nNAS 上的还在。") { app.saved.clear() }
             },

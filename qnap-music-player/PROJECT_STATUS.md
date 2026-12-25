@@ -289,3 +289,11 @@ sound. Not tested on the NAS.
 - Only the device used last is offered, and only if it is not the one that asks. The Android app tells it from `Engine.kt`, because its page sleeps.
 - People who share one account see each other's place; that is what "不用了" and the setting are for.
 - Tried with the real Navidrome between two browsers, the watch with a made-up NAS. Not tried on real devices.
+
+## 0.9.22
+
+- `server/loud.go` (`qnapLoudness`): measures songs with ffmpeg's ebur128 when a player asks, one at a time, at most the first ten minutes; kept in `qnap/loud.json`
+  with the size of the file. Tags with ReplayGain are not used.
+- `web/loudness.js`, `Loudness.kt`: target -16 LUFS, only down. A song not measured yet counts as -10; the volume then moves within a second.
+  It is not part of the song list, because that would send songs again (see 0.9.20).
+- On iPhones `audio.volume` does nothing, so there it works through the equalizer's Web Audio only. Not tried on real devices.
