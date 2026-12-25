@@ -290,6 +290,12 @@ sound. Not tested on the NAS.
 - People who share one account see each other's place; that is what "不用了" and the setting are for.
 - Tried with the real Navidrome between two browsers, the watch with a made-up NAS. Not tried on real devices.
 
+## 0.9.24
+
+72 lossless files of white noise (9 containers, 16 and 24 bit, 44.1 to 192 kHz) came out
+identical. Resampling (DSD, above 192 kHz) uses a longer filter: tones above the new limit
+fell from -78 dB (DSD) and -32 dB (384 kHz) to the -90 dB the measurement can show.
+
 ## 0.9.23
 
 `server/convert.go` sends what a device cannot decode as FLAC (`format=lossless`, with
