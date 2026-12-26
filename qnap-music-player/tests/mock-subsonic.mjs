@@ -282,6 +282,11 @@ export function startMockSubsonic(port = 4174, { extraSongs = 0, folders = 1, ti
       }
       const method = url.pathname.split("/").pop().replace(/\.view$/, "");
       server.requests.push({ method, ...Object.fromEntries(url.searchParams) });
+      if (method === "qnapApp" && url.searchParams.get("kind") === "pc-update" && server.pcUpdate) {
+        if (!url.searchParams.get("get")) return subsonic(res, { qnapApp: server.pcUpdate.news });
+        res.writeHead(200);
+        return res.end(server.pcUpdate.raw);
+      }
       if (method === "ping") return subsonic(res, { type: "mock", serverVersion: "1.0" });
       if (method === "star" || method === "unstar") {
         for (const id of url.searchParams.getAll("id")) starred[method === "star" ? "add" : "delete"](id);

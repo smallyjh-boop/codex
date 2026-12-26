@@ -4,7 +4,11 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -37,7 +41,8 @@ const (
 	releaseMark = "qnap-music-v" // the tags of this program in the repository
 )
 
-var installers = map[string]string{"android": "qnap-music-android.apk", "watch": "qnap-music-watch.apk"}
+var installers = map[string]string{"android": "qnap-music-android.apk", "watch": "qnap-music-watch.apk",
+	"pc": "qnap-music-pc.zip", "pc-update": "qnap-music-pc-update.json.gz"}
 
 type release struct {
 	Version string            `json:"version"`
@@ -376,7 +381,7 @@ func (u *updater) summary(auto bool) map[string]any {
 	if !u.checked.IsZero() {
 		checked = u.checked.UTC().Format(time.RFC3339)
 	}
-	return map[string]any{"auto": auto, "next": next, "notes": u.latest.Notes, "checked": checked, "problem": u.problem, "bad": bad, "apps": len(u.latest.Files) > 0 && u.latest.Files[installers["android"]] != ""}
+	return map[string]any{"auto": auto, "next": next, "notes": u.latest.Notes, "checked": checked, "problem": u.problem, "bad": bad, "apps": u.latest.Files[installers["android"]] != "", "pc": u.latest.Files[installers["pc"]] != ""}
 }
 
 // --- installers for the phone, the watch and the e-reader
@@ -404,6 +409,16 @@ func (u *updater) installer(ctx context.Context, name string) (path, number stri
 	if _, err := os.Stat(path); err == nil {
 		return path, one.Version, nil
 	}
+	old, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "*-"+name))
+	if !strings.HasSuffix(name, ".apk") { // the program of the PC is too large for the memory of a NAS
+		if err := u.keepFile(ctx, one, name, path); err != nil {
+			return "", "", err
+		}
+		for _, file := range old {
+			os.Remove(file)
+		}
+		return path, one.Version, nil
+	}
 	raw, err := u.file(ctx, one, name)
 	if err != nil {
 		return "", "", err
@@ -418,7 +433,6 @@ func (u *updater) installer(ctx context.Context, name string) (path, number stri
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", "", err
 	}
-	old, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "*-"+name))
 	for _, file := range old {
 		os.Remove(file)
 	}
@@ -426,6 +440,61 @@ func (u *updater) installer(ctx context.Context, name string) (path, number stri
 		return "", "", err
 	}
 	return path, one.Version, os.Rename(path+".new", path)
+}
+
+// keepFile fetches a file of a release to path.
+func (u *updater) keepFile(ctx context.Context, one release, name, path string) error {
+	request, err := http.NewRequestWithContext(ctx, "GET", u.address(one.Version, name), nil)
+	if err != nil {
+		return err
+	}
+	request.Header.Set("User-Agent", "QnapMusic")
+	response, err := u.client.Do(request)
+	if err != nil {
+		return errors.New("连不上 GitHub。")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("GitHub 回答 HTTP %d", response.StatusCode)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	to, err := os.Create(path + ".new")
+	if err != nil {
+		return err
+	}
+	hash := sha256.New()
+	_, err = io.Copy(io.MultiWriter(to, hash), io.LimitReader(response.Body, 400<<20))
+	err = errors.Join(err, to.Close())
+	if err == nil && hex.EncodeToString(hash.Sum(nil)) != one.Files[name] {
+		err = errors.New("下载的文件不完整，没有使用。")
+	}
+	if err != nil {
+		os.Remove(path + ".new")
+		return err
+	}
+	return os.Rename(path+".new", path)
+}
+
+// pcNews tells the app of the PC what it can upgrade to, signed by this NAS.
+func (u *updater) pcNews(path, number string) map[string]any {
+	news := map[string]any{"version": ""}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return news
+	}
+	key, err := loadKey(filepath.Join(u.data, "qnap", "app-key.pem"))
+	if err != nil {
+		return news
+	}
+	hash := sha256.Sum256(raw)
+	signature, err := ecdsa.SignASN1(rand.Reader, key.key, hash[:])
+	public, err2 := x509.MarshalPKIXPublicKey(&key.key.PublicKey)
+	if err != nil || err2 != nil {
+		return news
+	}
+	return map[string]any{"version": number, "key": base64.StdEncoding.EncodeToString(public), "sign": base64.StdEncoding.EncodeToString(signature)}
 }
 
 // app answers /rest/qnapApp: without "get" which version there is, else the file.
@@ -436,9 +505,18 @@ func (s *server) app(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	kind := r.Form.Get("kind")
 	path, number, err := s.updates.installer(r.Context(), name)
 	if err != nil {
 		log.Print("安装包：", err)
+	}
+	if kind == "pc-update" && r.Form.Get("get") == "" {
+		news := map[string]any{"version": ""}
+		if path != "" {
+			news = s.updates.pcNews(path, number)
+		}
+		answer(w, http.StatusOK, map[string]any{"subsonic-response": map[string]any{"status": "ok", "version": apiVersion, "qnapApp": news}})
+		return
 	}
 	if r.Form.Get("get") == "" {
 		sum := ""
@@ -454,7 +532,9 @@ func (s *server) app(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "安装包现在下载不了", http.StatusBadGateway)
 		return
 	}
-	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+	if strings.HasSuffix(name, ".apk") {
+		w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+	}
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	http.ServeFile(w, r, path)
 }

@@ -41,6 +41,12 @@ jobs:
         run: cd server && go vet . && go test .
       - name: Page tests
         run: cd tests && npm install --no-audit --no-fund && npx playwright install --with-deps chromium && node player.mjs
+      - name: PC app
+        run: |
+          cd desktop && npm ci
+          NODE_PATH=../tests/node_modules xvfb-run -a node test.cjs
+          node build.js win32 x64
+          mkdir -p ../out && cp dist/*win32-x64.zip ../out/qnap-music-pc.zip && node pack.js ../out
       - name: Server package
         run: tools/pack-server.sh out
       - name: Android apps (unsigned; the NAS signs them)
@@ -49,7 +55,7 @@ jobs:
           cd android-app && gradle :core:testDebugUnitTest :app:assembleRelease :wear:assembleRelease
           cp app/build/outputs/apk/release/app-release-unsigned.apk ../out/qnap-music-android.apk
           cp wear/build/outputs/apk/release/wear-release-unsigned.apk ../out/qnap-music-watch.apk
-          cd ../out && sha256sum *.zip *.apk > SHA256SUMS && cat SHA256SUMS
+          cd ../out && sha256sum *.zip *.gz *.apk > SHA256SUMS && cat SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: music

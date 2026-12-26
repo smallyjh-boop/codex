@@ -21,6 +21,7 @@ export function bindCast({ $, toast, escapeHtml, library, phoneApp, pcApp, error
     $("cast-text").textContent = on ? on.name : "";
     $("cast-now").textContent = on ? `正在“${on.name}”上播放。关掉这个页面也会接着放。` : "歌由 NAS 直接送到电视或音箱，手机锁屏也不会停。";
     $("cast-stop").hidden = !on;
+    $("cast-airplay").hidden = Boolean(on || phoneApp || pcApp || !player.audio?.webkitShowPlaybackTargetPicker);
     $("cast-volume-row").hidden = !on || !(on.volume >= 0);
     if (on?.volume >= 0 && document.activeElement !== $("cast-volume")) $("cast-volume").value = String(on.volume);
     for (const button of $("cast-list").querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.id === on?.screen));
@@ -224,7 +225,7 @@ export function bindCast({ $, toast, escapeHtml, library, phoneApp, pcApp, error
       $("cast-hint").textContent = screens.length
         ? ""
         : app
-          ? "没找到。请看看电视或音箱是不是开着、和 NAS 在同一个网络里，并且支持 DLNA 投屏。"
+          ? "没找到。请看看电视或音箱是不是开着、和 NAS 在同一个网络里，并且支持隔空播放（AirPlay）或 DLNA 投屏。"
           : "没找到。请在家里用手机 App 或电脑版打开这里找一次，找到后网页上也能用。";
     } catch (error) {
       $("cast-hint").textContent = error.code === 0 || error.code === 70 ? "NAS 还是旧版本，请先升级 NAS。" : errorMessage(error);
@@ -250,6 +251,12 @@ export function bindCast({ $, toast, escapeHtml, library, phoneApp, pcApp, error
   $("cast-stop").addEventListener("click", () => {
     stop();
     $("cast-dialog").close();
+  });
+  // Safari sends the sound itself then; the system asks where to.
+  $("cast-airplay").addEventListener("click", () => {
+    if (!player.current) return toast("先放一首歌，再投屏。");
+    $("cast-dialog").close();
+    player.audio.webkitShowPlaybackTargetPicker();
   });
   $("cast-again").addEventListener("click", find);
   $("cast-close").addEventListener("click", () => $("cast-dialog").close());

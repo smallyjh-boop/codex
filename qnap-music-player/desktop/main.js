@@ -5,11 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { LocalFiles, MUSIC } = require("./local.js");
 const { Network, findScreens } = require("./network.js");
+const { Updater } = require("./update.js");
 
 // Reserved name that exists only inside this app. An https address makes the
 // page behave as on a normal website (saved songs, media controls).
 const ORIGIN = "https://qnap-music.invalid";
-const PAGES = app.isPackaged ? path.join(__dirname, "web") : path.join(__dirname, "..", "web");
+const PACKED = path.join(__dirname, "web");
+const PAGES = fs.existsSync(PACKED) ? PACKED : path.join(__dirname, "..", "web");
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -19,7 +21,7 @@ const TYPES = {
   ".webmanifest": "application/manifest+json"
 };
 
-if (process.env.QNAP_MUSIC_DATA) app.setPath("userData", process.env.QNAP_MUSIC_DATA); // for tests
+const shellInfo = global.qnapShell; // see start.js
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 Menu.setApplicationMenu(null);
 
@@ -141,6 +143,13 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.on("recheck", () => network.check().then(send));
     ipcMain.handle("find", () => network.find());
     ipcMain.handle("findScreens", () => findScreens());
+    const updater = new Updater(shellInfo, (address, options) => network.request(address, options));
+    ipcMain.on("version", (event) => (event.returnValue = shellInfo.version));
+    ipcMain.handle("upgrade", (_event, address) => updater.fetch(address).catch((error) => ({ status: "failed", problem: error.message })));
+    ipcMain.on("restart", () => {
+      app.relaunch();
+      app.quit();
+    });
     ipcMain.on("openTailscale", openTailscale);
     ipcMain.handle("localRoots", () => local.shown());
     ipcMain.handle("localDrop", (_event, id) => local.drop(id));
@@ -156,6 +165,7 @@ if (!app.requestSingleInstanceLock()) {
 
     createTray();
     createWindow();
+    window.webContents.once("did-finish-load", () => setTimeout(shellInfo.settled, 5000));
     network.check().then(send);
     // Notices a move between home and elsewhere, or Tailscale being switched on.
     setInterval(() => network.check(), 30_000);

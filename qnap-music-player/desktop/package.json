@@ -5,7 +5,8 @@
   "description": "Private QNAP music player for the PC",
   "private": true,
   "type": "commonjs",
-  "main": "main.js",
+  "main": "start.js",
+  "shell": 1,
   "scripts": {
     "start": "electron .",
     "test": "node test.cjs",

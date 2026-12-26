@@ -25,6 +25,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,13 +54,14 @@ var (
 )
 
 type screen struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Model    string `json:"model,omitempty"`
-	Location string `json:"location"`
-	Play     string `json:"play"`
-	Volume   string `json:"volume,omitempty"`
-	Manager  string `json:"manager,omitempty"`
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Model    string    `json:"model,omitempty"`
+	Location string    `json:"location"`
+	Play     string    `json:"play"`
+	Volume   string    `json:"volume,omitempty"`
+	Manager  string    `json:"manager,omitempty"`
+	Air      *airAbout `json:"air,omitempty"` // AirPlay, see airplay.go
 }
 
 type casts struct {
@@ -300,11 +302,26 @@ func (c *casts) find(ctx context.Context, base string, places []string) []screen
 	c.open()
 	known := slices.Clone(c.kept.Screens)
 	c.mu.Unlock()
-	places = slices.Clone(places[:min(len(places), 50)])
+	places = slices.Clone(places[:min(len(places), 100)])
 	for _, one := range known {
-		places = append(places, one.Location)
+		if one.Air == nil {
+			places = append(places, one.Location)
+		}
 	}
+	var devices []screen
+	heard := make(chan struct{})
+	go func() {
+		defer close(heard)
+		devices = callAir(ctx, near, places)
+		for _, one := range known { // did not answer this time, but may be there
+			if one.Air != nil && !slices.ContainsFunc(devices, func(other screen) bool { return other.ID == one.ID }) && one.alive(ctx) {
+				devices = append(devices, one)
+			}
+		}
+	}()
 	places = append(places, callOut(ctx, near)...)
+	<-heard
+	places = slices.DeleteFunc(places, func(place string) bool { return strings.HasPrefix(place, "mdns|") })
 	slices.Sort(places)
 	places = slices.Compact(places)
 	answers := make([]screen, len(places))
@@ -321,7 +338,7 @@ func (c *casts) find(ctx context.Context, base string, places []string) []screen
 	}
 	wait.Wait()
 	list := []screen{}
-	for _, one := range answers {
+	for _, one := range append(answers, devices...) {
 		if one.Play != "" && !slices.ContainsFunc(list, func(other screen) bool { return other.ID == one.ID }) {
 			list = append(list, one)
 		}
@@ -336,7 +353,7 @@ func (c *casts) find(ctx context.Context, base string, places []string) []screen
 		}
 	}
 	keep = keep[:min(len(keep), castScreens)]
-	if !slices.Equal(keep, c.kept.Screens) {
+	if !reflect.DeepEqual(keep, c.kept.Screens) {
 		c.kept.Screens = keep
 		if err := writeFile(c.file, c.kept); err != nil {
 			log.Print("记住投屏设备：", err)
@@ -466,6 +483,14 @@ type casting struct {
 	sleepEnd bool
 	problem  string
 	quiet    bool // leave the device alone at the end
+	air      *air // instead of a DLNA device
+}
+
+func (c *casting) tell(ctx context.Context, control, service, action string, args ...string) (map[string]string, error) {
+	if c.air != nil {
+		return c.air.answer(ctx, action, args...)
+	}
+	return soap(ctx, control, service, action, args...)
 }
 
 func (c *casting) current() string {
@@ -490,7 +515,7 @@ func (c *casting) now() float64 {
 func (c *casting) run(ctx context.Context) {
 	tick := time.NewTicker(castEvery)
 	defer tick.Stop()
-	if got, err := soap(ctx, c.screen.Manager, manager, "GetProtocolInfo"); err == nil && c.screen.Manager != "" {
+	if got, err := c.tell(ctx, c.screen.Manager, manager, "GetProtocolInfo"); err == nil && c.screen.Manager != "" {
 		sink := strings.ToLower(got["Sink"])
 		c.mu.Lock()
 		c.flac = sink == "" || strings.Contains(sink, "flac") || strings.Contains(sink, "http-get:*:*:*") || strings.Contains(sink, "audio/*")
@@ -518,8 +543,11 @@ func (c *casting) run(ctx context.Context) {
 	c.mu.Unlock()
 	if !quiet {
 		last, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		soap(last, c.screen.Play, avTransport, "Stop", "InstanceID", "0")
+		c.tell(last, c.screen.Play, avTransport, "Stop", "InstanceID", "0")
 		cancel()
+	}
+	if c.air != nil {
+		c.air.close()
 	}
 	all := &c.s.casts
 	all.mu.Lock()
@@ -533,7 +561,7 @@ func (c *casting) run(ctx context.Context) {
 func (c *casting) readVolume(ctx context.Context) {
 	volume := -1
 	if c.screen.Volume != "" {
-		if got, err := soap(ctx, c.screen.Volume, rendering, "GetVolume", "InstanceID", "0", "Channel", "Master"); err == nil {
+		if got, err := c.tell(ctx, c.screen.Volume, rendering, "GetVolume", "InstanceID", "0", "Channel", "Master"); err == nil {
 			if value, err := strconv.Atoi(strings.TrimSpace(got["CurrentVolume"])); err == nil {
 				volume = value
 			}
@@ -565,6 +593,10 @@ func (c *casting) prepare(ctx context.Context, id string, flac bool) (castTrack,
 	piece, cutOut := c.s.tracks.find(id)
 	if cutOut {
 		track.piece = piece
+	}
+	if c.air != nil { // the NAS decodes it anyway
+		track.mime = "audio/flac"
+		return track, song, nil
 	}
 	switch is := reallyIs(track.piece.audio); {
 	case !cutOut && is == "mp3":
@@ -598,7 +630,7 @@ func (c *casting) load(ctx context.Context) {
 		return
 	}
 	if playing {
-		soap(ctx, c.screen.Play, avTransport, "Stop", "InstanceID", "0")
+		c.tell(ctx, c.screen.Play, avTransport, "Stop", "InstanceID", "0")
 	}
 	track, song, err := c.prepare(ctx, id, flac)
 	if ctx.Err() != nil {
@@ -629,24 +661,32 @@ func (c *casting) load(ctx context.Context) {
 		title = fact.Title
 	}
 	c.s.catalog.mu.Unlock()
+	if c.air != nil {
+		c.air.mu.Lock()
+		c.air.song = airSong{piece: track.piece, title: title, artist: artist, album: album, length: song.Duration, cover: func(ctx context.Context) []byte { return c.picture(ctx, track.cover) }}
+		c.air.mu.Unlock()
+	}
 	text := html.EscapeString
 	about := `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">` +
 		`<item id="` + strconv.Itoa(track.number) + `" parentID="0" restricted="1"><dc:title>` + text(title) + `</dc:title><dc:creator>` + text(artist) + `</dc:creator><upnp:artist>` + text(artist) +
 		`</upnp:artist><upnp:album>` + text(album) + `</upnp:album><upnp:albumArtURI>` + place + `.jpg</upnp:albumArtURI><upnp:class>object.item.audioItem.musicTrack</upnp:class>` +
 		`<res protocolInfo="http-get:*:` + track.mime + `:` + dlnaFlags + `" duration="` + clock(song.Duration) + `">` + address + `</res></item></DIDL-Lite>`
-	if _, err = soap(ctx, c.screen.Play, avTransport, "SetAVTransportURI", "InstanceID", "0", "CurrentURI", address, "CurrentURIMetaData", about); err == nil && want {
-		_, err = soap(ctx, c.screen.Play, avTransport, "Play", "InstanceID", "0", "Speed", "1")
+	if _, err = c.tell(ctx, c.screen.Play, avTransport, "SetAVTransportURI", "InstanceID", "0", "CurrentURI", address, "CurrentURIMetaData", about); err == nil && want {
+		_, err = c.tell(ctx, c.screen.Play, avTransport, "Play", "InstanceID", "0", "Speed", "1")
 		var said soapError
 		if errors.As(err, &said) && said.code == "701" { // still busy with the new address
 			time.Sleep(castEvery)
-			_, err = soap(ctx, c.screen.Play, avTransport, "Play", "InstanceID", "0", "Speed", "1")
+			_, err = c.tell(ctx, c.screen.Play, avTransport, "Play", "InstanceID", "0", "Speed", "1")
 		}
 	}
 	if err != nil && ctx.Err() == nil {
 		log.Printf("投屏到 %s：%v", c.screen.Name, err)
 		var said soapError
+		var refused airError
 		if errors.As(err, &said) {
-			c.failed(true)
+			c.failed(c.air == nil)
+		} else if errors.As(err, &refused) {
+			c.over(string(refused))
 		} else {
 			c.over("连不上 " + c.screen.Name)
 		}
@@ -694,13 +734,22 @@ func (c *casting) poll(ctx context.Context) {
 		c.over("")
 		return
 	}
-	state, err := soap(ctx, c.screen.Play, avTransport, "GetTransportInfo", "InstanceID", "0")
+	state, err := c.tell(ctx, c.screen.Play, avTransport, "GetTransportInfo", "InstanceID", "0")
 	var place map[string]string
 	if err == nil {
-		place, err = soap(ctx, c.screen.Play, avTransport, "GetPositionInfo", "InstanceID", "0")
+		place, err = c.tell(ctx, c.screen.Play, avTransport, "GetPositionInfo", "InstanceID", "0")
 	}
 	if ctx.Err() != nil {
 		return
+	}
+	var refused airError
+	if errors.As(err, &refused) {
+		c.over(string(refused))
+		return
+	}
+	hint := ""
+	if c.air != nil {
+		hint = c.air.hint()
 	}
 	c.mu.Lock()
 	if c.due { // another song was chosen meanwhile
@@ -738,13 +787,13 @@ func (c *casting) poll(ctx context.Context) {
 			c.seekTo = 0
 			c.sounds, c.position, c.at = true, to, time.Now()
 			c.mu.Unlock()
-			soap(ctx, c.screen.Play, avTransport, "Seek", "InstanceID", "0", "Unit", "REL_TIME", "Target", clock(to))
+			c.tell(ctx, c.screen.Play, avTransport, "Seek", "InstanceID", "0", "Unit", "REL_TIME", "Target", clock(to))
 			return
 		}
 		c.sounds, c.want, c.failures = true, true, 0
 		c.position, c.at = position, time.Now()
 		if position > 3 {
-			c.problem = ""
+			c.problem = hint
 			if !c.plain {
 				c.refused = 0
 			}
@@ -849,11 +898,11 @@ func (c *casting) pause(ctx context.Context) {
 		c.mu.Lock()
 		c.seekTo, c.lost = c.position, true
 		c.mu.Unlock()
-		soap(ctx, c.screen.Play, avTransport, "Stop", "InstanceID", "0")
+		c.tell(ctx, c.screen.Play, avTransport, "Stop", "InstanceID", "0")
 		return
 	}
-	if _, err := soap(ctx, c.screen.Play, avTransport, "Pause", "InstanceID", "0"); err != nil {
-		soap(ctx, c.screen.Play, avTransport, "Stop", "InstanceID", "0") // some cannot pause
+	if _, err := c.tell(ctx, c.screen.Play, avTransport, "Pause", "InstanceID", "0"); err != nil {
+		c.tell(ctx, c.screen.Play, avTransport, "Stop", "InstanceID", "0") // some cannot pause
 		c.mu.Lock()
 		c.lost = true
 		c.mu.Unlock()
@@ -866,7 +915,7 @@ func (c *casting) play(ctx context.Context) {
 	if !c.lost {
 		c.at = time.Now()
 		c.mu.Unlock()
-		if _, err := soap(ctx, c.screen.Play, avTransport, "Play", "InstanceID", "0", "Speed", "1"); err == nil {
+		if _, err := c.tell(ctx, c.screen.Play, avTransport, "Play", "InstanceID", "0", "Speed", "1"); err == nil {
 			return
 		}
 		c.mu.Lock()
@@ -884,7 +933,7 @@ func (c *casting) seek(ctx context.Context, to float64) {
 	}
 	c.mu.Unlock()
 	if direct {
-		soap(ctx, c.screen.Play, avTransport, "Seek", "InstanceID", "0", "Unit", "REL_TIME", "Target", clock(to))
+		c.tell(ctx, c.screen.Play, avTransport, "Seek", "InstanceID", "0", "Unit", "REL_TIME", "Target", clock(to))
 	}
 }
 
@@ -965,7 +1014,12 @@ func (s *server) cast(w http.ResponseWriter, r *http.Request) {
 			refuse(70, "找不到这台设备，请重新找一次。")
 			return
 		}
-		if now, err := describe(r.Context(), chosen.Location); err != nil || now.ID != chosen.ID {
+		if chosen.Air != nil {
+			if !chosen.alive(r.Context()) {
+				refuse(0, chosen.Name+" 现在连不上，可能关了。")
+				return
+			}
+		} else if now, err := describe(r.Context(), chosen.Location); err != nil || now.ID != chosen.ID {
 			refuse(0, chosen.Name+" 现在连不上，可能关了。")
 			return
 		} else {
@@ -977,6 +1031,9 @@ func (s *server) cast(w http.ResponseWriter, r *http.Request) {
 		one := &casting{s: s, user: user, query: query, screen: chosen, base: base, token: hex.EncodeToString(secret), orders: make(chan func(context.Context), 32), stop: stop,
 			ids: ids, index: min(int(number("index")), len(ids)-1), repeat: repeatOf(r.Form.Get("repeat")), serial: int(number("serial")),
 			due: true, want: r.Form.Get("paused") == "", seekTo: number("position"), position: number("position"), volume: -1, flac: true, at: time.Now(), rested: time.Now()}
+		if chosen.Air != nil {
+			one.air = newAir(chosen)
+		}
 		s.casts.mu.Lock()
 		before := s.casts.running[user]
 		s.casts.running[user] = one
@@ -1042,7 +1099,7 @@ func (s *server) cast(w http.ResponseWriter, r *http.Request) {
 		if volume := min(int(number("volume")), 100); one.screen.Volume != "" {
 			one.volume = volume
 			act = func(ctx context.Context) {
-				soap(ctx, one.screen.Volume, rendering, "SetVolume", "InstanceID", "0", "Channel", "Master", "DesiredVolume", strconv.Itoa(volume))
+				one.tell(ctx, one.screen.Volume, rendering, "SetVolume", "InstanceID", "0", "Channel", "Master", "DesiredVolume", strconv.Itoa(volume))
 			}
 		}
 	case "stop":
@@ -1086,6 +1143,30 @@ func (s *server) background() context.Context {
 	return context.Background()
 }
 
+func (c *casting) pictureOf(ctx context.Context, id string) *http.Request {
+	ask := url.Values{"id": {coverMark + id + artMark + "mf-" + id}, "size": {"600"}}
+	for key, value := range c.query {
+		ask[key] = value
+	}
+	inner, _ := http.NewRequestWithContext(ctx, "GET", "/rest/getCoverArt?"+ask.Encode(), nil)
+	return inner
+}
+
+func (c *casting) picture(ctx context.Context, id string) []byte {
+	kept := &inMemory{head: http.Header{}}
+	c.s.cover(kept, c.pictureOf(ctx, id))
+	return kept.Bytes()
+}
+
+// inMemory takes an answer that is not for the network.
+type inMemory struct {
+	bytes.Buffer
+	head http.Header
+}
+
+func (m *inMemory) Header() http.Header { return m.head }
+func (m *inMemory) WriteHeader(int)     {}
+
 // castFile gives a device the song it was told to play. The address holds a
 // secret that is only good for the last few songs of what plays now.
 func (s *server) castFile(w http.ResponseWriter, r *http.Request) {
@@ -1115,12 +1196,7 @@ func (s *server) castFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if filepath.Ext(name) == ".jpg" {
-		ask := url.Values{"id": {coverMark + track.cover + artMark + "mf-" + track.cover}, "size": {"600"}}
-		for key, value := range one.query {
-			ask[key] = value
-		}
-		inner, _ := http.NewRequestWithContext(r.Context(), "GET", "/rest/getCoverArt?"+ask.Encode(), nil)
-		s.cover(w, inner)
+		s.cover(w, one.pictureOf(r.Context(), track.cover))
 		return
 	}
 	path := track.piece.audio
