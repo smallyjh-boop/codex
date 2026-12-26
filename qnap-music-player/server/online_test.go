@@ -4,7 +4,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -372,6 +375,28 @@ func TestUpdate(t *testing.T) {
 	}
 	if !newer("0.10.0", "0.9.9") || newer("0.9.0", "0.9.0") || newer("0.9.0", "1.0.0") {
 		t.Error("newer")
+	}
+}
+
+// The program of the PC comes as it is, its small upgrades with a signature.
+func TestPcApp(t *testing.T) {
+	small := []byte("small")
+	sum := sha256.Sum256(small)
+	u := newUpdater(t.TempDir())
+	u.client.Transport = fakeWeb(func(r *http.Request) (int, string) { return 200, "small" })
+	u.latest = release{Version: "9.9.9", Files: map[string]string{installers["pc-update"]: hex.EncodeToString(sum[:]), installers["pc"]: strings.Repeat("0", 64)}}
+	path, number, err := u.installer(context.Background(), installers["pc-update"])
+	if err != nil || number != "9.9.9" {
+		t.Fatal(err, number)
+	}
+	news := u.pcNews(path, number)
+	decode := func(name string) []byte { raw, _ := base64.StdEncoding.DecodeString(news[name].(string)); return raw }
+	key, err := x509.ParsePKIXPublicKey(decode("key"))
+	if err != nil || !ecdsa.VerifyASN1(key.(*ecdsa.PublicKey), sum[:], decode("sign")) {
+		t.Error("signature", err)
+	}
+	if path, _, err := u.installer(context.Background(), installers["pc"]); err == nil || path != "" {
+		t.Error("damaged program given out")
 	}
 }
 

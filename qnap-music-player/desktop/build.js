@@ -14,7 +14,8 @@ const [platform = "win32", arch = "x64"] = process.argv.slice(2);
     arch,
     overwrite: true,
     icon: path.join(__dirname, "icon.ico"),
-    ignore: [/^\/node_modules/, /^\/dist/, /^\/build\.js/, /^\/test\.cjs/, /^\/README/],
+    asar: false,
+    ignore: [/^\/node_modules/, /^\/dist/, /^\/package-lock/, /^\/build\.js/, /^\/pack\.js/, /^\/test\.cjs/, /^\/README/],
     win32metadata: { FileDescription: "QNAP Music", ProductName: "QNAP Music" },
     afterCopy: [
       ({ buildPath }) => {
@@ -22,6 +23,8 @@ const [platform = "win32", arch = "x64"] = process.argv.slice(2);
           recursive: true,
           filter: (file) => !/README\.md$/.test(file)
         });
+        const version = fs.readFileSync(path.join(__dirname, "..", "VERSION"), "utf8").trim();
+        fs.writeFileSync(path.join(buildPath, "version.json"), JSON.stringify({ version, shell: require("./package.json").shell }));
       }
     ]
   });

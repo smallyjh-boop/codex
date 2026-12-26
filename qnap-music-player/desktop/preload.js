@@ -6,6 +6,10 @@ contextBridge.exposeInMainWorld("QnapDesktop", {
   setAddresses: (home, away) => ipcRenderer.sendSync("setAddresses", String(home), String(away)),
   find: () => ipcRenderer.invoke("find"),
   findScreens: () => ipcRenderer.invoke("findScreens"),
+  // Newer versions, see update.js
+  version: () => ipcRenderer.sendSync("version"),
+  upgrade: (address) => ipcRenderer.invoke("upgrade", String(address)),
+  restart: () => ipcRenderer.send("restart"),
   recheck: () => ipcRenderer.send("recheck"),
   // Music on this PC, see local.js
   localRoots: () => ipcRenderer.invoke("localRoots"),

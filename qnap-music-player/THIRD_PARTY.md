@@ -31,3 +31,9 @@ Their licenses must be reviewed by `flutter pub deps` and the package's
 - Project: https://github.com/jeffvli/feishin
 - License: GPL-3.0. Used as the unmodified upstream container image; only an
   nginx config file is mounted into it.
+
+## Go packages in the server
+
+- golang.org/x/text, golang.org/x/crypto (ChaCha20-Poly1305 for AirPlay 2) and golang.org/x/sys
+- License: BSD-3-Clause, see `server/vendor/golang.org/x/*/LICENSE`.
+- The AirPlay protocol was learned from pyatv (MIT) and shairport-sync; no code was taken.

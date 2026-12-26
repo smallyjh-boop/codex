@@ -1,10 +1,13 @@
 // Drives the real PC app against the mock NAS:
 //   NODE_PATH=$(npm root -g) xvfb-run -a node test.cjs [path of a built app]
 const { _electron } = require("playwright");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { Network, findScreens, normalize, neighbours, isTailscaleIp } = require("./network.js");
+
+const { pack, zipped } = require("./pack.js");
 
 const results = [];
 const check = (name, ok, detail = "") => {
@@ -165,6 +168,49 @@ const check = (name, ok, detail = "") => {
     await page.click("#offline-retry");
     await page.locator("#offline").waitFor({ state: "hidden" });
     check("NAS 恢复后重试即可", (await text(page, "#route")) === "在家", await text(page, "#route"));
+
+    // A new version from the NAS, see update.js
+    const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const offer = (version, change, key = privateKey, shown = publicKey) => {
+      const one = pack(version);
+      change?.(one);
+      const raw = zipped(one);
+      home.pcUpdate = {
+        raw,
+        news: { version, key: shown.export({ format: "der", type: "spki" }).toString("base64"), sign: crypto.sign("sha256", raw, key).toString("base64") }
+      };
+    };
+    const upgrade = () => page.evaluate((address) => window.QnapDesktop.upgrade(address), `/rest/qnapApp.view?kind=pc-update&u=demo&t=${crypto.createHash("md5").update("demoy").digest("hex")}&s=y&get=1`);
+    const version = () => page.evaluate(() => window.QnapDesktop.version());
+    const again = async (wait = 300) => {
+      await page.waitForTimeout(wait);
+      await app.close();
+      ({ app, page } = await launch());
+      await page.waitForFunction(() => window.QnapDesktop);
+    };
+    const mine = fs.readFileSync(path.join(__dirname, "..", "VERSION"), "utf8").trim();
+    check("电脑版知道自己的版本", (await version()) === mine, await version());
+    offer("0.0.1");
+    check("旧版不装", (await upgrade()).status === "none");
+    const other = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+    offer("90.0.1", null, other.privateKey);
+    check("签名不对的升级包不装", (await upgrade()).problem === "签名不对");
+    offer("90.0.1", (one) => (one.files["../x.js"] = ""));
+    check("升级包不能写到别处", (await upgrade()).status === "failed" && !fs.existsSync(path.join(data, "versions", "x.js")));
+    offer("90.0.1");
+    check("下载新版", (await upgrade()).status === "ready");
+    await again();
+    check("重新打开后是新版", (await version()) === "90.0.1", await version());
+    await page.waitForTimeout(5600); // see start.js: settled
+    offer("90.0.2", null, other.privateKey, other.publicKey);
+    check("换了 NAS 的签名就不再信", (await upgrade()).status === "stranger");
+    offer("90.0.2", (one) => (one.files["main.js"] = Buffer.from("throw new Error('broken')").toString("base64")));
+    check("下载坏的新版", (await upgrade()).status === "ready");
+    await app.close();
+    await _electron.launch({ executablePath: built || require("electron"), args: [...(built ? [] : [__dirname]), "--no-sandbox"], env: { ...process.env, QNAP_MUSIC_DATA: data } }).then((one) => one.close(), () => {});
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    check("坏的新版不再用", JSON.parse(fs.readFileSync(path.join(data, "versions", "current.json"))).bad === "90.0.2");
+
     if (process.env.SHOT) {
       await page.fill("#search", "");
       await page.waitForTimeout(400);

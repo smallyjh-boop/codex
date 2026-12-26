@@ -27,6 +27,9 @@ services:
       UPDATE_URL: ${UPDATE_URL:-} # a mirror of GitHub, normally empty
     ports:
       - "${WEB_PORT:-18090}:8080"
+      # AirPlay loudspeakers ask here for the time and for lost packets.
+      - "18093:18093/udp"
+      - "18094:18094/udp"
     volumes:
       - "${DATA_DIR:-./data/navidrome}:/data"
       # Writable only for 设置 → 清理重复, which moves files into a bin there

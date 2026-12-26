@@ -12,4 +12,10 @@ class TelevisionsTest {
         assertNull(Televisions.place("HTTP/1.1 200 OK\r\nLocation: file:///x\r\n\r\n"))
         assertNull(Televisions.place("NOTIFY * HTTP/1.1\r\n\r\n"))
     }
+
+    @Test
+    fun asksForAirPlay() {
+        assertEquals("AAAAAAABAAAAAAAABV9yYW9wBF90Y3AFbG9jYWwAAAwAAQ", Televisions.heard("", Televisions.AIRPLAY).substringAfterLast('|'))
+        assertEquals("mdns|192.168.1.5|-_8", Televisions.heard("192.168.1.5", byteArrayOf(-5, -1)))
+    }
 }

@@ -1599,7 +1599,28 @@ function showLogin(message = "") {
 
 // The Android app gets its newer versions from the NAS.
 const newerThan = (a, b) => a.split(".").map(Number).reduce((sum, part) => sum * 1000 + part, 0) > b.split(".").map(Number).reduce((sum, part) => sum * 1000 + part, 0);
+async function upgradePc(client) {
+  const mine = pcApp?.version();
+  document.querySelector('[data-tab="app"]').hidden = !mine;
+  if (!mine) return;
+  $("app-version").textContent = `电脑版 ${mine}`;
+  center.say("app", mine);
+  const { pathname, search } = new URL(client.appUrl("pc-update"));
+  const { status, version, problem } = await pcApp.upgrade(pathname + search);
+  $("app-state").textContent =
+    {
+      none: "已是最新",
+      ready: `新版 ${version} 已下载，重新打开就用上`,
+      whole: `有新版 ${version}，这次要在 NAS 的“升级和下载 App”里重新下载电脑版`,
+      stranger: `有新版 ${version}，但签名和以前的 NAS 不一样，请重新下载电脑版`
+    }[status] || `现在查不到新版：${problem}`;
+  if (status !== "ready") return;
+  center.say("app", `新版 ${version}`);
+  offerUpgrade(`电脑版 ${version} 已下载`, "重新打开", () => pcApp.restart());
+}
+
 function showUpgrade(newest) {
+  if (pcApp) return upgradePc(state.client);
   const mine = phoneApp?.version?.() || "";
   document.querySelector('[data-tab="app"]').hidden = !mine;
   if (!mine) return;

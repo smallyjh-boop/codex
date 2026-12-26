@@ -57,6 +57,12 @@ const knock = (base) =>
 async function findScreens(own = Object.values(os.networkInterfaces()).flat().map((one) => one.address), wait = 3500) {
   const question =
     'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 2\r\nST: urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n';
+  // AirPlay devices: "who is _raop._tcp.local?" The NAS reads the answers itself.
+  const airplay = Buffer.concat([
+    Buffer.from([0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]),
+    ...["_raop", "_tcp", "local"].map((part) => Buffer.from(String.fromCharCode(part.length) + part)),
+    Buffer.from([0, 0, 12, 0, 1])
+  ]);
   const found = new Set();
   const ask = (address) =>
     new Promise((resolve) => {
@@ -70,12 +76,16 @@ async function findScreens(own = Object.values(os.networkInterfaces()).flat().ma
         resolve();
       };
       socket.on("error", end);
-      socket.on("message", (answer) => {
+      socket.on("message", (answer, from) => {
+        if (from.port === 5353) return found.add(`mdns|${from.address}|${answer.toString("base64url")}`);
         const place = /^location:\s*(http:\/\/\S+)/im.exec(answer.toString())?.[1];
         if (place) found.add(place);
       });
       socket.bind(0, address, () => {
-        const send = () => socket.send(question, 1900, "239.255.255.250", () => {});
+        const send = () => {
+          socket.send(question, 1900, "239.255.255.250", () => {});
+          socket.send(airplay, 5353, "224.0.0.251", () => {});
+        };
         send();
         const again = setTimeout(send, 1000);
         setTimeout(() => {

@@ -299,7 +299,7 @@
           </details>
         </div>
       </footer>
-      <audio id="audio" preload="metadata"></audio>
+      <audio id="audio" preload="metadata" x-webkit-airplay="allow"></audio>
     </div>
 
     <dialog id="menu" class="center" aria-labelledby="menu-title">
@@ -547,7 +547,7 @@
         <div class="setting"><label for="update-auto">有新版时自动升级</label><input id="update-auto" type="checkbox" /></div>
         <div class="setting"><span class="what"><b id="update-version"></b><small id="update-state"></small></span><button id="update-check" class="button" type="button">检查新版</button></div>
         <p class="hint">每 15 分钟查一次新版，8 分钟没人点新歌就装，升级前自动备份。新版启动不了会自己退回原来的。</p>
-        <div id="app-links" hidden><p class="hint">安卓手机、墨水屏电纸书用同一个 App；以后的新版在 App 里点“升级”。</p><div class="route-actions"><a class="button" id="link-android" download>下载安卓 App</a><a class="button" id="link-watch" download>下载手表 App</a></div></div>
+        <div id="app-links" hidden><p class="hint">安卓手机、墨水屏电纸书用同一个 App；以后的新版在 App 里点“升级”。电脑版解压后运行 QNAP Music.exe，以后自己升级。</p><div class="route-actions"><a class="button" id="link-android" download>下载安卓 App</a><a class="button" id="link-watch" download>下载手表 App</a><a class="button" id="link-pc" download hidden>下载电脑版（Windows）</a></div></div>
       </section>
       <section data-panel="backup" hidden>
         <p class="hint">账号、收藏、歌单、播放次数和改过的歌曲信息，每天自动备份一次，留最近 10 份。不含歌曲文件。</p>
@@ -646,6 +646,7 @@
       <label id="cast-volume-row" class="setting" hidden>音量<input id="cast-volume" type="range" min="0" max="100" value="30" /></label>
       <div id="cast-list" class="pick"></div>
       <p id="cast-hint" class="hint" aria-live="polite"></p>
+      <button id="cast-airplay" class="button" type="button" hidden>用这台苹果设备隔空播放（AirPlay）</button>
       <div class="dialog-actions">
         <button id="cast-stop" class="button" type="button" hidden>停止投屏</button>
         <button id="cast-again" class="button" type="button">重新找</button>

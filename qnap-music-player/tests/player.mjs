@@ -810,6 +810,14 @@ await Promise.all([
     await t.playing("Sunrise");
     await page.click("#cast-button");
     await page.waitForSelector("#cast-list button");
+    const picker = await page.locator("#cast-airplay").isVisible();
+    await page.click("#cast-close");
+    await page.evaluate(() => (HTMLMediaElement.prototype.webkitShowPlaybackTargetPicker = function () { window.picked = this.id; }));
+    await page.click("#cast-button");
+    await page.click("#cast-airplay");
+    check("只有苹果浏览器能用自己的隔空播放", !picker && (await page.evaluate(() => window.picked)) === "audio");
+    await page.click("#cast-button");
+    await page.waitForSelector("#cast-list button");
     check("列出家里的设备", (await t.text("#cast-list")).includes("客厅电视") && (await t.fits()), await t.text("#cast-list"));
     await page.click("#cast-list button");
     await page.waitForFunction(() => document.querySelector("#cast-text").textContent === "客厅电视");

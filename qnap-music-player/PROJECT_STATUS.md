@@ -108,17 +108,14 @@ correctly. A moved song keeps its ID and play count and has no duplicate.
 
 ## Not verified here
 
-- Docker deployment on the user's NAS.
-- Navidrome against the real music library.
 - Tailscale Serve from an iPhone.
-- The phone and watch apps on real devices; the PC app on Windows (tested on Linux).
+- The PC app on Windows (tested on Linux).
 - iOS background playback; the first pass deliberately uses Web.
-- DSD/APE transcoding with real files.
 
 ## Next executable step
 
-Deploy `deploy/docker-compose.yml` on the NAS with the actual music path, then
-open the Web player from LAN. Then sign `android-app/` and try it on a phone.
+Try on real devices what was only tried here: AirPlay, DLNA, crossfade, Android Auto
+and the PC app on Windows. The NAS, the phone, the watch and the e-reader are in daily use.
 
 ## Build order
 
@@ -290,11 +287,24 @@ sound. Not tested on the NAS.
 - People who share one account see each other's place; that is what "不用了" and the setting are for.
 - Tried with the real Navidrome between two browsers, the watch with a made-up NAS. Not tried on real devices.
 
+## 0.9.27
+
+- `server/airplay.go`, `server/airfind.go`: the NAS sends the sound itself (ALAC, not compressed, 44.1/16) to AirPlay 1 and 2 devices. For
+  `cast.go` such a device answers the same orders as a DLNA one, so queue, repeat, sleep and the page did not change. AirPlay 2 uses the
+  transient pairing (code 3939) and NTP; if that fails the older protocol is tried. No passwords, no codes, no multi-room.
+- Found by multicast DNS. Apps pass the raw answers on (`mdns|address|packet`), because a container may not hear them.
+- The device asks back on UDP 18093 (time) and 18094 (lost packets). The first packet goes out from there, which normally opens the way back
+  into a container; `deploy/docker-compose.yml` publishes them too for new installations.
+- PC app: part of every release (`qnap-music-pc.zip`), upgrades itself from the NAS with signed packages, see `desktop/README.md`.
+- Tried: shairport-sync 3.3 (AirPlay 1) and its current development version (AirPlay 2, with NTP added for the test): clean sound, seek, pause, volume, next song.
+  Also from behind a masquerading network like that of a container, without published ports.
+  `airplay_test.go` compares every bit. Not tried: a real HomePod, Apple TV or television, and a real Windows.
+
 ## 0.9.26
 
 - `server/cast.go` (`qnapCast`), `web/cast.js`: the NAS is the DLNA controller, so nothing depends on the phone. It looks for devices itself; phone and PC
   apps help (`Televisions.kt`, `desktop/network.js`) because a container may not hear the answers. Media goes out under `/cast/<secret>/` without a login.
-  Only private IPv4 addresses are spoken to. One session per account. No AirPlay or Chromecast.
+  Only private IPv4 addresses are spoken to. One session per account. No Chromecast.
 - Crossfade: two players for a few seconds, in `web/player.js` and in `Engine.kt`. If the next song is not ready in time it follows without one.
 - `Shelves.kt`, `PlaybackService.kt`: Android Auto. Only cars, assistants and trusted apps may browse.
 - `server/heard.go` (`qnapHeard`): played and skipped songs of all devices, by account.

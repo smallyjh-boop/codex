@@ -68,7 +68,8 @@ export class Player extends EventTarget {
 
   checkFade() {
     const { fade, current, position, duration } = this;
-    if (!fade || this.leaving || this.repeat === "one" || this.sleep?.song) return;
+    // A song that Safari plays on an AirPlay device stays with its player element.
+    if (!fade || this.leaving || this.repeat === "one" || this.sleep?.song || this.audio.webkitCurrentPlaybackTargetIsWireless) return;
     const left = duration - position;
     if (!(left > 0.3 && left <= fade)) return;
     const next = this.queue[this.index + 1] || (this.repeat === "all" ? this.queue[0] : null);

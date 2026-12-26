@@ -28,7 +28,8 @@ const app = (host) => ({
   crash: () => host.crash?.() || "",
   stopped: () => host.stopped?.() || "",
   told: () => Boolean(host.told?.()),
-  upgrade: (sum) => host.upgrade(sum),
+  upgrade: (what) => host.upgrade?.(what), // a sum for the phone, an address for the PC
+  restart: () => host.restart?.(),
   upgradeInBrowser: host.upgradeInBrowser && (() => host.upgradeInBrowser()),
   allowUpgrade: () => host.allowUpgrade(),
   upgradeReport: () => host.upgradeReport?.() || "",
