@@ -93,8 +93,8 @@ func probeFile(ctx context.Context, path string) (measure, error) {
 func playFile(ctx context.Context, path string) (float64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	raw, err := exec.CommandContext(ctx, "ffmpeg", "-v", "quiet", "-nostdin", "-threads", "1", "-i", "file:"+path,
-		"-map", "0:a:0", "-progress", "pipe:1", "-f", "null", "-").Output()
+	raw, err := exec.CommandContext(ctx, "ffmpeg", append(append([]string{"-v", "quiet", "-nostdin", "-threads", "1"}, inputOf(path)...),
+		"-map", "0:a:0", "-progress", "pipe:1", "-f", "null", "-")...).Output()
 	if err != nil {
 		return 0, err
 	}

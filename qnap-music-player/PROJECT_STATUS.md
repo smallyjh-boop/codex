@@ -287,6 +287,12 @@ sound. Not tested on the NAS.
 - People who share one account see each other's place; that is what "不用了" and the setting are for.
 - Tried with the real Navidrome between two browsers, the watch with a made-up NAS. Not tried on real devices.
 
+## 0.9.28
+
+- `failed.go`, `convert.go`: MP3 files whose tag claims to be longer than the file are opened past the tag (`forced`, `inputOf`), everywhere
+  FFmpeg opens a song. "cut" is only said when the file says how long it is, or when there is something else than music in it (`allMusic`).
+  `cause` tells why there is no sound. From issue 38: two unreadable MP3s and one with 17% of its length; the files themselves were not seen.
+
 ## 0.9.27
 
 - `server/airplay.go`, `server/airfind.go`: the NAS sends the sound itself (ALAC, not compressed, 44.1/16) to AirPlay 1 and 2 devices. For
