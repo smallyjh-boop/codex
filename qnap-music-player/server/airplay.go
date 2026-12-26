@@ -622,14 +622,18 @@ func dialAir(ctx context.Context, a *air, two bool) (_ *airLine, err error) {
 	}
 	ip := net.ParseIP(host)
 	l.dataTo, l.controlTo = &net.UDPAddr{IP: ip, Port: ports[0]}, &net.UDPAddr{IP: ip, Port: ports[1]}
-	if ports[2] > 0 {
-		// Opens the way back through the network of a container; means nothing to the device.
-		l.timing.WriteToUDP([]byte{0x80, 0xff, 0, 0, 0, 0, 0, 0}, &net.UDPAddr{IP: ip, Port: ports[2]})
-	}
 	if _, err = l.must("RECORD", "", map[string]string{"Range": "npt=0-", "RTP-Info": l.where()}, "", nil); err != nil {
 		return nil, err
 	}
 	return l, nil
+}
+
+// letIn opens the way back through the network of a container, before the device
+// asks for the time; the packet means nothing to it.
+func (l *airLine) letIn(port int) {
+	if port > 0 {
+		l.timing.WriteToUDP([]byte{0x80, 0xff, 0, 0, 0, 0, 0, 0}, &net.UDPAddr{IP: net.ParseIP(l.remote), Port: port})
+	}
 }
 
 func (l *airLine) where() string {
@@ -665,6 +669,7 @@ func (l *airLine) setUpOne() (ports [3]int, err error) {
 			}
 		}
 	}
+	l.letIn(ports[2])
 	if ports[0] == 0 || ports[1] == 0 {
 		return ports, errors.New("no ports")
 	}
@@ -691,7 +696,7 @@ func (l *airLine) setUpTwo() (ports [3]int, err error) {
 		return ports, err
 	}
 	about, _ := unpackList(reply.body).(map[string]any)
-	ports[2] = numberOf(about, "timingPort")
+	l.letIn(numberOf(about, "timingPort"))
 	if port := numberOf(about, "eventPort"); port > 0 {
 		if err = l.listen(port); err != nil {
 			return ports, err

@@ -297,6 +297,7 @@ sound. Not tested on the NAS.
   into a container; `deploy/docker-compose.yml` publishes them too for new installations.
 - PC app: part of every release (`qnap-music-pc.zip`), upgrades itself from the NAS with signed packages, see `desktop/README.md`.
 - Tried: shairport-sync 3.3 (AirPlay 1) and its current development version (AirPlay 2, with NTP added for the test): clean sound, seek, pause, volume, next song.
+  Also from behind a masquerading network like that of a container, without published ports.
   `airplay_test.go` compares every bit. Not tried: a real HomePod, Apple TV or television, and a real Windows.
 
 ## 0.9.26
