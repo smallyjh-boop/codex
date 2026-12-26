@@ -55,8 +55,8 @@ type sound struct {
 func listen(ctx context.Context, path string) (sound, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	raw, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "a:0",
-		"-show_entries", "stream=codec_name,sample_rate,channels,channel_layout,bits_per_raw_sample,bits_per_sample,sample_fmt", "-of", "json", "file:"+path).Output()
+	raw, err := exec.CommandContext(ctx, "ffprobe", append([]string{"-v", "error", "-select_streams", "a:0",
+		"-show_entries", "stream=codec_name,sample_rate,channels,channel_layout,bits_per_raw_sample,bits_per_sample,sample_fmt", "-of", "json"}, inputOf(path)...)...).Output()
 	if err != nil {
 		return sound{}, err
 	}
@@ -121,7 +121,7 @@ func convert(w http.ResponseWriter, r *http.Request, piece cut) {
 	if piece.end > 0 {
 		args = append(args, "-t", strconv.FormatFloat(math.Max(0.1, piece.end-start), 'f', 3, 64))
 	}
-	args = append(args, "-i", "file:"+piece.audio, "-map", "0:a:0", "-map_metadata", "-1", "-af", "aresample,"+twoChannels)
+	args = append(append(args, inputOf(piece.audio)...), "-map", "0:a:0", "-map_metadata", "-1", "-af", "aresample,"+twoChannels)
 	kind := "audio/mpeg"
 	if r.Form.Get("format") == "lossless" {
 		from, err := listen(r.Context(), piece.audio)
@@ -258,7 +258,7 @@ func (m *mixdown) make(ctx context.Context, piece cut, kind string, wait time.Du
 	if piece.end > 0 {
 		args = append(args, "-t", strconv.FormatFloat(math.Max(0.1, piece.end-piece.start), 'f', 3, 64))
 	}
-	args = append(args, "-i", "file:"+piece.audio, "-map", "0:a:0", "-map_metadata", "-1")
+	args = append(append(args, inputOf(piece.audio)...), "-map", "0:a:0", "-map_metadata", "-1")
 	if kind == "mp3" {
 		args = append(args, "-af", "aresample,"+twoChannels, "-c:a", "libmp3lame", "-b:a", "320k", "-f", "mp3")
 	} else {
@@ -330,6 +330,46 @@ func reallyIs(path string) string {
 	return ""
 }
 
+// wrongTag is true for an MP3 whose tag claims to be longer than the whole file.
+// Programs skip all of it then and find no music.
+func wrongTag(path string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	head := make([]byte, 10)
+	info, err := file.Stat()
+	if _, failed := io.ReadFull(file, head); failed != nil || err != nil || string(head[:3]) != "ID3" {
+		return false
+	}
+	return int64(head[6])<<21|int64(head[7])<<14|int64(head[8])<<7|int64(head[9]) > info.Size()-10
+}
+
+// forced says how FFmpeg has to be told to open an MP3 that it does not know by
+// itself; nil for nearly every file. Only a strange beginning costs a closer look.
+func forced(path string) []string {
+	if !strings.EqualFold(filepath.Ext(path), ".mp3") {
+		return nil
+	}
+	if wrongTag(path) {
+		return []string{"-f", "mp3", "-skip_initial_bytes", "10"}
+	}
+	if reallyIs(path) != "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	raw, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate", "-of", "csv=p=0", "file:"+path).Output()
+	if rate, _ := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && rate > 0 {
+		return nil
+	}
+	return []string{"-f", "mp3"}
+}
+
+// inputOf is how FFmpeg opens a file.
+func inputOf(path string) []string { return append(forced(path), "-i", "file:"+path) }
+
 // fileOf finds the file of a song that this account may hear.
 func (s *server) fileOf(query url.Values, id string) (rawSong, bool) {
 	_, songs := s.catalog.current()
@@ -369,7 +409,7 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) bool {
 	}
 	// Navidrome sends a ".mp3" as it is, whatever is in it.
 	if format == "mp3" {
-		if is := reallyIs(song.full()); !strings.EqualFold(filepath.Ext(song.Path), ".mp3") || is == "mp3" || is == "" {
+		if is := reallyIs(song.full()); !strings.EqualFold(filepath.Ext(song.Path), ".mp3") || (is == "mp3" || is == "") && forced(song.full()) == nil {
 			return false
 		}
 	}

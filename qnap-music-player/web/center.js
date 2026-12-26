@@ -176,10 +176,15 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
     unreadable: "文件坏了，读不出声音",
     cut: "文件不完整，后面缺一截"
   };
+  const CAUSES = {
+    zeros: "文件里全是空的，没下载完整",
+    page: "里面是网页，不是歌，下载错了",
+    tag: "只有歌名，没有声音，没下载完整"
+  };
   let failed = { list: [] };
   const why = (one) =>
     [
-      one.verdict === "cut" ? `文件不完整，只有 ${Math.round((one.seconds / one.duration) * 100)}%` : VERDICTS[one.verdict] || one.verdict,
+      one.verdict === "cut" ? `文件不完整，只有 ${Math.round((one.seconds / one.duration) * 100)}%` : CAUSES[one.cause] || VERDICTS[one.verdict] || one.verdict,
       one.instead && "已自动改放曲库里另一份好的"
     ]
       .filter(Boolean)
@@ -204,7 +209,7 @@ export function createCenter({ $, state, toast, number, escapeHtml, errorMessage
   function technical() {
     const lines = new Map();
     for (const one of failed.list) {
-      const text = [one.type, one.is && one.is !== one.type && `其实是 ${one.is}`, one.verdict || "没查", one.instead && "有替代", (one.said || "").replace(/\S*[/\\]\S*/g, "…").slice(0, 100)].filter(Boolean).join(" | ");
+      const text = [one.type, one.is && one.is !== one.type && `其实是 ${one.is}`, one.verdict || "没查", one.cause, one.verdict === "cut" && `${Math.round((one.seconds / one.duration) * 100)}%`, one.instead && "有替代", (one.said || "").replace(/\S*[/\\]\S*/g, "…").slice(0, 100)].filter(Boolean).join(" | ");
       lines.set(text, (lines.get(text) || 0) + 1);
     }
     return [`版本 ${view.system.version}`, ...[...lines].slice(0, 30).map(([text, count]) => `- ${count} 首：${text}`)].join("\n");

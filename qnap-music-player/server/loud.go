@@ -92,9 +92,9 @@ func measureLoudness(ctx context.Context, piece cut) (float64, error) {
 	if piece.end > 0 {
 		length = min(length, math.Max(0.1, piece.end-piece.start))
 	}
-	raw, err := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-nostats", "-nostdin", "-threads", "1",
-		"-ss", strconv.FormatFloat(piece.start, 'f', 3, 64), "-t", strconv.FormatFloat(length, 'f', 3, 64), "-i", "file:"+piece.audio,
-		"-map", "0:a:0", "-af", "ebur128=framelog=quiet", "-f", "null", "-").CombinedOutput()
+	raw, err := exec.CommandContext(ctx, "ffmpeg", append(append([]string{"-hide_banner", "-nostats", "-nostdin", "-threads", "1",
+		"-ss", strconv.FormatFloat(piece.start, 'f', 3, 64), "-t", strconv.FormatFloat(length, 'f', 3, 64)}, inputOf(piece.audio)...),
+		"-map", "0:a:0", "-af", "ebur128=framelog=quiet", "-f", "null", "-")...).CombinedOutput()
 	if err != nil {
 		return 0, err
 	}

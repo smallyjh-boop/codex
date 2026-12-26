@@ -37,6 +37,23 @@ func TestSongsThatDoNotPlay(t *testing.T) {
 	put("empty.mp3", nil)
 	put("shop.ncm", []byte("CTENFDAM and more than that"))
 	put("junk.flac", make([]byte, 5000))
+	put("page.mp3", []byte("<!DOCTYPE html><html>not found"+strings.Repeat(" ", 5000)))
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "aevalsrc='if(lt(t,3),0,0.4*(random(0)-0.5))':d=20", "-q:a", "2", "-write_xing", "0", "-id3v2_version", "0", at("guess.mp3")).CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	music, _ := os.ReadFile(at("guess.mp3"))
+	tag := []byte{'I', 'D', '3', 3, 0, 0, 0x5f, 0, 0, 0} // 199 MB, it says
+	put("tag.mp3", append(append(tag, make([]byte, 200)...), music...))
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-i", at("good.flac"), at("whole.mp3")).CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	whole, _ := os.ReadFile(at("whole.mp3"))
+	put("torn.mp3", whole[:len(whole)/2])
+	put("words.mp3", append([]byte{'I', 'D', '3', 3, 0, 0, 0, 0, 39, 8}, bytes.Repeat([]byte("words"), 1000)...))
+	os.Remove(at("whole.mp3"))
+	hole := bytes.Clone(music)
+	clear(hole[len(hole)/4:])
+	put("hole.mp3", hole)
 
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("id")
@@ -54,6 +71,11 @@ func TestSongsThatDoNotPlay(t *testing.T) {
 		{ID: "good", Title: "歌", Artist: "人", Path: "good.flac", Duration: 20},
 		{ID: "lies", Title: "谎", Artist: "人", Path: "lies.mp3"},
 		{ID: "empty", Title: "空", Artist: "人", Path: "empty.mp3"},
+		{ID: "guess", Title: "没写多长", Artist: "人", Path: "guess.mp3", Duration: 120},
+		{ID: "hole", Title: "空了一段", Artist: "人", Path: "hole.mp3", Duration: 20},
+		{ID: "torn", Title: "断了", Artist: "人", Path: "torn.mp3", Duration: 20},
+		{ID: "words", Title: "只有字", Artist: "人", Path: "words.mp3"},
+		{ID: "tag", Title: "ÓÐÃ»ÓÐ", Artist: "人", Path: "tag.mp3"},
 		{ID: "hidden", Title: "别人的", Artist: "人", Path: "good.flac"},
 	}
 	for i := range songs {
@@ -74,6 +96,9 @@ func TestSongsThatDoNotPlay(t *testing.T) {
 	get("qnapFailed?id=half&p=right&device=iPhone&said=4")
 	get("qnapFailed?id=half&p=right&device=iPhone&said=4")
 	get("qnapFailed?id=good&p=right")
+	for _, id := range []string{"guess", "hole", "tag", "torn", "words"} {
+		get("qnapFailed?id=" + id + "&p=right")
+	}
 	ctx := context.Background()
 	for _, one := range s.failed.all() {
 		s.check(ctx, one)
@@ -89,13 +114,26 @@ func TestSongsThatDoNotPlay(t *testing.T) {
 		return got
 	}
 	got := entries()
-	for name, want := range map[string]string{"half.flac": "cut", "good.flac": "fine", "empty.mp3": "empty", "shop.ncm": "locked", "junk.flac": "unreadable"} {
+	for name, want := range map[string]string{"half.flac": "cut", "good.flac": "fine", "empty.mp3": "empty", "shop.ncm": "locked", "junk.flac": "unreadable", "page.mp3": "unreadable", "guess.mp3": "fine", "tag.mp3": "fine", "hole.mp3": "cut", "torn.mp3": "cut", "words.mp3": "unreadable"} {
 		if got[name].Verdict != want {
 			t.Errorf("%s: %q, not %q", name, got[name].Verdict, want)
 		}
 	}
-	if one := got["half.flac"]; len(got) != 5 || one.Times != 2 || one.Instead != "good" || one.Device != "iPhone" {
+	if one := got["half.flac"]; len(got) != 11 || one.Times != 2 || one.Instead != "good" || one.Device != "iPhone" {
 		t.Errorf("%+v", got)
+	}
+
+	if got["junk.flac"].Cause != "zeros" || got["page.mp3"].Cause != "page" || got["words.mp3"].Cause != "tag" {
+		t.Errorf("%+v", got)
+	}
+	if raw, _ := json.Marshal(s.failedView()); !strings.Contains(string(raw), "有没有") {
+		t.Error(string(raw))
+	}
+	for _, format := range []string{"mp3", "lossless"} { // a wrong tag does not matter
+		put("saved", get("stream?id=tag&format="+format+"&p=right").Body.Bytes())
+		if seconds, _ := playFile(ctx, at("saved")); seconds < 19 {
+			t.Error(format, seconds)
+		}
 	}
 
 	// The broken one is played from the good file, in full depth and length.
@@ -119,7 +157,7 @@ func TestSongsThatDoNotPlay(t *testing.T) {
 	}
 	t.Setenv("TMPDIR", t.TempDir())
 	s.catalog.raw = append(s.catalog.raw, rawSong{ID: "six", Title: "六", Path: "six.flac", LibraryPath: root, Channels: 6, Duration: 5})
-	whole := get("stream?id=six&stereo=1&p=right").Body.Bytes()
+	whole = get("stream?id=six&stereo=1&p=right").Body.Bytes()
 	put("two.flac", whole)
 	if sound, err := listen(ctx, at("two.flac")); err != nil || sound.channels != 2 {
 		t.Error("still surround:", sound, err)

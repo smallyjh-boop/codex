@@ -103,7 +103,7 @@ func openSound(piece cut, from float64) (*airSound, error) {
 	if piece.end > 0 {
 		args = append(args, "-t", strconv.FormatFloat(math.Max(0.1, piece.end-piece.start-from), 'f', 3, 64))
 	}
-	args = append(args, "-i", "file:"+piece.audio, "-map", "0:a:0", "-af", "aresample,"+twoChannels+",aresample=44100:out_sample_fmt=s16:dither_method=triangular", "-c:a", "pcm_s16le", "-f", "s16le", "-")
+	args = append(append(args, inputOf(piece.audio)...), "-map", "0:a:0", "-af", "aresample,"+twoChannels+",aresample=44100:out_sample_fmt=s16:dither_method=triangular", "-c:a", "pcm_s16le", "-f", "s16le", "-")
 	command := exec.CommandContext(ctx, "ffmpeg", args...)
 	output, err := command.StdoutPipe()
 	if err == nil {
